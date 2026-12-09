@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: pt-BR
+tone_instructions: "Direto e objetivo, sem elogios. Para cada achado: problema, motivo e ajuste sugerido."
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  review_status: true
+  commit_status: true
+  fail_commit_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!**/*.lock"
+    - "!**/package-lock.json"
+    - "!**/pnpm-lock.yaml"
+    - "!build/**"
+    - "!.react-router/**"
+  path_instructions:
+    - path: "**/migrations/**"
+      instructions: "Migration do Cloudflare D1 (SQLite). Cheque se é segura para dados existentes, se não usa GLOB com seis classes de caractere (quebra no INSERT) e se não depende de NOCASE para ignorar acentos."
+    - path: "app/routes/**"
+      instructions: "React Router 8. POST para rota com componente devolve HTML, não JSON: action que responde JSON deve ficar em resource route. AppLoadContext não existe no RR8.3. Rotas /admin precisam continuar protegidas."
+chat:
+  auto_reply: true

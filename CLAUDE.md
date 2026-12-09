@@ -20,13 +20,13 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 ## Como trabalhar com o Pedro
 
 - Pedro orquestra e revisa; **você implementa**. Trate-o como par técnico, não como leigo. Ele não coda na mão, mas lê código rápido.
-- **Confirme com ele antes de qualquer ação que envolva conta** (push, deploy, criação de recursos Cloudflare, instalação global). Nunca use force push.
-- **Você nunca executa `git commit` nem `git push`.** Ao concluir um bloco de trabalho, apresente a lista de arquivos a incluir e a mensagem de commit sugerida; o Pedro roda `git add`, `git commit` e `git push` ele mesmo no terminal.
+- **Confirme com ele antes de qualquer ação que envolva conta** (deploy, criação de recursos Cloudflare, instalação global). Push só na branch da tarefa, dentro do fluxo da seção "Fluxo de trabalho: TDD, revisões e PR". Nunca use force push.
+- **Commit e push só na branch da tarefa, e só depois de o Pedro dizer "pode abrir o PR".** Nunca na `main`, nunca merge: o merge é sempre do Pedro. O passo a passo está na seção "Fluxo de trabalho: TDD, revisões e PR".
 - Migrations e schema: **mostrar para revisão antes de aplicar.**
 - Idioma do site, do conteúdo e das rotas: **português (pt-BR)**.
 - Teste sempre com **conteúdo real** (fotos reais com EXIF, livros reais, texto institucional real). Placeholder esconde slop.
 - Trabalho visual segue o **loop de crítica do DESIGN.md** (screenshot Playwright → crítica → refino). Nunca aceite a primeira versão de uma tela.
-- Trabalho em múltiplos agentes/worktrees: **somente com autorização explícita do Pedro**, e só depois da fundação pronta (schema e rotas congelados).
+- **Worktrees e revisores (autorizado pelo Pedro):** cada tarefa roda no worktree que o T3 Code cria, e os revisores (Gemini e Codex) trabalham no mesmo worktree. Não crie outro worktree por conta própria. Nunca mexa em migrations em duas tarefas paralelas.
 
 ## Stack e infraestrutura (estado real)
 
@@ -38,7 +38,7 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 | Mídia | Cloudflare R2 — bucket `recomecar-media` criado, binding `MEDIA` no `wrangler.jsonc`, deploy ativo. CORS do bucket (19/08/2026): PUT liberado para `http://localhost:5173` e `https://recomecar.pedrovsilva.workers.dev` — necessário para o upload direto do navegador. |
 | Auth do admin | Cloudflare Access no `/admin` — configurar **depois** que o domínio próprio existir (config de painel, não de código). Até lá, `/admin` fica sem proteção e **sem dados sensíveis**. |
 | Repositório | `github.com/pedro123900/Recomecar`, público, branch `main`. |
-| Ambiente do Pedro | Windows + Git Bash, Node **22.16.0** (RR8 pede ≥22.22 — hoje só warning; atualização pendente), projeto em `C:\Projetos\recomecar`. |
+| Ambiente do Pedro | Windows + **Git Bash**: todo comando para o Pedro rodar vem em sintaxe de Git Bash, nunca PowerShell. Node **22** (≥ 22.22, exigência do RR8). Projeto em `C:\Projetos\recomecar`. |
 
 ## Comandos
 
@@ -204,3 +204,50 @@ Depois da fase: admin completo → aplicação do design (DESIGN.md) → semana 
 - **Migração para conta Cloudflare do grupo: depois do retiro, sem prazo.** A coordenação quer avaliar a adesão do grupo antes de assumir a estrutura definitiva. É viável a qualquer momento: código no GitHub, D1 exporta/importa, cópia entre buckets sem custo de banda.
 - **Tuti:** carimbo do balão branco/texto preto na primeira tela implementada; artes dos cards das edições; futuramente, layout tematizado do 9.
 - **Cloudflare Access** no `/admin`: configurar quando o domínio existir.
+
+## Fluxo de trabalho: TDD, revisões e PR
+
+Cada tarefa roda no T3 Code: você implementa num worktree; Gemini e Codex revisam no mesmo worktree seguindo o `REVIEW.md`; depois do PR, CodeRabbit e o CI revisam no GitHub. Quem leva as mensagens entre as conversas é o Pedro.
+
+### Começo de tarefa
+- Worktree novo não tem `node_modules` nem `.dev.vars` (os dois ficam fora do git). Rode `npm ci` antes de qualquer teste. Se precisar do `.dev.vars`, copie da pasta principal do projeto (o caminho aparece em `git worktree list`) e confira com `git check-ignore .dev.vars` que ele continua ignorado.
+- No plano, liste os testes que vai escrever como frases em português ("dado X, quando Y, então Z"). O Pedro aprova essa lista junto com o plano.
+
+### Implementação (TDD)
+- Para cada comportamento novo ou bug, um teste por vez: escreva o teste; rode e mostre ele falhando pelo motivo certo (não por erro de import ou digitação); escreva o mínimo de código para passar; rode a suíte e mostre passando; só então refatore, com tudo verde.
+- Dados de teste 100% sintéticos (datas 2099, nomes fictícios), como já é regra do projeto.
+- Nunca apague, pule (`skip`, `only`) ou afrouxe um teste existente para a suíte passar. Se uma decisão do Pedro mudou a regra que um teste antigo registra, pare e mostre qual teste muda e por quê antes de mexer.
+- Mudança só visual (CSS, layout, tokens) não leva teste: segue o loop de crítica do `DESIGN.md` com screenshot do Playwright. Lógica que venha junto continua em TDD.
+- Ao fim de cada etapa, rode `npm test` e `npm run typecheck` e mostre o resultado.
+- Se o plugin Superpowers estiver ativo: a skill de TDD dele vale, mas não use `using-git-worktrees` (o T3 já criou o worktree) nem `finishing-a-development-branch` (o fim segue a seção de PR abaixo).
+
+### Quando o Pedro colar revisões (Gemini, Codex, conferências ou CodeRabbit)
+1. Para cada achado, diga se aceita ou rejeita, com uma frase de motivo. Se revisores discordarem, explique e escolha.
+2. Achado aceito que muda comportamento: primeiro um teste que reproduz o problema, mostrando ele falhando; depois a correção, mostrando o teste passando.
+3. Achado aceito que não muda comportamento (nome, texto, organização): corrija direto.
+4. Rode `npm test` e `npm run typecheck` e mostre o resultado.
+5. Termine com um bloco RESUMO PARA OS REVISORES: cada achado em uma linha (quem apontou e o que era), se foi aceito ou rejeitado, e o que foi feito ou o motivo. Os revisores não viram os achados uns dos outros nem os do CodeRabbit, então o resumo precisa se explicar sozinho. Depois pare e espere a conferência.
+6. Se a conferência tiver BLOQUEANTE ou IMPORTANTE, repita do passo 1. SUGESTÃO não abre rodada nova. No máximo 2 conferências por rodada de correções; se ainda sobrar problema, pare e mostre ao Pedro os pontos em aberto.
+
+### Git
+- Trabalhe só na branch da tarefa. Nunca commit nem push na `main`, nunca force push, nunca merge, nunca reescreva histórico já enviado (rebase, amend).
+- Só faça o primeiro commit quando o Pedro disser "pode abrir o PR".
+- Antes de todo commit:
+  1. `git status`: confira que nenhum arquivo novo da tarefa ficou de fora e que nada estranho entrou;
+  2. `git check-ignore .dev.vars` (e `.env`, se existir): confira que continuam ignorados;
+  3. adicione os arquivos pelo nome, nunca `git add .` nem `git add -A`;
+  4. `gitleaks git --pre-commit --redact --staged --verbose`. Se ele achar qualquer coisa, não commite: pare e mostre o achado ao Pedro.
+- Mensagem de commit em português, curta, dizendo o que mudou.
+
+### PR, CodeRabbit e CI: ciclo até ficar verde
+1. Push da branch. Se o PR ainda não existe, abra com `gh pr create`, em português, dizendo o que mudou e como foi testado.
+2. Espere a revisão do último commit, acompanhando o status `CodeRabbit` e o check `testes` do CI com `gh pr checks NUMERO` em intervalos (não dependa de um único comando longo). Se em 15 minutos o status do CodeRabbit não aparecer, comente no PR exatamente `@coderabbitai review` e espere de novo. Se o CodeRabbit avisar limite de uso, espere o tempo que ele indicar e avise o Pedro. Se o status vier como falha, leia o comentário do CodeRabbit para entender o motivo, avise o Pedro e pare.
+3. Leia o que o CodeRabbit disse sobre o último commit:
+   - `gh pr view NUMERO --comments`
+   - `gh api repos/pedro123900/Recomecar/pulls/NUMERO/reviews`
+   - `gh api repos/pedro123900/Recomecar/pulls/NUMERO/comments`
+4. Verde é: status `CodeRabbit` com sucesso no último commit, check `testes` passando e nenhum comentário acionável novo nesse commit. Se estiver verde, avise o Pedro e pare. O merge é dele.
+5. Se não estiver verde (comentário acionável ou CI falhando), trate como na seção de revisões: correção em TDD, RESUMO PARA OS REVISORES e pausa até o Pedro trazer a conferência do Gemini e do Codex. Só depois disso faça commit e push e volte ao passo 2.
+6. No máximo 3 ciclos com o CodeRabbit. Se não ficar verde até lá, pare e mostre ao Pedro o que falta.
+
+No GitHub, o único comentário permitido é `@coderabbitai review`. Não aprove, não resolva conversas, não feche nem faça merge de nada.
