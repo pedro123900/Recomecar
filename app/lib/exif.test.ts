@@ -49,7 +49,7 @@ describe("lerExif", () => {
     expect(m.serial).toBe("SN123");
   });
 
-  test("bytes sem EXIF: tudo null (Bastidores) — nunca mtime", async () => {
+  test("bytes sem EXIF: tudo null (Geral) — nunca mtime", async () => {
     const m = await lerExif(jpegPuro());
     expect(m).toEqual({
       capturadaEm: null,

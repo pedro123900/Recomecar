@@ -36,7 +36,7 @@ describe("janela semiaberta (inicio <= t < fim)", () => {
     expect(atribuirMomento("2099-01-01 20:59:59", [momentoA, momentoB])).toBe(1);
   });
 
-  test("foto em buraco entre momentos vai para Bastidores (null)", () => {
+  test("foto em buraco entre momentos vai para Geral (null)", () => {
     const momentoC = { id: 3, inicio: "2099-01-01 22:00:00", fim: "2099-01-01 23:00:00" };
     expect(atribuirMomento("2099-01-01 21:30:00", [momentoA, momentoC])).toBeNull();
   });
@@ -50,7 +50,7 @@ describe("janela semiaberta (inicio <= t < fim)", () => {
   });
 });
 
-describe("Bastidores", () => {
+describe("Geral", () => {
   test("capturada_em null => null (nunca inferir de mtime)", () => {
     expect(atribuirMomento(null, [momentoA])).toBeNull();
   });
@@ -101,7 +101,7 @@ describe("pré-retiro — dia lógico adicional, uma semana antes", () => {
     expect(atribuirMomento("2099-09-19 14:30:00", [momentoDoPre])).toBe(20);
   });
 
-  test("foto no intervalo vazio entre o pré e a sexta cai em Bastidores", () => {
+  test("foto no intervalo vazio entre o pré e a sexta cai em Geral", () => {
     const sexta = {
       id: 21,
       inicio: "2099-09-25 18:00:00",
