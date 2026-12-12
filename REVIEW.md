@@ -48,6 +48,8 @@ Use o mesmo formato de resposta. Não traga SUGESTÃO nova na conferência.
 - `NOCASE` do SQLite não ignora acento. Deduplicação sem acento é validação na camada de admin.
 - Exclusividade de álbum é calculada com NOT EXISTS na consulta, sem desnormalizar e sem CHECK.
 - Terminologia: o termo é "Geral". "Bastidores" está vetado.
+- Mudança em `.github/`, `.claude/settings.json`, `.coderabbit.yaml`, `REVIEW.md`, na seção "Fluxo de trabalho" do CLAUDE.md ou no limite de cobertura: aponte sempre como BLOQUEANTE, com a nota "só aceitável se a tarefa for sobre o fluxo". Quem decide é o Pedro.
+- Dependência nova, remoção ou troca de versão no package.json: aponte como IMPORTANTE, para o Pedro confirmar.
 
 ## Formato da resposta
 
