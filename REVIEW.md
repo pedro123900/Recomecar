@@ -60,7 +60,7 @@ Use o mesmo formato de resposta. Não traga SUGESTÃO nova na conferência.
 - Exclusividade de álbum é calculada com NOT EXISTS na consulta, sem desnormalizar e sem CHECK.
 - Terminologia: o termo é "Geral". "Bastidores" está vetado.
 - Mudança em `.github/`, `.claude/settings.json`, `.coderabbit.yaml`, `REVIEW.md`, na seção "Fluxo de trabalho" do CLAUDE.md ou no limite de cobertura: aponte sempre como BLOQUEANTE, com a nota "só aceitável se a tarefa for sobre o fluxo". Quem decide é o Pedro.
-- Dependência nova, remoção ou troca de versão no package.json: aponte como IMPORTANTE, para o Pedro confirmar.
+- Dependência nova, remoção ou troca de versão no package.json: aponte como IMPORTANTE, para o Pedro confirmar. Se for o `wrangler`, aponte também se o brief não trouxe a diferença da lista de comandos.
 
 ## Formato da resposta
 
