@@ -1,6 +1,14 @@
 # Instruções para revisores
 
-Você é revisor, não implementador. Não edite, crie nem apague arquivos, e não rode `git commit`, `push`, `reset`, `checkout` nem `stash`. Pode ler arquivos e rodar comandos de leitura e verificação (`npm test`, `npm run typecheck`).
+Você foi chamado só para esta revisão e não tem o histórico da conversa: tudo de que você precisa está no brief e nos arquivos do repositório. Se faltar informação, registre isso na sua lista em vez de supor.
+
+Leia os arquivos com a ferramenta de leitura de arquivo do seu agente, não pelo shell. No Windows PowerShell 5.1, o Get-Content lê este arquivo UTF-8 como se fosse Latin-1 e devolve a acentuação destruída ("InstruÃ§Ãµes", "nÃ£o"), e aí você lê regra errada num documento que é todo sobre terminologia. Se não houver alternativa ao shell, use `Get-Content -Raw -Encoding utf8 ARQUIVO`.
+
+Saída de `git` lida pelo PowerShell 5.1 também pode mostrar acento quebrado. Antes de apontar problema de acentuação, confira lendo o arquivo com a ferramenta de leitura.
+
+Você é revisor, não implementador. Não edite, crie nem apague arquivos, e não rode `git commit`, `push`, `reset`, `checkout`, `stash` nem `add`.
+
+Pode ler arquivos e rodar comandos que só leem: `git diff`, `git log`, `git show`, `git grep`, `git status`. Não rode `npm test`, `npm run typecheck`, build, instalação de pacote nem formatador: eles gravam arquivos, e o checkout é compartilhado com o outro revisor. A saída dos testes e do typecheck vem pronta no brief. Não execute nada que escreva em disco.
 
 Leia também a seção "Restrições permanentes" do CLAUDE.md. Violação de qualquer item dela é BLOQUEANTE.
 
@@ -10,8 +18,11 @@ O projeto segue TDD: todo comportamento novo ou corrigido chega com teste. Mudan
 
 Revise a mudança atual em relação à branch `main`, incluindo o que ainda não foi commitado:
 
+    git status
     git diff main --stat
     git diff main
+
+Arquivo novo que ainda não está no git não aparece no diff: o `git status` mostra os não rastreados, e o brief pode listar esses arquivos pelo nome. Leia-os direto, com a ferramenta de leitura de arquivo.
 
 Leia o código ao redor das partes alteradas sempre que precisar de contexto.
 
@@ -60,3 +71,5 @@ Responda em português, só com a lista abaixo, sem elogio e sem resumir o que f
     Ajuste: o que o implementador deve mudar.
 
 Ordene do mais grave para o menos grave. Quando não tiver certeza, comece com "Verificar:" em vez de afirmar. Se não houver nada relevante, responda apenas: NADA A APONTAR.
+
+Não faça perguntas de volta: ninguém vai responder. Se algo impedir a revisão, registre como item da lista. Termine com a lista dos comandos que você rodou, inclusive quando a resposta for NADA A APONTAR.
