@@ -250,9 +250,11 @@ O revisor não recebe o histórico da conversa, só o brief. O brief tem que con
 
 Os revisores não rodam a suíte: quem roda é você. Os dois compartilham o mesmo checkout, e `npm run typecheck` grava arquivos gerados (wrangler types, react-router typegen, build info do tsc). Dois revisores rodando isso ao mesmo tempo se atropelam.
 
-Antes de disparar, rode o comando do invariante e guarde o hash:
+Antes de disparar, rode o comando do invariante **no Git Bash** e guarde o hash:
 
-`{ git rev-parse HEAD; git status --porcelain --ignored -b; git diff HEAD --binary; git diff --cached --binary; git ls-files --others --exclude-standard -z | xargs -0 -r sha256sum; } | sha256sum`
+`{ git rev-parse HEAD; git status --porcelain --ignored -b; git diff HEAD --binary; git diff --cached --binary; git ls-files --others --exclude-standard -z | xargs -0 -r sha256sum; } 2>&1 | sha256sum`
+
+O `2>&1` depois das chaves não é enfeite, e o lugar dele importa: ali ele joga para dentro do hash o erro de qualquer comando do bloco. Sem ele, comando que falha sai do fluxo em silêncio (um `git ls-files` que quebre, ou arquivo novo que o `sha256sum` não consiga ler) e o hash fica idêntico ao de "nenhum arquivo novo". Com ele, a falha muda o hash.
 
 Não fique consultando o andamento dos revisores em loop: a conclusão acorda esta conversa. Quando as respostas chegarem, rode o comando de novo. Se o hash mudou, descarte as duas revisões (com os dois no mesmo checkout, não dá para saber qual escreveu), mostre ao Pedro o que mudou com `git status` e `git diff` e pare.
 
@@ -266,7 +268,7 @@ Nenhum revisor é barrado por sandbox: a sonda de 13/12/2026 mostrou que Gemini 
 3. Achado aceito que não muda comportamento (nome, texto, organização): corrija direto.
 4. Rode `npm test` e `npm run typecheck` e mostre o resultado.
 5. Termine com um bloco RESUMO PARA OS REVISORES: cada achado em uma linha (quem apontou e o que era), se foi aceito ou rejeitado, e o que foi feito ou o motivo. Os revisores não viram os achados uns dos outros nem os do CodeRabbit, e cada rodada é um revisor novo, sem memória da anterior: o resumo precisa se explicar sozinho. Se os dois revisores tiverem respondido NADA A APONTAR na rodada 1, não há conferência: mostre o resultado ao Pedro e pare. Fora esse caso, dispare a conferência você mesmo: um revisor novo para cada um, pela mesma rota e com as mesmas opções da rodada 1. O brief da conferência é o brief completo da rodada 1, com os sete itens atualizados (o que mudou, o diff, a saída dos testes, os arquivos novos fora do git), começando com a palavra "Conferência" seguida do RESUMO. Nunca continue a conversa do revisor da rodada anterior. O hash do invariante e a conferência da lista de comandos valem em toda rodada, não só na primeira.
-6. Se a conferência tiver BLOQUEANTE ou IMPORTANTE, repita do passo 1. SUGESTÃO não abre rodada nova. No máximo 2 conferências por rodada de correções; se ainda sobrar problema, pare e mostre ao Pedro os pontos em aberto. Terminada a última conferência sem bloqueio, mostre ao Pedro o resultado das revisões e pare: o "pode abrir o PR" é dele.
+6. Se a conferência tiver BLOQUEANTE ou IMPORTANTE, repita do passo 1. SUGESTÃO não abre rodada nova. No máximo 2 conferências por rodada de correções; se ainda sobrar problema, pare e mostre ao Pedro os pontos em aberto. Terminada a última conferência sem bloqueio, mostre ao Pedro o resultado das revisões. Antes do primeiro PR, pare aí: o "pode abrir o PR" é dele. Com o PR já aberto, não pare neste passo: siga o passo 5 da subseção de PR, que manda commitar e dar push depois da conferência.
 
 ### Git
 - Trabalhe só na branch da tarefa. Nunca commit nem push na `main`, nunca force push, nunca merge, nunca reescreva histórico já enviado (rebase, amend).
