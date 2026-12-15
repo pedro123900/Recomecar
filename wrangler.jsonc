@@ -17,11 +17,16 @@
 	"r2_buckets": [
 		{
 			"binding": "MEDIA",
-			"bucket_name": "recomecar-media",
-			// dev/e2e: o binding lê o bucket REAL (o upload já escreve nele
-			// via URL assinada, sob _teste/); sem isso a rota /midia/* não
-			// acharia os objetos em dev. Só afeta dev — deploy ignora.
-			"remote": true
+			"bucket_name": "recomecar-media"
+			// Em dev este binding é LOCAL, de propósito: o modo remoto passa
+			// pelo Worker recomecar, que está atrás do Cloudflare Access, e o
+			// npm run dev não subia. Nada de mídia depende dele em dev: o
+			// navegador lê do domínio público do bucket (MIDIA_URL_PUBLICA,
+			// abaixo) e o upload escreve no bucket real por URL assinada, sob
+			// _teste/. A rota /midia/* lê este binding e responde sempre, mas
+			// o site só gera links para ela (urlMidia) quando MIDIA_URL_PUBLICA
+			// está vazia; em dev o binding local fica vazio, então /midia/*
+			// devolve 404 ali. No deploy, o binding aponta para o bucket.
 		}
 	],
 	// account ID não é segredo (aparece em qualquer URL do R2); os segredos
@@ -30,10 +35,10 @@
 	"vars": {
 		"CF_ACCOUNT_ID": "be495b55e7241e2dbdd3a3628fe86f3e",
 		"R2_BUCKET": "recomecar-media",
-		// base pública da mídia (domínio custom do bucket). Vazia => tudo
-		// via rota Worker /midia/*. Preencher quando o domínio próprio
-		// existir (sequência no CLAUDE.md).
-		"MIDIA_URL_PUBLICA": ""
+		// base pública da mídia: domínio custom do bucket, fora do Access,
+		// com X-Robots-Tag: noindex. Vale para dev e produção (exibição e
+		// download). Vazia => tudo via rota Worker /midia/*.
+		"MIDIA_URL_PUBLICA": "https://midia.grecomecar.com"
 	},
 	"observability": {
 		"enabled": true
