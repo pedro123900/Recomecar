@@ -61,6 +61,8 @@ Use o mesmo formato de resposta. Não traga SUGESTÃO nova na conferência.
 - Terminologia: o termo é "Geral". "Bastidores" está vetado.
 - Mudança em `.github/`, `.claude/settings.json`, `.coderabbit.yaml`, `REVIEW.md`, na seção "Fluxo de trabalho" do CLAUDE.md ou no limite de cobertura: aponte sempre como BLOQUEANTE, com a nota "só aceitável se a tarefa for sobre o fluxo". Quem decide é o Pedro.
 - Dependência nova, remoção ou troca de versão no package.json: aponte como IMPORTANTE, para o Pedro confirmar. Se for o `wrangler`, aponte também se o brief não trouxe a diferença da lista de comandos.
+- Sondas de trava, no diff ou no brief: cada sonda tem que ser inofensiva se a trava falhar, como manda o item "Sondas de trava" da seção Git do CLAUDE.md. Sonda que faria deploy, criaria, apagaria, publicaria, faria login ou trocaria de conta se não fosse bloqueada é BLOQUEANTE. Também é BLOQUEANTE o bloco de sondas sem a linha "Rodar numa thread nova do T3, nunca no terminal", sem a coluna do que acontece se a trava falhar, ou em bloco de código pronto para colar.
+- `wrangler.jsonc`: binding com `"remote": true` ou `experimental_remote` é BLOQUEANTE, com a nota "só aceitável com o ok do Pedro registrado no brief". Cada `npm run dev` com ele abre uma prévia do Worker na conta da Cloudflare.
 
 ## Formato da resposta
 
