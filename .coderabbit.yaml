@@ -22,5 +22,7 @@ reviews:
       instructions: "Migration do Cloudflare D1 (SQLite). Cheque se é segura para dados existentes, se não usa GLOB com seis classes de caractere (quebra no INSERT) e se não depende de NOCASE para ignorar acentos."
     - path: "app/routes/**"
       instructions: "React Router 8. POST para rota com componente devolve HTML, não JSON: action que responde JSON deve ficar em resource route. AppLoadContext não existe no RR8.3. Rotas /admin precisam continuar protegidas."
+    - path: "wrangler.jsonc"
+      instructions: "Binding com remote: true ou experimental_remote faz cada npm run dev abrir uma prévia do Worker na conta da Cloudflare. Aponte sempre como problema crítico e peça a aprovação explícita do Pedro no PR."
 chat:
   auto_reply: true
