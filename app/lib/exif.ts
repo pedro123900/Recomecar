@@ -1,4 +1,58 @@
-import exifr from "exifr";
+import exifr, { fileParsers } from "exifr";
+
+// --- HEIC: correção do exifr 7.1.3 (sem atualização desde 2022) ---
+// O canHandle original recusa caixa ftyp maior que 50 bytes, e o iPhone 16
+// Pro e o 17 Pro Max gravam 52 (marcas mif1 MiHB MiHA heix MiHE MiPr miaf
+// heic tmap). Trocamos o parser registrado por uma subclasse com limite
+// maior, sem mexer no node_modules.
+const FTYP_MAXIMO = 1024;
+const CABECALHO_CAIXA = 8; // tamanho (4) + tipo (4)
+const MAXIMO_CAIXAS = 1000;
+
+interface BufferViewExifr {
+  byteLength: number;
+  getUint16(offset: number): number;
+  getString(offset: number, length: number): string;
+}
+
+// O exifr tipa o registro como Map<string, any>.
+const HeicOriginal = fileParsers.get("heic") as any;
+
+class HeicFtypGrande extends HeicOriginal {
+  static canHandle(file: BufferViewExifr, firstTwoBytes: number): boolean {
+    // ftyp começa com o tamanho em 4 bytes; os dois primeiros são 0.
+    if (firstTwoBytes !== 0) return false;
+    const ftyp = file.getUint16(2);
+    if (ftyp > FTYP_MAXIMO) return false;
+    const fim = Math.min(ftyp, file.byteLength);
+    const marcas: string[] = [];
+    for (let offset = 16; offset + 4 <= fim; offset += 4) {
+      marcas.push(file.getString(offset, 4));
+    }
+    return marcas.includes("heic");
+  }
+
+  // O parse() original anda de caixa em caixa até achar a meta e entra em
+  // laço infinito com caixa de tamanho 0 (no padrão ISO, "vai até o fim do
+  // arquivo" — câmeras gravam mdat assim) ou com zeros lidos além do fim.
+  // Leitura travada para o lote inteiro em silêncio: aqui o caminho até a
+  // meta é conferido antes, e sem meta a foto sai sem data (Geral).
+  async parse(): Promise<void> {
+    const tamanho: number = this.file.size ?? this.file.byteLength;
+    let offset: number = this.file.getUint32(0); // fim do ftyp
+    for (let n = 0; n < MAXIMO_CAIXAS; n++) {
+      if (offset + CABECALHO_CAIXA > tamanho) return;
+      await this.file.ensureChunk(offset, 16);
+      const caixa = this.parseBoxHead(offset);
+      // Mesmo caminho que o parse() original vai refazer até a meta.
+      if (caixa.kind === "meta") return super.parse();
+      if (caixa.length < CABECALHO_CAIXA) return;
+      offset += caixa.length;
+    }
+  }
+}
+
+fileParsers.set("heic", HeicFtypGrande);
 
 export interface MetadadosExif {
   capturadaEm: string | null;

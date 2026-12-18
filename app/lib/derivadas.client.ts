@@ -2,6 +2,8 @@
 // WebP quando o canvas souber codificar; senão JPEG. O Content-Type vai no
 // metadata do R2 (derivadas não têm extensão na chave).
 
+import { ehHeic } from "./tipo-arquivo";
+
 export interface Derivada {
   blob: Blob;
   contentType: string;
@@ -40,8 +42,24 @@ export interface PipelineFoto {
   media: Derivada;
 }
 
-export async function derivadasDeFoto(arquivo: File): Promise<PipelineFoto> {
-  const bitmap = await createImageBitmap(arquivo);
+// HEIC: o Chrome não decodifica (só o Safari). O conversor (heic-to, libheif
+// em WebAssembly, ~3 MB) entrega o ImageBitmap; o import dinâmico o mantém
+// num arquivo próprio, baixado só quando o lote tem HEIC. Vale em qualquer
+// navegador: um caminho só. O original enviado ao R2 continua o HEIC.
+export async function abrirImagem(
+  arquivo: File,
+  tipo: string,
+): Promise<ImageBitmap> {
+  if (!ehHeic(tipo)) return createImageBitmap(arquivo);
+  const { heicTo } = await import("heic-to");
+  return heicTo({ blob: arquivo, type: "bitmap" });
+}
+
+export async function derivadasDeFoto(
+  arquivo: File,
+  tipo: string,
+): Promise<PipelineFoto> {
+  const bitmap = await abrirImagem(arquivo, tipo);
   try {
     return {
       largura: bitmap.width,

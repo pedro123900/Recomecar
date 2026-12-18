@@ -6,6 +6,7 @@ import { contextoCloudflare } from "~/lib/contexto";
 import { derivadasDeFoto, derivadasDeVideo } from "~/lib/derivadas.client";
 import { lerExif } from "~/lib/exif";
 import { CACHE_IMUTAVEL, disposicaoAnexo } from "~/lib/midia";
+import { tipoDoArquivo } from "~/lib/tipo-arquivo";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
@@ -44,6 +45,10 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
   async function enviar(arquivos: FileList) {
     setEnviando(true);
     const lista = [...arquivos];
+    // Resolvido uma vez: o navegador pode mandar o tipo vazio (.HEIC no
+    // Chrome do Windows), e o mesmo tipo vale para assinar, decidir vídeo,
+    // gerar derivadas e gravar o Content-Type do original.
+    const tipos = lista.map((f) => tipoDoArquivo(f.name, f.type));
     setEstados(lista.map((f) => ({ nome: f.name, fase: "aguardando" })));
 
     const chamarAcao = (payload: unknown) =>
@@ -55,7 +60,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
 
     const { itens } = (await chamarAcao({
       intent: "assinar",
-      arquivos: lista.map((f) => ({ nome: f.name, mime: f.type })),
+      arquivos: lista.map((f, i) => ({ nome: f.name, mime: tipos[i] })),
     })) as {
       itens: {
         erro?: string;
@@ -69,6 +74,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
 
     for (let i = 0; i < lista.length; i++) {
       const arquivo = lista[i];
+      const tipo = tipos[i];
       const item = itens[i];
       if (!item || item.erro || !item.urls || !item.chaveOriginal) {
         atualizar(i, `erro: ${item?.erro ?? "assinatura falhou"}`);
@@ -76,7 +82,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
       }
       try {
         atualizar(i, "lendo EXIF e gerando derivadas");
-        const ehVideo = arquivo.type.startsWith("video/");
+        const ehVideo = tipo.startsWith("video/");
         // vídeo: data fica NULL nesta fase (campo EXIF de vídeo será testado
         // com o equipamento real — CLAUDE.md); nada de inventar data
         const exif = ehVideo
@@ -95,7 +101,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
         // mídia é servida"): o original ganha o attachment com o nome real
         // do arquivo; derivadas ganham o cache imutável para o modo público.
         const headersOriginal = {
-          "Content-Type": arquivo.type,
+          "Content-Type": tipo,
           "Content-Disposition": disposicaoAnexo(arquivo.name),
           "Cache-Control": CACHE_IMUTAVEL,
         };
@@ -122,7 +128,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
             serial: null,
           });
         } else {
-          const d = await derivadasDeFoto(arquivo);
+          const d = await derivadasDeFoto(arquivo, tipo);
           await put(item.urls.original, arquivo, headersOriginal);
           await put(item.urls.thumb, d.thumb.blob, headersDerivada(d.thumb.contentType));
           await put(item.urls.media!, d.media.blob, headersDerivada(d.media.contentType));
@@ -172,7 +178,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
         <input
           type="file"
           multiple
-          accept="image/*,video/*"
+          accept="image/*,video/*,.heic,.heif"
           disabled={enviando}
           onChange={(e) => e.target.files?.length && enviar(e.target.files)}
         />
