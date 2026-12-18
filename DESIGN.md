@@ -31,16 +31,26 @@ Tudo em variáveis CSS desde o primeiro componente. Nenhuma cor de interface for
 }
 ```
 
+Tokens da superfície geral, decididos em 18/12/2026. Ainda não estão no `app/app.css`: entram na fase de skin.
+
+```css
+:root {
+  --superficie-fundo:        var(--branco);  /* cartões e painéis que não são balão */
+  --texto-sobre-superficie:  var(--preto);
+  --acao-sobre-superficie:   var(--preto);
+}
+```
+
 **Regras de emprego (do Tuti — fechadas; paleta atualizada em 28/08/2026):**
 
 - **Azul é exclusivamente cor de fundo** — nunca texto, botão ou link.
 - Fundo azul ⇒ texto, botões e links em **branco**. O branco assume todos os usos que eram do creme; caiu a antiga restrição "branco só em logo e títulos".
-- Fundo branco (**balão**) ⇒ texto em **preto**.
+- Fundo branco (**balão** ou **superfície**) ⇒ texto, botões e links em **preto**.
 - **Balão × scrim — divisão explícita:** texto sobre **nuvem ou área clara de imagem** entra em **balão branco com texto preto**; texto sobre **foto de retiro** (hero da capa, lightbox) usa **scrim** — a foto é protagonista e um balão a taparia.
 - **Elemento branco nunca sobre nuvem, a não ser dentro de balão** (substitui a antiga "nunca branco encostado no creme").
-- **Superfície geral está em aberto:** `--balao-fundo` cobre só o balão. Painéis do admin, cartões e superfícies que não são balão **não foram decididos** — decidir na fase de skin com o Tuti. De propósito não existe token de "superfície padrão".
+- **Superfície geral: branco com texto preto, como o balão** (decisão do Tuti em 18/12/2026, entre três amostras em PDF: branco, azul com contorno branco ou outra cor). Vale para cartões, painéis do admin e toda superfície que não é balão. Não vale para o card de edição, que tem cor própria. Os tokens estão no segundo bloco, acima: ainda não existem no `app/app.css` e entram na fase de skin, com a primeira tela que usar superfície.
 - Descartes (não usar, não reintroduzir): `#FFFFEA` (preterido já na escolha original) e `#F8E2C5` (**creme — descartado em 28/08/2026** junto com o conceito de céu-textura; o branco assumiu todos os seus papéis).
-- **Preto = `#000000`**, por leitura literal do "fonte preta" do Tuti (nenhum mockup tem balão para amostrar o valor). Pendência: carimbo do Tuti no **balão branco/texto preto** na primeira tela real — mesma pendência que o creme teve. Sendo o cartão institucional um bloco de texto longo, o Tuti pode querer revisar esse valor ao ver a tela.
+- **Preto = `#000000`** e **balão = branco `#FFFFFF`**. O Tuti escolheu o branco em 18/12/2026, entre duas amostras em PDF com texto preto em Baloo 2: o branco e o cinza-claro `#E5E9E8`, que é a cor do balão na referência 04. Pendência: o carimbo dele no balão branco com texto preto numa tela real. Sendo o cartão institucional um bloco de texto longo, ele pode querer revisar o valor ao ver a tela.
 - Precisou de uma cor que não existe aqui? **Parar e perguntar** — o Tuti pensa numa terceira cor se for o caso.
 - Contraste (WCAG 2.x, calculado em 28/08/2026): **branco sobre azul 14,26:1 (AAA)**; **preto sobre branco 21:1 (AAA)**. Qualquer cor de tema de edição futura passa por checagem de contraste antes de entrar (mínimo AA 4,5:1 para texto).
 
@@ -48,8 +58,8 @@ Tudo em variáveis CSS desde o primeiro componente. Nenhuma cor de interface for
 
 ## Tipografia
 
-- **Agora: Baloo 2** (Google Fonts) como fonte única do site — títulos em 700/800, corpo em 400/500. Sem versalete, sem all-caps (proibido abaixo).
-- **Futuro: More Sugar** (designer slidehack; Regular display + Thin + extras) entra **quando a licença comercial for comprada** — a distribuição gratuita é só para uso pessoal e não cobre site público. Ao entrar: converter para **woff2**, conferir diacríticos completos (ç ã â á é ê í ó õ ú) e empregar em títulos e trechos curtos, como nos esboços.
+- **Baloo 2** (Google Fonts) é a fonte única do site, de vez (decisão do Pedro em 18/12/2026): títulos em 700/800, corpo em 400/500. Sem versalete, sem all-caps (proibido abaixo). **Ainda não está carregada:** o `app/app.css` usa a fonte do sistema, e a Baloo 2 entra na fase de skin.
+- **More Sugar: descartada** pelo Pedro em 18/12/2026, pelo custo da licença de uso em site. É a fonte dos esboços; na implementação, todo texto sai em Baloo 2 (regra vence referência). Não repropor.
 - Registrada como decisão **adiada**: uma sans de apoio para telas funcionais densas (filtros, admin, formulários) — sugestão em pauta: Nunito. Reavaliar quando essas telas existirem; não introduzir por conta própria.
 - Hierarquia entre texto principal e secundário: por **tamanho e peso**, nunca por cinza (proibição abaixo).
 
@@ -71,16 +81,19 @@ Não existe mais fundo de imagem de céu em tela inteira — o conceito de céu-
 
 ## Componentes canônicos (dos esboços do Tuti)
 
-- **Navegação**: pills de **contorno fino branco, fundo transparente, rótulo branco sublinhado**, cantos bem arredondados — rótulos **Retiros · Biblioteca · RecomeMusic**. No celular: **linha única** (confirmado pela referência 06). Posicionados **fora das nuvens** (regra do branco sobre nuvem). Fato verificado em 28/08/2026 por amostragem de pixel nas referências 01 e 06: o interior dos pills é `#002860` (o fundo passando por dentro) — não existe versão preenchida.
+- **Navegação**: pills de **contorno fino branco, fundo transparente, rótulo branco sublinhado**, cantos bem arredondados — rótulos **Retiros · Biblioteca · RecomeMusic**. No celular: **linha única** (confirmado pela referência 06). Posicionados **fora das nuvens** (regra do branco sobre nuvem). Fato verificado em 28/08/2026 por amostragem de pixel nas referências 01 e 06: o interior dos pills é `#002860` (o fundo passando por dentro) — não existe versão preenchida. **Em revisão desde 18/12/2026:** o Pedro vai decidir um header novo e conferir com o Tuti. O que está descrito aqui vem das referências 01 e 06 e vale até essa decisão; não implemente header nem menu sem ela. Os três rótulos e o path `/retiros` continuam sendo contrato do `CLAUDE.md`.
 - **Card de edição**: vertical, cantos generosos, cor própria da edição, arte do padroeiro, nome "N° Série" — **com cedilha** ("9° Recomeçar"; o "Recomecar" dos esboços foi pressa, confirmado).
-- **Cartão de texto** (institucional da home): **balão branco com texto preto** — **PROVISÓRIO**: carimbo do Tuti na primeira tela real (mesma pendência que o creme teve). O texto institucional do esboço é **conteúdo real aprovado** — usar verbatim.
-- **Grade de fotos**: lazy, aspect-ratio reservado, blur-up, fundo azul.
+- **Cartão de texto** (institucional da home): **balão branco com texto preto**, cor escolhida pelo Tuti em 18/12/2026 numa amostra em PDF. Falta o carimbo dele numa tela real. O texto institucional da referência 04 é **conteúdo real aprovado**: usar verbatim.
+- **Grade de fotos**: lazy, aspect-ratio reservado, fundo azul. Blur-up estava no plano de agosto e não existe no código: se entra, o Pedro decide na skin da grade.
 - **Lightbox**: player de vídeo, download do original, navegação por toque.
 - **Ícones**: **Phosphor Icons**, biblioteca única. Sem o ícone certo? Perguntar.
+- **Coração de álbum**: ícone de coração da Phosphor pintado na cor gravada no álbum. A cor é dado, não token de interface, como a cor do card de edição. As 8 cores do seletor do admin são provisórias (`app/routes/admin/albuns.tsx`); a paleta definitiva é decisão do Pedro (18/12/2026), antes da skin.
 
 ## Copy e microtexto
 
 pt-BR, sentence case, voz ativa. Botão nomeia exatamente a ação ("Baixar foto", não "OK") e mantém o nome ao longo do fluxo. Erros dizem o que houve e como resolver, sem drama e sem se desculpar. Tela vazia convida à ação. Nomear as coisas pelo vocabulário do grupo (retiro, edição, momento, equipe), nunca pelo jargão do sistema.
+
+Texto explicativo de tela não leva enchimento (regra do Pedro, 17/12/2026): toda frase traz um fato, com o nome e a hora quando houver, e nenhuma frase repete o rótulo do botão ou da opção. Recusado: "Os dois ficam valendo, cada um com o seu horário." Aprovado: "Momento A passa a terminar 10:05, quando o Momento B começa."
 
 ## Acessibilidade (piso de qualidade — sem anunciar)
 
@@ -115,6 +128,7 @@ Regras de conduta na implementação:
 - **Cards não são o bloco padrão de construção.** Seguir a composição pré-estabelecida de cada página; card não previsto ⇒ perguntar antes de criar.
 - **Hierarquia visual é decisão do time** (Pedro/Tuti/Gui), definida nas composições — não inventar níveis. Evitar aninhamento (card dentro de card, borda dentro de borda).
 - Referência concreta > adjetivo. Se a instrução for vaga, pedir a referência em vez de interpretar livremente.
+- **Ferramentas de frontend (decisão fechada):** a skill frontend-design e o shadcn ficam fora; o react-doctor entra como auditoria depois da skin; o react-scan, só se alguma tela ficar lenta.
 
 ## Peças de produção (em `design/assets/`)
 
@@ -126,13 +140,15 @@ As peças finais da home, entregues pelo Tuti em 28/08/2026. **Não entram em c�
 | `nuvem.png` | **Única nuvem do site**: PNG branco semi-transparente. Estratégia de asset fechada: o céu se compõe **reutilizando este arquivo** flipado/escalado/reposicionado — não criar segunda nuvem. |
 | `logo-branco.png` | Logo script em branco puro, fundo transparente. Na home, sobreposto à Nossa Senhora. |
 
+O logo existe só em PNG. O SVG que o Tuti enviou é um PNG embutido num SVG, não um vetor, e não entra no repositório.
+
 ## Referências (em `design/referencias/`)
 
 | Arquivo | O que extrair |
 |---|---|
 | `01-home-hero.png` | Composição da home (deitado): fundo `--azul` sólido, nuvens posicionadas nas bordas, Nossa Senhora central com halo, logo script branco sobreposto, nav em pills de contorno branco no topo, fora das nuvens. |
-| `04-home-institucional.jpeg` | Composição do cartão institucional e o texto (conteúdo real aprovado — usar verbatim). Cores na implementação: **balão branco com texto preto** (regra vence referência — o creme do esboço foi descartado). |
-| `05-retiros-cards.jpeg` | Fundo azul confirmado em página de conteúdo; cards por edição com cor própria e padroeiro; título de página em branco sobre azul. O que era creme na referência vira **branco** na implementação (regra vence referência). |
+| `04-home-institucional.jpeg` | Composição do cartão institucional e o texto (conteúdo real aprovado: usar verbatim). É a versão na paleta nova, no repositório desde 11/12/2026. O balão da imagem é cinza-claro (`#E5E9E8`); na implementação ele é **branco com texto preto**, por escolha do Tuti em 18/12/2026 (regra vence referência). |
+| `05-retiros-cards.jpeg` | Fundo azul confirmado em página de conteúdo; cards por edição com cor própria e padroeiro; título de página em branco sobre azul. |
 | `06-home-em-pe.png` | Comportamento mobile da home: pills em **linha única** no topo, fora das nuvens; Nossa Senhora central com halo e logo sobreposto; nuvens nas bordas. |
 
 ## Processo anti-slop (obrigatório em toda tela)
@@ -143,4 +159,4 @@ As peças finais da home, entregues pelo Tuti em 28/08/2026. **Não entram em c�
 4. Refinar e repetir. **Mínimo duas iterações; a primeira versão nunca é a final.**
 5. No resumo para o Pedro: screenshot final anexado — ele julga por imagem, não por descrição.
 
-Conteúdo real sempre. Nada de lorem ipsum, nada de foto de banco de imagem, nada de nome inventado de retiro.
+Conteúdo real onde ele pode estar: o texto institucional aprovado e os nomes reais de edição e de padroeiro. Nada de lorem ipsum, nada de foto de banco de imagem, nenhum nome de edição inventado em texto fixo de tela. Foto real e nome do cronograma real nunca vão para arquivo versionado nem para screenshot anexado a PR (ver "Restrições permanentes" no `CLAUDE.md`): nas telas de galeria, use o retiro sintético do banco local, com momentos como "Momento A".
