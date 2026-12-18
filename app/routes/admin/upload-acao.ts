@@ -8,6 +8,7 @@ import {
   type JanelaMomento,
 } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
+import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
 import { ulid } from "~/lib/ulid";
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -18,16 +19,6 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   if (!retiro) throw new Response("Retiro não encontrado", { status: 404 });
   return retiro;
 }
-
-const EXT_POR_MIME: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "video/mp4": "mp4",
-  "video/quicktime": "mov",
-  "video/webm": "webm",
-};
 
 export interface FotoParaGravar {
   chaveOriginal: string;
@@ -56,9 +47,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   if (corpo.intent === "assinar") {
     const itens = [];
     for (const arq of corpo.arquivos ?? []) {
-      const ext = EXT_POR_MIME[arq.mime];
+      const ext = extensaoDoTipo(arq.mime);
       if (!ext) {
-        itens.push({ erro: `Tipo não suportado: ${arq.mime} (${arq.nome})` });
+        itens.push({ erro: mensagemTipoNaoSuportado(arq.nome, arq.mime) });
         continue;
       }
       const id = ulid();
