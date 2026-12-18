@@ -9,13 +9,14 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 ## Restrições permanentes (invioláveis)
 
 - **Custo ~zero ancorado no egress gratuito do R2.** Nenhuma proposta pode introduzir cobrança de banda. Mídia é R2, ponto.
-- **Prazo fixo:** o 9 Recomeçar acontece em **26–28/09/2026** (pré-retiro em **19/09/2026**) e não move.
+- **Sem data fixa de lançamento** (decisão do Pedro em dezembro de 2026): a meta é o site pronto bem antes do próximo retiro, por volta de abril de 2027, que é quando a adesão do grupo será medida. O 9° Recomeçar aconteceu de 25 a 27/09/2026, sem o site, e não entra no acervo (ver "Regra das edições antigas").
 - **Público interno**, ~600 pessoas, acesso majoritariamente por **celular**. Mobile-first em tudo que é público.
 - **Site aberto, sem senha.** Galeria com `noindex` e fora do sitemap; home institucional indexável.
 - **Privacidade com menores de idade** pesa em toda decisão (é o motivo do descarte de reconhecimento facial).
+- **Foto real de teste nunca entra no repositório** (são pessoas reais; ver o item de privacidade acima): fica numa pasta do Pedro, fora do git, e a conferência com ela é dele, no admin local. Teste automatizado usa arquivo sintético.
 - **Repositório público** (`github.com/pedro123900/Recomecar`): **nenhum segredo commitado, nunca** (tokens, chaves, senhas). Conferir `.gitignore` antes de qualquer push que envolva configuração.
-- **Tudo que varia entre edições é dado cadastrado pelo admin, nunca constante no código**: datas (inclusive a do pré-retiro), cronograma, momentos, tema, créditos. O site deve ser operável por futuras equipes Holly sem intervenção de desenvolvedor — adiar ou adiantar o retiro é editar quatro campos de data no formulário, e as abas do construtor se recalculam sozinhas.
-- **Cronograma e conteúdo interno de retiro nunca entram em arquivo versionado** (nomes de momentos-surpresa, dinâmicas, nomes de pessoas): o repositório é público e revelaria as surpresas das próximas edições. Cronograma entra no sistema via admin (banco) ou arquivo local fora do git. Nenhum seed commitado pode conter cronograma real.
+- **Tudo que varia entre edições é dado cadastrado pelo admin, nunca constante no código**: datas (inclusive a do pré-retiro), cronograma, momentos, tema, créditos. O site deve ser operável por futuras equipes Holly sem intervenção de desenvolvedor — adiar ou adiantar o retiro é editar quatro campos de data no formulário, e as abas do construtor se recalculam sozinhas. **Exceção decidida pelo Pedro em 17/12/2026, ainda sem código:** os cortes dos turnos do dia (12:00 e 18:00) ficam fixos no código, porque definem o dia e não variam entre edições (ver "Decisões fechadas ainda sem código").
+- **Cronograma e conteúdo interno de retiro nunca entram em arquivo versionado** (nomes de momentos-surpresa, dinâmicas, nomes de pessoas): o repositório é público e revelaria as surpresas das próximas edições. Cronograma entra no sistema via admin (banco) ou arquivo local fora do git. Nenhum seed commitado pode conter cronograma real. O banco local da pasta principal do Pedro guarda o cronograma real de uma edição passada (retiro de teste `9-recomecar`, cadastrado em dezembro de 2026 para testar o motor). Não apague esse retiro, e não leve nenhum nome dele para arquivo versionado, teste, mensagem de commit, corpo de PR ou screenshot anexado a PR.
 
 ## Como trabalhar com o Pedro
 
@@ -24,7 +25,7 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 - **Commit e push só na branch da tarefa, e só depois de o Pedro dizer "pode abrir o PR".** Nunca na `main`, nunca merge: o merge é sempre do Pedro. O passo a passo está na seção "Fluxo de trabalho: TDD, revisões e PR".
 - Migrations e schema: **mostrar para revisão antes de aplicar.**
 - Idioma do site, do conteúdo e das rotas: **português (pt-BR)**.
-- Teste sempre com **conteúdo real** (fotos reais com EXIF, livros reais, texto institucional real). Placeholder esconde slop.
+- Confira telas e o pipeline com **conteúdo real** (fotos reais com EXIF, livros reais, texto institucional real): placeholder esconde slop. Foto real não entra no repositório, e a conferência com ela é do Pedro, no admin local (ver "Restrições permanentes"). Teste automatizado usa dados sintéticos.
 - Trabalho visual segue o **loop de crítica do DESIGN.md** (screenshot Playwright → crítica → refino). Nunca aceite a primeira versão de uma tela.
 - **Worktrees e revisores (autorizado pelo Pedro):** cada tarefa roda no worktree que o T3 Code cria, e os revisores (Gemini e Codex) trabalham no mesmo worktree. Não crie outro worktree por conta própria. Nunca mexa em migrations em duas tarefas paralelas.
 
@@ -33,10 +34,10 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 | Item | Estado |
 |---|---|
 | Framework | **React Router 8** (framework mode) — versão instalada pelo template oficial da Cloudflare. Não sugerir troca de framework. |
-| Hospedagem | Cloudflare Workers. Deploy em `https://recomecar.pedrovsilva.workers.dev` (URL provisória; domínio próprio virá). |
-| Banco | Cloudflare D1 — `recomecar-db`, binding `DB` no `wrangler.jsonc`. Schema inicial aplicado (migration `0001_schema_inicial.sql`, local e remoto, 14/08/2026). |
-| Mídia | Cloudflare R2 — bucket `recomecar-media` criado, binding `MEDIA` no `wrangler.jsonc`, deploy ativo. CORS do bucket (19/08/2026): PUT liberado para `http://localhost:5173` e `https://recomecar.pedrovsilva.workers.dev` — necessário para o upload direto do navegador. |
-| Auth do admin | Cloudflare Access no `/admin` — configurar **depois** que o domínio próprio existir (config de painel, não de código). Até lá, `/admin` fica sem proteção e **sem dados sensíveis**. |
+| Hospedagem | Cloudflare Workers. Domínio próprio desde 12/12/2026: `grecomecar.com`, Custom Domain do Worker, com a zona na conta Cloudflare pessoal do Pedro (a mesma do Worker) e o registro do domínio na conta do Gui. O endereço `https://recomecar.pedrovsilva.workers.dev` continua existindo. `www.grecomecar.com` ainda não tem registro: decide-se no lançamento. **Merge não é deploy:** o Workers Builds está desligado e o CI não publica nada; o deploy é sempre do Pedro. O que está no ar é um build de agosto de 2026, anterior ao admin, com as telas "Em construção". |
+| Banco | Cloudflare D1 — `recomecar-db`, binding `DB` no `wrangler.jsonc`. Migrations 0001 a 0006 em `migrations/`. A 0001 foi aplicada no local e no remoto em 14/08/2026. O estado das outras no banco de produção não está registrado aqui: o Pedro confere antes do primeiro deploy, porque a variante `--remote` é só dele. |
+| Mídia | Cloudflare R2 — bucket `recomecar-media` criado, binding `MEDIA` no `wrangler.jsonc`, deploy ativo. Domínio público do bucket desde 12/12/2026: `midia.grecomecar.com`, fora do Access e com `X-Robots-Tag: noindex` (ver "Pipeline de mídia"). CORS do bucket, necessário para o upload direto do navegador: PUT liberado para `http://localhost:5173` (o dev só funciona por esse endereço exato, nunca por `127.0.0.1`), para `https://recomecar.pedrovsilva.workers.dev` (desde 19/08/2026) e para o domínio novo (acrescentado pelo Pedro em 12/12/2026). A lista completa fica no painel do R2. |
+| Auth do admin | Cloudflare Access (Zero Trust, plano Free), ligado no painel em 12/12/2026. Hoje cobre o Worker inteiro, em `grecomecar.com` e no `workers.dev`: só membros da conta Cloudflare entram, então o site ainda não é público. No lançamento a regra passa a cobrir só o `/admin`, com acesso para a equipe Holly, que vai subir, organizar e apagar fotos. É configuração de painel, não de código. |
 | Repositório | `github.com/pedro123900/Recomecar`, público, branch `main`. |
 | Ambiente do Pedro | Windows + **Git Bash**: todo comando para o Pedro rodar vem em sintaxe de Git Bash, nunca PowerShell. Node **22** (≥ 22.22, exigência do RR8). Projeto em `C:\Projetos\recomecar`. |
 
@@ -74,24 +75,27 @@ Menu público: **Retiros · Biblioteca · RecomeMusic** (rótulos decididos; pat
 
 Rotas de recurso internas (ações de formulário, endpoints JSON — ex.: `/admin/retiros/:edicao/upload/acao`) são detalhe de implementação e **não entram neste mapa**, que é contrato de **páginas**. Podem ser criadas, movidas ou removidas sem consulta.
 
-## Modelo de dados (schema-alvo)
+## Modelo de dados
 
-Formalizar na migration da fatia vertical (Pedro revisa antes de aplicar). Os campos abaixo são o contrato; detalhes de tipos/índices são seus.
+O schema está formalizado nas migrations 0001 a 0006. Os campos abaixo são o contrato; detalhes de tipos e índices são seus. Migration nova: o diff vai para o Pedro revisar antes de aplicar.
 
 - **retiros** — id, serie (`Recomeçar` | `Renascer`; existem as duas séries, não assumir regra além disso), numero, slug (ex.: `9-recomecar`), titulo, **dias lógicos como datas explícitas** (migration 0003): **data_pre (opcional, pré-retiro) + data_dia1, data_dia2, data_dia3 (obrigatórias)** — nenhuma inferência de intervalo; início/fim para exibição = dia1/dia3. O formato "pré opcional + 3 dias" é **estrutura do schema**: edição com número diferente de dias exigiria migration. Demais campos: padroeiro_nome, padroeiro_invocacao (opcional), **link_drive (opcional)**, tema (JSON com as cores da edição; ausente ⇒ tema padrão), publicado.
-  - **Regra das edições antigas:** edição com `link_drive` preenchido e sem mídia no acervo ⇒ o card em `/retiros` abre o Google Drive externo daquela edição (nova aba). A estrutura interna do site começa no 9 Recomeçar. **Não haverá backfill** — decisão fechada; os Drives antigos permanecem como a cópia daquelas edições.
+  - **Regra das edições antigas:** edição com `link_drive` preenchido e sem mídia no acervo ⇒ o card em `/retiros` abre o Google Drive externo daquela edição (nova aba). A estrutura interna do site começa no próximo retiro, por volta de abril de 2027. O 9° Recomeçar (setembro de 2026) aconteceu sem o site e é mais um card com `link_drive`, como as 8 edições anteriores (decisão do Pedro em dezembro de 2026). **Não haverá backfill**, nem migração em massa, nem ingestão em lote das fotos do 9°: decisão fechada. Os Drives permanecem como a cópia dessas edições.
 - **momentos** — id, retiro_id, nome, dia, inicio (datetime), fim (datetime), musica (opcional).
 - **eventos** (Preparação; migration 0005) — id, retiro_id, nome, data, horario (opcional — desempate encadeado). Regras no "Modelo de organização do acervo".
-- **fotos** (fotos e vídeos) — id, retiro_id, arquivo_r2 (chave do original), tipo (`foto` | `video`), capturada_em (do EXIF, **já com offset de relógio aplicado**), **momento_id (FK persistida — decisão fechada)**, **evento_id (FK da Preparação — exclusivo com momento_id por CHECK)**, largura, altura (para aspect-ratio reservado na grade), duracao (vídeos).
+- **fotos** (fotos e vídeos) — id, retiro_id, arquivo_r2 (chave do original), tipo (`foto` | `video`), capturada_em (do EXIF; o offset de relógio por aparelho ainda não existe, ver "Motor de tags"), **momento_id (FK persistida — decisão fechada)**, **evento_id (FK da Preparação — exclusivo com momento_id por CHECK)**, largura, altura (para aspect-ratio reservado na grade), duracao (vídeos), aparelho_marca, aparelho_modelo, aparelho_serial (migration 0004; opcionais: marca, modelo e número de série do EXIF da câmera, base para agrupar as fotos por câmera no ajuste de relógio).
   - `momento_id = NULL` significa "fora de qualquer janela" ⇒ exibir e filtrar como **"Geral"** (rótulo renomeado em 20/08/2026 — era "Geral / Bastidores"; conceito e `NULL` inalterados).
+  - **"Bastidores" está vetado pelo Pedro:** o termo é "Geral" em código, teste, tela e documento. O veto não alcança o que já é histórico: os comentários SQL das migrations 0001 e 0003, o plano `docs/superpowers/plans/2026-08-18-upload-fatia.md`, a linha do `REVIEW.md` que registra o veto, a nota acima, que conta a renomeação, e este próprio item.
+- **albuns** (migration 0006) — id, retiro_id, nome (único na edição), grupo (opcional), cor (opcional, `#rrggbb`), ordem, exclusivo. Regras no "Modelo de organização do acervo".
+- **album_fotos** (migration 0006) — album_id, foto_id (o par é a chave), ordem (manual, dentro do álbum).
 - **livros** — id, titulo, autor (opcional), descricao, capa, ordem.
 - **creditos** — id, retiro_id, nome, funcao (opcional), ordem.
 
-Chaves R2 (convenção **ratificada em 18/08/2026**, implementada em `app/lib/chaves-r2.ts`): original em `<prefixo>/<slug>/originais/<ulid>.<ext>`; derivadas como função pura da chave do original, em `<prefixo>/<slug>/derivadas/<ulid>/{thumb,media,poster}` — **sem extensão**, Content-Type no metadata do objeto (o formato da thumb varia por navegador). Prefixo: `retiros` em produção; em dev/e2e `prefixoR2()` devolve **`_teste` — teste nunca escreve sob `retiros/`**.
+Chaves R2 (convenção **ratificada em 18/08/2026**, implementada em `app/lib/chaves-r2.ts`): original em `<prefixo>/<slug>/originais/<ulid>.<ext>`; derivadas como função pura da chave do original, em `<prefixo>/<slug>/derivadas/<ulid>/{thumb,media,poster}` — **sem extensão**, Content-Type no metadata do objeto (o formato da thumb varia por navegador). Prefixo: `retiros` em produção; em dev/e2e `prefixoR2()` devolve **`_teste` — teste nunca escreve sob `retiros/`**. O upload em dev grava no bucket real, sob `_teste/`: esses arquivos ficam acessíveis por endereço exato em `midia.grecomecar.com` até serem apagados, no mesmo modelo "Drive com link" da mídia de produção. A limpeza é do Pedro, pelo painel do R2: avise-o no fim de toda tarefa que tenha subido arquivo.
 
 ## Motor de tags por cronograma (o coração — regras de negócio)
 
-Ninguém etiqueta foto manualmente. O cronograma de cada retiro é cadastrado (momentos com dia, início, fim, nome, música). No upload, o horário de captura (EXIF) é cruzado com as janelas e as tags de dia/momento/música são aplicadas automaticamente. **Nenhuma etiqueta manual: o upload é 100% automático** (selecionar arquivos e enviar, sem nenhum campo). As tags são o sistema de busca/filtro do site (dia + momento + música, combináveis).
+Ninguém etiqueta foto manualmente. O cronograma de cada retiro é cadastrado (momentos com dia, início, fim, nome, música). No upload, o horário de captura (EXIF) é cruzado com as janelas e as tags de dia/momento/música são aplicadas automaticamente. **Nenhuma etiqueta manual: o upload é 100% automático** (selecionar arquivos e enviar, sem nenhum campo). As tags são o sistema de busca/filtro do site (dia + momento + música, combináveis). Este parágrafo descreve o código de hoje. Em 17/12/2026 o Pedro decidiu abrir um modo manual opcional no upload, ainda sem código: ver "Decisões fechadas ainda sem código".
 
 Regras fixas:
 
@@ -99,8 +103,11 @@ Regras fixas:
 - No construtor de cronograma, o fim de um momento = início do próximo (preenchido automaticamente).
 - Fallback: sem janela correspondente ⇒ `momento_id NULL` ⇒ "Geral".
 - **Pré-retiro é um dia lógico a mais do mesmo retiro** (`data_pre`, opcional; aba "Pré-retiro" no construtor): dia inteiro de programação no sábado anterior ao fim de semana do retiro, com momentos e tags normais — nada muda no upload. O **buraco de ~uma semana entre o pré e a sexta é normal**: fotos nesse intervalo caem em "Geral", sem dia herdado. Se as datas do retiro mudarem com cronograma existente, momentos com `dia` fora dos dias lógicos geram **aviso** ao salvar (não bloqueio) e o re-tag roda.
-- **Offset de relógio por aparelho** aplicado a `capturada_em` **antes** do match (câmera com hora errada). O aparelho é identificado pelos metadados EXIF de câmera (marca, modelo e número de série quando existir); o sistema agrupa as fotos por aparelho automaticamente, e corrigir um aparelho corrige todas as fotos dele, independente de quem subiu ou em qual leva. O offset **não aparece no fluxo de upload** (que não tem campo nenhum): vive numa tela de manutenção do admin ("ajustar relógio de um aparelho"), usada apenas quando um erro de relógio for descoberto. A mitigação primária continua sendo o checklist pré-retiro: conferir data, hora e fuso de cada câmera antes da sexta-feira.
-- Vídeos podem guardar a data em campo EXIF diferente do de fotos — **testar com o equipamento real** quando o material chegar.
+- **Offset de relógio por aparelho** aplicado a `capturada_em` **antes** do match (câmera com hora errada). O aparelho é identificado pelos metadados EXIF de câmera (marca, modelo e número de série quando existir); o sistema agrupa as fotos por aparelho automaticamente, e corrigir um aparelho corrige todas as fotos dele, independente de quem subiu ou em qual leva. O offset **não aparece no fluxo de upload** (que não tem campo nenhum): vive numa tela de manutenção do admin ("ajustar relógio de um aparelho"), usada apenas quando um erro de relógio for descoberto. A mitigação primária continua sendo o checklist pré-retiro: conferir data, hora e fuso de cada câmera antes da sexta-feira. **Essa tela ainda não existe no código:** hoje o upload só grava marca, modelo e número de série de cada foto (migration 0004), e nenhum offset é aplicado. A forma da tela foi fechada em 17/12/2026: ver "Decisões fechadas ainda sem código".
+- **Vídeo entra sempre sem data** (decisão do Pedro em 17/12/2026; a regra era provisória desde agosto): o upload não lê data de vídeo, e ele cai em "Geral". Motivo: a maioria dos vídeos é editada antes de subir, e a data do arquivo seria a da exportação. O lugar do vídeo vai ser escolhido à mão, pelo modo manual do upload, que ainda não tem código.
+- **Data de captura com ano anterior a 1970 vira "sem data"** (PR #9, 17/12/2026): câmera com relógio nunca configurado grava a data zerada, e `formatarDataExif` (`app/lib/exif.ts`) devolve nulo nesse caso. Data errada mas plausível continua gravada, porque essa o ajuste de relógio consegue corrigir.
+- **A data do arquivo no computador nunca vira data de captura**, nem a de modificação, nem a do download. Sem EXIF utilizável, a foto fica sem data e cai em "Geral". Cópia que passou pelo WhatsApp chega sem EXIF: a equipe sobe sempre o arquivo original.
+- **O fuso gravado no EXIF é ignorado, de propósito:** o site grava a hora de parede de `DateTimeOriginal`, e o cronograma é cadastrado em hora de Brasília. No teste de dezembro de 2026, uma câmera com o relógio certo gravava fuso +00:00, e outra, com o fuso de Brasília gravado, estava 12 horas adiantada.
 - Atraso no retiro corrige-se **editando a janela no cronograma** ⇒ re-tag retroativo automático ao salvar:
 
 ```sql
@@ -118,14 +125,14 @@ O bloco acima é **semântica de referência, não código a copiar**: a impleme
 
 - **Dia lógico ≠ dia de calendário** — confirmado na prática: a "sexta" vai até 1:30, o "sábado" até 0:00. Exibição e agrupamento por "Dia" no site vêm **sempre** do campo `dia` do momento, **nunca** de `date(capturada_em)`.
 - **Virada da meia-noite no construtor:** dentro de um dia lógico, horário digitado menor que o do momento anterior significa **+1 dia no calendário**, mantendo o dia lógico da aba. O último momento de cada dia tem o fim digitado manualmente (não há próximo para encadear).
-- **Sobreposição de janelas é legítima** — trilhas paralelas de encontristas × equipes existem no cronograma real. O construtor avisa, mas não bloqueia. Desempate do re-tag: **comportamento provisório implementado e testado** (menor `inicio`, depois menor `id`); o desempate definitivo continua aberto para a fase do motor — direção provável: janela mais específica.
+- **Sobreposição de janelas é legítima** — trilhas paralelas de encontristas × equipes existem no cronograma real. O construtor avisa, mas não bloqueia. Desempate do re-tag: **comportamento provisório implementado e testado** (menor `inicio`, depois menor `id`); o desempate definitivo foi decidido em 17/12/2026 e ainda não tem código (ganha o momento mais curto; ver "Decisões fechadas ainda sem código"). Até a tarefa dele entrar, vale o provisório.
 - **Foto sem momento ("Geral") herda o dia lógico pela faixa do dia** — comportamento do Bloco A (decisão de 20/08/2026), computado na exibição, nada persiste no schema. **Não existe pasta "Geral" na navegação**: na visão por pastas a foto aparece na pasta do dia herdado, com a legenda "Geral" e o chip `?momento=geral` filtrável; a linha do tempo mostra **só momentos** (é a narrativa do cronograma). A faixa do dia N: do **primeiro momento do dia N** até o **primeiro momento do dia N+1**, com teto no **fim do dia de calendário seguinte** a N (a faixa do pré não engole a semana até a sexta; a madrugada pós-vigília e a manhã seguinte ao último dia pertencem ao dia). Complemento: foto **antes do primeiro momento** de um dia, no **mesmo dia de calendário** (chegada, montagem), pertence àquele dia. Fora de qualquer faixa (ou sem `capturada_em`) ⇒ "Geral" sem dia — aparece só na grade geral e no filtro `geral`.
 
-UX validada do construtor (especificação em texto; não há arquivo de mockup): abas por dia, encadeamento de horários, avisos de buraco/sobreposição, clonar edição anterior, prévia viva.
+UX validada do construtor (especificação em texto; não há arquivo de mockup): abas por dia, encadeamento de horários, avisos de buraco/sobreposição, clonar edição anterior, prévia viva. Clonar edição anterior ainda não existe no código. O construtor foi redesenhado pelo Pedro em 17/12/2026 (cronograma em corrente), ainda sem código: ver "Decisões fechadas ainda sem código". No construtor de hoje, "Adicionar" sempre encadeia o momento novo com o último do dia: uma hora menor que a dele vira o dia seguinte e estica o fim do último momento. Não cadastre momento fora de ordem por ele.
 
 ## Modelo de organização do acervo (decisões fechadas em 20/08/2026)
 
-Três sistemas de organização convivem. **Todos são dado cadastrado no admin, nenhum hardcoded.** O upload continua **sem nenhum campo** — nada nesta fase muda isso.
+Três sistemas de organização convivem. **Todos são dado cadastrado no admin, nenhum hardcoded.** O upload continua **sem nenhum campo** no código de hoje. O modo manual decidido em 17/12/2026 muda isso quando tiver código (ver "Decisões fechadas ainda sem código").
 
 1. **Tempo do retiro** (existente): dias lógicos + momentos do cronograma; tag automática via EXIF (motor).
 2. **Preparação**: eventos avulsos datados por edição — nome + data + horário opcional (ex.: "Ação social — 23/08", "Adoração — 07/08"). O motor roda em **modo dia inteiro**, sem janelas de hora: EXIF caindo na data ⇒ a foto entra sozinha no evento. Evento sem fotos: aparece vazio no admin e **some do público**. Decisões do gate do Bloco B (fechadas em 21/08/2026):
@@ -140,7 +147,7 @@ Três sistemas de organização convivem. **Todos são dado cadastrado no admin,
 Regras acessórias (fechadas):
 
 - **Nomes de pessoas em álbuns públicos** ("Partilha Ana"): aceito conscientemente pelo Pedro — mesmo modelo do Drive que o grupo já usa. Não reabrir.
-- **Cor de álbum**: campo cor com seletor visual (paleta de corações nas cores usuais do grupo). O site renderiza **ícone de coração da Phosphor** pintado na cor — **emoji segue proibido na interface**; emoji digitado no nome recebe validação amigável apontando o campo cor.
+- **Cor de álbum**: campo cor com seletor visual (paleta de corações nas cores usuais do grupo). As 8 cores do seletor de hoje são provisórias (`app/routes/admin/albuns.tsx`); a paleta definitiva é decisão do Pedro (18/12/2026), antes da skin. O site renderiza **ícone de coração da Phosphor** pintado na cor — **emoji segue proibido na interface**; emoji digitado no nome recebe validação amigável apontando o campo cor.
 - **Destaques da capa da edição**: as primeiras 1–2 fotos do álbum "Instagramáveis", pela ordem manual. **Identificação por nome normalizado** (sem caixa/acento — decisão de 26/08/2026): zero migration; renomear desfaz o vínculo em silêncio e a capa cai no fallback (amostra estável temporal) — por isso a dica fixa na tela do admin. A consulta de álbum é sobreposição curada: **não** leva o fragmento de exclusão; o fallback é temporal e leva.
 - **Seção pública de álbuns na capa-hub** (26/08/2026): agrupada por grupo (grupo na posição do seu primeiro álbum), coração Phosphor pintado na cor do álbum, linkando para a grade única com `?album=<id>` (excludente com todos os filtros; ordem manual da curadoria). Álbum vazio some do público, como evento.
 - **Upload — proteção de formatos**: arquivo que o navegador não processa (RAW `.cr2`/`.nef`, etc.) é **rejeitado com aviso claro por arquivo** (nome + motivo), sem derrubar o lote e sem falha silenciosa. O acervo real contém esses formatos. HEIC é aceito: o tipo é reconhecido pela extensão quando o navegador o manda vazio, a data vem do EXIF e as derivadas saem de uma conversão feita no navegador de quem sobe; o original guardado continua HEIC.
@@ -155,16 +162,16 @@ Regras acessórias (fechadas):
   - **Privacidade — implicação aceita pelo Pedro (decisão fechada):** URL de mídia estável e pública é o mesmo modelo "Drive com link" que o grupo já opera — sem listagem pública, ULID não-enumerável, galeria `noindex`. Link de mídia copiado funciona fora do site; aceito, não reabrir.
   - **Cache:** a rota `/midia/*` envia `Cache-Control: public, max-age=31536000, immutable` (a chave tem ULID; o objeto nunca muda) — mesmo no modo Worker, revisita não re-baixa nem re-invoca. O mesmo `Cache-Control` é gravado no metadata das derivadas no upload, para valer também no modo público.
   - **Download do original:** `Content-Disposition: attachment` gravado no **metadata do original já no upload** (o original nunca é exibido inline; prepara o modo público) e enviado também pela rota Worker ao servir originais.
-- Grade: `loading="lazy"`, aspect-ratio reservado (zero layout shift), blur-up.
+- Grade: `loading="lazy"` e aspect-ratio reservado (zero layout shift). Blur-up estava no plano de agosto e não existe no código: se entra, o Pedro decide na skin da grade.
 - **Download individual apenas.** Sem ZIP/download em lote (decisão fechada).
 - **Sem marcação de pessoas em nenhuma forma** (nem campo no banco). **Reconhecimento facial descartado por LGPD** (biometria = dado sensível, art. 11; menores, art. 14). Não repropor, nem "versão light".
 - Plano B (só se o pipeline no navegador incomodar o Pedro): Cloudflare Images ~US$5/mês.
 
 ## Escopo v1 (lançamento) — dentro e fora
 
-**Dentro:** home do grupo + página completa do 9 Recomeçar (infos + galeria com navegação por pastas Dia → Momento **e** linha do tempo cronológica com cabeçalhos do cronograma e músicas, lightbox com player de vídeo, filtros combináveis, download individual) + índice de retiros com cards de todas as edições (antigas → link Drive) + biblioteca + RecomeMusic + admin único.
+**Dentro:** home do grupo + página completa de edição, que estreia com o próximo retiro, por volta de abril de 2027 (infos + galeria com navegação por pastas Dia → Momento **e** linha do tempo cronológica com cabeçalhos do cronograma e músicas, lightbox com player de vídeo, filtros combináveis, download individual) + índice de retiros com cards de todas as edições (as 8 antigas e o 9° → link Drive) + biblioteca + RecomeMusic + admin único.
 
-**Fora (não implementar, não sugerir como novidade):** backfill das edições antigas; reconhecimento facial; marcação de pessoas; empréstimo na biblioteca; página institucional para externos; ZIP; tema por edição aplicado à **página inteira** (a arquitetura por tokens nasce pronta — ver DESIGN.md — mas ativar página tematizada é extra pós-v1; o layout tematizado do 9 será decidido pelo time depois). O nível de tema que **entra** na v1 é o do esboço: cor própria por card no índice.
+**Fora (não implementar, não sugerir como novidade):** backfill das edições antigas, o 9° incluído (sem migração em massa nem ingestão em lote); reconhecimento facial; marcação de pessoas; empréstimo na biblioteca; página institucional para externos; ZIP; tema por edição aplicado à **página inteira** (a arquitetura por tokens nasce pronta — ver DESIGN.md — mas ativar página tematizada é extra pós-v1; o layout tematizado de uma edição será decidido pelo time depois). O nível de tema que **entra** na v1 é o do esboço: cor própria por card no índice.
 
 ## SEO e privacidade
 
@@ -175,35 +182,77 @@ Rotas de galeria (`/retiros/:edicao`) com meta robots `noindex` e fora do sitema
 - **R2:** 10GB grátis; depois US$ 0,015/GB/mês; **egress US$ 0 — a fundação do modelo**; 1M escritas + 10M leituras/mês grátis (excedente ~US$ 0,36/milhão de leituras).
 - **D1:** grátis até 10GB, **sem pausa por inatividade**. **Access:** grátis ≤50 usuários. **Workers:** free tier cobre o volume do grupo.
 - Premissa de volume (**estimativa do Pedro, ainda não medida**): ~60GB por retiro, 2 retiros/ano. Quando o Drive de uma edição antiga chegar, **medir o volume real** e substituir a premissa nos planejamentos.
-- Normalização de vídeo no upload (reduzir bitrate/resolução do original): **decisão em aberto para a fase do motor** — derrubaria o volume pela metade ou mais. Não implementar sem o Pedro decidir.
+- Normalização de vídeo no upload (reduzir bitrate/resolução do original): **decisão em aberto, adiada desde agosto de 2026 e sem tarefa na fila** — derrubaria o volume pela metade ou mais. Não implementar sem o Pedro decidir.
 
 ## Becos sem saída (já avaliados — não retentar)
 
-Svelte/SvelteKit + Vercel (banda paga, Hobby proíbe uso comercial, duas plataformas); S3/Supabase Storage para mídia (egress pago); Supabase free como banco (pausa após 7 dias inativo); sharp/ffmpeg no servidor (Workers sem binário nativo); reconhecimento facial (LGPD); NFC para photobooth (não dispara; solução satélite fora do caminho crítico: botão Bluetooth + MacroDroid em Android); UIColors (ficou pago; alternativas: Realtime Colors, tints.dev, Coolors); mockup via gerador de imagem (substituído pelo loop código + screenshot + crítica); identidades navy/teal e marrom/dourado (descartadas — a identidade atual, do Tuti, está no DESIGN.md).
+Svelte/SvelteKit + Vercel (banda paga, Hobby proíbe uso comercial, duas plataformas); S3/Supabase Storage para mídia (egress pago); Supabase free como banco (pausa após 7 dias inativo); sharp/ffmpeg no servidor (Workers sem binário nativo); reconhecimento facial (LGPD); NFC para photobooth (não dispara; solução satélite fora do caminho crítico: botão Bluetooth + MacroDroid em Android); UIColors (ficou pago; alternativas: Realtime Colors, tints.dev, Coolors); mockup via gerador de imagem (substituído pelo loop código + screenshot + crítica); identidades navy/teal e marrom/dourado (descartadas — a identidade atual, do Tuti, está no DESIGN.md). Descartados em dezembro de 2026: IA dentro do site para ler o cronograma em PDF (o Pedro descartou de vez; não repropor); leitura do PDF por código (tabelas lado a lado saem misturadas na mesma linha); descartar data de foto longe do retiro (quebraria a Preparação, que tem fotos de semanas antes); recusar HEIC com aviso (cada pessoa teria que converter à mão); separar por câmera as fotos de momentos simultâneos, ou mostrar a mesma foto nos dois; service token do Access para o servidor local (entregaria o Worker inteiro, admin incluso, a quem tivesse o segredo); fonte More Sugar (ver DESIGN.md).
 
-## Marco atual: galeria completa (fase pós-fatia)
+## Marco atual: essencial do admin, antes da identidade visual
 
-A fatia vertical foi **concluída em 20/08/2026**: upload sem campos → motor de tags com re-tag retroativo (critério de pronto, e2e verde em 19/08) → grade crua com download e alt automático (verificada com Playwright em 20/08). Validação com ~20 fotos **reais** (EXIF verificado) permanece pendente do material do Pedro.
+Estado em 18/12/2026.
 
-**Estreia antecipada com conteúdo real:** a Holly já fotografa a preparação do 9° Recomeçar (primeira leva: uma adoração). Essas fotos serão o **primeiro conteúdo real do acervo** — cadastradas como evento de Preparação assim que o Bloco B existir, **para ficar** (não é teste descartável): o site estreia com a preparação do 9° antes do retiro, um ensaio geral com material real e apostas baixas. Regra operacional permanente: **a Holly guarda sempre os arquivos originais** — WhatsApp destrói EXIF. Até o Bloco B, um subconjunto dessas fotos serve apenas como material de verificação do pipeline (apagado depois, junto com os dados sintéticos).
+**O que existe.** A fatia vertical foi concluída em 20/08/2026 (upload sem campos, motor de tags com re-tag retroativo, grade crua com download e alt automático). Os três blocos da galeria vieram em seguida: Bloco A, galeria temporal completa (`01e7901`, 20/08/2026); Bloco B, Preparação (`f14712c`, 21/08/2026); Bloco C, álbuns e curadoria (`a010550`, 26/08/2026). A paleta nova do Tuti virou tokens em `90af45c` (29/08/2026). No admin funcionam retiros, cronograma, Preparação, álbuns, curadoria e upload. No público funcionam as páginas de uma edição: capa, pastas, linha do tempo e a grade com filtros e lightbox.
 
-A fase atual transforma a fatia no produto do lançamento, em **três blocos com gate de aprovação do Pedro entre cada um** (brainstorming curto no início de cada; regras do "Modelo de organização do acervo"):
+**O que ainda não existe.** São casca "Em construção": `/`, `/retiros`, `/biblioteca`, `/musica`, `/admin` e `/admin/biblioteca`. Como `/retiros` é casca, uma edição só se abre pelo endereço direto. Não têm código nenhum: créditos da edição, livros da Biblioteca, leitura do `tema` por edição, uso público do `link_drive`, tela de ajuste de relógio, apagar foto e clonar cronograma. No banco já existem as tabelas `creditos` e `livros` e os campos `tema`, `link_drive` e `aparelho_*`. Nenhuma tela tem identidade visual: só os tokens e a camada-base estão no `app/app.css`. Não há conteúdo real em produção.
 
-- **Bloco A — galeria temporal completa** (mínimo do lançamento em 26/09): capa-hub em `/retiros/:edicao` (infos + destaques + duas portas), navegação por pastas (dias lógicos → momentos → grade), linha do tempo (blocos por momento, amostra com semente estável), chips de filtro combináveis numa grade única parametrizada (120/página), lightbox (média 1600, player de vídeo, download, URL compartilhável), **herança de dia por faixa** para fotos "Geral" (regra no Motor de tags) e renomeação "Geral / Bastidores" → "Geral".
-- **Bloco B — Preparação**: migration (mostrar antes) + motor em modo dia inteiro com TDD + CRUD de eventos no admin + seção pública na capa-hub.
-- **Bloco C — Álbuns e curadoria**: migration (mostrar antes) + CRUD de álbuns e tela de curadoria no admin + seção pública (grupos, coração colorido) + exclusividade coberta por teste (foto em álbum exclusivo fora das grades temporais; removida, reaparece).
+**O que aconteceu desde agosto.** O 9° Recomeçar aconteceu de 25 a 27/09/2026, sem o site, e as fotos dele ficaram no Google Drive, como nas edições anteriores. O trabalho voltou em dezembro de 2026, já no fluxo da seção "Fluxo de trabalho".
 
-Regras permanentes da fase: dados 100% sintéticos; sem design (DESIGN.md fica para a fase de skin) mas estrutura semântica correta e alt automático em tudo; verificação Playwright mobile-first (390px) antes de declarar bloco pronto; rotas novas só entram no mapa depois de aprovadas.
+**Teste com fotos reais (15 a 17/12/2026).** Uma amostra de 40 fotos e 3 vídeos do 9° passou pelo upload local, com o cronograma daquela edição cadastrado no banco local. O motor e o construtor fizeram o que as regras mandam, e a contagem do banco saiu igual à prevista, foto por foto. Mas, com as fotos como chegam de verdade, das 38 fotos que entraram no banco só 17 (45%) caíram sozinhas no momento certo: 9 vinham de câmera com o relógio errado e 12 não tinham data (cópia de WhatsApp ou relógio nunca configurado). Outras 2, em HEIC, foram recusadas na época; o HEIC é aceito desde o PR #10. Os 3 vídeos ficaram em "Geral". Os registros e os arquivos da amostra foram apagados em 17/12/2026. Desse teste saíram as decisões da seção "Decisões fechadas ainda sem código".
 
-Depois da fase: admin completo → aplicação do design (DESIGN.md) → semana final de teste com a equipe.
+**Ordem daqui em diante** (decisão do Pedro em 18/12/2026; substitui "admin completo → aplicação do design"):
+
+1. **Essencial do admin:** cronograma parte 1 (corrente), modo manual no upload com apagar foto, tela de ajuste de relógio e turnos nas pastas. Modo manual e tela de relógio são obrigatórios para o lançamento.
+2. **Identidade visual** (DESIGN.md): skin das telas que já existem, header e menu, home institucional e página Retiros, polimento.
+3. **O resto:** cronograma partes 2 e 3, painel `/admin`, Biblioteca, RecomeMusic e, entre as últimas coisas, os créditos da edição.
+4. **Lançamento:** produção preparada (Access só no `/admin`, migrations no banco de produção, deploy do Pedro), primeiro conteúdo e semana de teste com a equipe Holly.
+
+Motivo da ordem: o essencial do admin decide o teste do próximo retiro, não depende de ninguém de fora e mexe em telas públicas que a skin vai vestir.
+
+Regras permanentes da fase: dados 100% sintéticos nos testes; sem design nas telas do item 1 (o DESIGN.md entra no item 2), mas com estrutura semântica correta e alt automático em tudo; verificação Playwright mobile-first (390px) antes de declarar uma tela pronta; rotas novas só entram no mapa depois de aprovadas.
+
+## Decisões fechadas ainda sem código (17/12/2026)
+
+Saíram do teste com fotos reais de dezembro de 2026. Estão fechadas pelo Pedro, e nenhuma tem código. Até a tarefa de cada uma entrar, as seções "Motor de tags", "Mapa de rotas" e "Modelo de dados" continuam descrevendo o código que existe. A tarefa que implementa uma decisão atualiza no mesmo PR a seção que descreve aquele comportamento e tira o item desta lista. O detalhe de cada decisão chega no prompt da tarefa.
+
+**Cronograma parte 1**
+
+- **Cronograma em corrente.** Ao salvar um momento, o anterior passa a terminar no início novo, e todos os momentos seguintes do mesmo dia lógico andam junto com o fim do momento editado, cada um mantendo a duração. A tela nunca pergunta se os seguintes andam junto: sempre andam. Depois de salvar, só um aviso do que andou.
+- **Duração ao lado.** A duração de cada momento sai do início e do fim, aparece ao lado e muda enquanto a pessoa digita.
+- **Momento que cai no horário de outro:** um modal com três respostas, "Ao mesmo tempo", "Um depois do outro" e "Cancelar", que mostra o que cada uma muda antes da confirmação. "Um depois do outro" entra nesta parte; "Ao mesmo tempo" espera a parte 2.
+- **Desempate do motor** (pode ir na mesma tarefa): entre janelas que se cruzam, ganha o momento mais curto; com a mesma duração, o que começou por último. Substitui o provisório (menor `inicio`, depois menor `id`). Com a corrente, vira rede de segurança.
+
+**Modo manual no upload**
+
+- **"Organizar manualmente".** O upload continua automático por padrão, sem campo nenhum. Uma opção na tela de upload deixa quem sobe escolher o dia ou o momento de cada arquivo do lote, um a um ou vários de uma vez. Dá para escolher só o dia, sem momento. O que não for marcado segue o motor, pela data e hora da foto. Substitui a regra "nenhuma etiqueta manual".
+- **Foto colocada à mão não se mexe.** A escolha manual fica marcada no banco, e o re-tag nunca toca nela, nem quando o cronograma é editado.
+- **Vídeo entra pelo modo manual.** Sem lugar escolhido, fica em "Geral".
+- **Avisos antes de enviar,** no automático e no manual: quantas fotos estão sem data e para onde vão, quantos vídeos estão sem lugar escolhido e quantas fotos caem num horário com momentos simultâneos.
+- **Apagar foto no admin,** pela equipe, com confirmação: somem o arquivo e o registro.
+- **Assinatura das URLs de upload por arquivo,** ou renovação da URL vencida. Hoje o lote inteiro é assinado de uma vez, com 15 minutos de validade (`app/lib/assinatura.server.ts`), e um lote grande pode perder os últimos arquivos.
+
+**Tela de ajuste de relógio**
+
+- As fotos aparecem agrupadas por câmera (marca, modelo e número de série). A pessoa escolhe uma foto que sabe quando foi tirada e diz a hora certa; o site calcula a diferença e corrige todas as fotos daquela câmera. O ajuste fica guardado por câmera, vale para as fotos que subirem depois e pode ser refeito ou desfeito. É rota nova no admin e pede o ok do Pedro no plano.
+
+**Turnos nas pastas**
+
+- Dentro do dia, os momentos aparecem agrupados por turno: Manhã (até 12:00), Tarde (de 12:00 a 18:00) e Noite (de 18:00 em diante). O turno é do momento inteiro e vem da hora em que ele começa. A madrugada conta como Noite do mesmo dia lógico. O primeiro dia do retiro é todo Noite; o pré-retiro segue os três turnos. Nada no banco: o turno é calculado na exibição, com os cortes fixos no código (exceção registrada em "Restrições permanentes"). Precisa estar pronto antes da skin da tela de pastas.
+
+**Cronograma partes 2 e 3**
+
+- **Momentos simultâneos:** cada um com início e fim próprios. Um lado recebe as fotos do horário, e o outro só recebe pelo modo manual. O simultâneo anda junto com o momento da corrente em que começa, e o horário dele também pode ser editado à parte.
+- **Arrastar para reordenar,** com alça de arraste em cada linha e setas de subir e descer no celular.
+- **Colar o cronograma da planilha,** com conferência antes de salvar, e **clonar a edição anterior.**
 
 ## Pendências fora do código (com dono — não são suas tarefas)
 
-- **Pedro:** material real (fotos originais com EXIF — WhatsApp destrói EXIF, tem que vir do arquivo original; cronograma real de uma edição passada; lista de livros com capa e descrição; link do álbum no Spotify; nomes dos créditos); links dos Google Drives + nome/série/padroeiro das 8 edições antigas (para os cards); licença comercial da fonte More Sugar; Node ≥ 22.22.
-- **Sequência do domínio até o retiro (Pedro; prazo prático: início de setembro/2026):** domínio próprio apontado na conta Cloudflare atual (pessoal do Pedro) → domínio custom no bucket `recomecar-media` + Transform Rule com `X-Robots-Tag: noindex` no host de mídia → **só então o upload em massa**.
-- **Migração para conta Cloudflare do grupo: depois do retiro, sem prazo.** A coordenação quer avaliar a adesão do grupo antes de assumir a estrutura definitiva. É viável a qualquer momento: código no GitHub, D1 exporta/importa, cópia entre buckets sem custo de banda.
-- **Tuti:** carimbo do balão branco/texto preto na primeira tela implementada; artes dos cards das edições; futuramente, layout tematizado do 9.
-- **Cloudflare Access** no `/admin`: configurar quando o domínio existir.
+- **Pedro:** paleta definitiva dos 8 corações dos álbuns, antes da skin; header e menu, que ele decide e confere com o Tuti, antes da tarefa do header (hoje o menu no código tem quatro itens, e o contrato tem três); material real que ainda falta: lista de livros com capa e descrição, link do álbum no Spotify e nomes dos créditos; limpeza dos arquivos de teste em `_teste/` no bucket, pelo painel; tudo o que é de painel e de conta (deploy, Access, DNS, CORS); o manual da equipe Holly, no lançamento.
+- **Tuti:** carimbo do balão branco com texto preto numa tela real; desenho das pastas em dois níveis (o turno e, dentro dele, o momento), antes da skin da tela de pastas; artes dos cards das edições com os padroeiros, antes da página Retiros; futuramente, o layout tematizado de uma edição.
+- **Coordenação:** links dos Google Drives das 8 edições antigas e do 9°, e nome, série e padroeiro de cada edição, antes da página Retiros.
+- **Equipe Holly:** semana de teste antes do lançamento. Duas exigências já fechadas para o manual: subir sempre o arquivo original, nunca a cópia que passou pelo WhatsApp, e acertar data e hora de cada câmera antes de fotografar.
+- **Lançamento (Pedro, no painel):** trocar o Access do Worker inteiro por uma regra só do `/admin`, com acesso para a equipe Holly; decidir o `www.grecomecar.com` (redirecionar para o domínio principal ou deixar sem); aplicar as migrations no banco de produção e fazer o deploy.
+- **Migração para a conta Cloudflare do grupo: depois do próximo retiro, sem prazo.** A coordenação quer avaliar a adesão do grupo antes de assumir a estrutura definitiva. É viável a qualquer momento: código no GitHub, D1 exporta/importa, cópia entre buckets sem custo de banda. Até lá, o Worker, o banco, o bucket e a zona do domínio ficam na conta pessoal do Pedro, e o registro do domínio, na conta do Gui.
 
 ## Fluxo de trabalho: TDD, revisões e PR
 

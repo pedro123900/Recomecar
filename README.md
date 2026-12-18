@@ -4,7 +4,7 @@ Site oficial do **Grupo Recomeçar**, grupo jovem católico da Paróquia São Pe
 
 O produto principal é a **galeria multi-retiro**: um acervo permanente de fotos e vídeos que substitui os Google Drives soltos de cada edição. Completam o site a **Biblioteca** (vitrine do acervo de livros do grupo) e o **RecomeMusic** (o álbum do grupo).
 
-Em desenvolvimento. Estreia com o 9° Recomeçar, em setembro de 2026.
+Em desenvolvimento, sem data fixa de lançamento. A meta é o site pronto antes do próximo retiro do grupo, por volta de abril de 2027.
 
 ## Como a galeria se organiza sozinha
 
@@ -45,10 +45,11 @@ Credenciais locais vivem em `.dev.vars` (ignorado pelo git); em produção, em s
 
 - `CLAUDE.md` — a constituição técnica: escopo, schema, motor de etiquetagem e processo de trabalho.
 - `DESIGN.md` — a identidade visual: tokens de cor, regras de emprego, proibições e processo de verificação.
+- `REVIEW.md` — as instruções dos revisores automáticos: o que procurar, as regras do projeto e o formato da resposta.
 - `design/referencias/` — os esboços de referência da identidade.
 
 ## Privacidade
 
 O site é aberto, no mesmo modelo dos Drives com link que ele substitui, e as páginas de galeria levam `noindex`. Não há marcação de pessoas nem reconhecimento facial, por decisão de projeto. Cronogramas reais e conteúdo interno dos retiros não entram em arquivo versionado: são dados cadastrados no admin.
 
- Feito pelo Grupo Recomeçar, para o Grupo Recomeçar.
+Feito pelo Grupo Recomeçar, para o Grupo Recomeçar.
