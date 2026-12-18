@@ -29,7 +29,9 @@ class HeicFtypGrande extends HeicOriginal {
     for (let offset = 16; offset + 4 <= fim; offset += 4) {
       marcas.push(file.getString(offset, 4));
     }
-    return marcas.includes("heic");
+    // heix (HEVC 10 bits) também é HEIC. mif1 sozinha não: é genérica de
+    // HEIF e aparece em AVIF, que o exifr lê com parser próprio.
+    return marcas.includes("heic") || marcas.includes("heix");
   }
 
   // O parse() original anda de caixa em caixa até achar a meta e entra em

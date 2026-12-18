@@ -60,8 +60,15 @@ const caixa = (tipo: string, ...conteudo: Uint8Array[]) => {
 const MARCAS_52 = ["mif1", "MiHB", "MiHA", "heix", "MiHE", "MiPr", "miaf", "heic", "tmap"];
 const MARCAS_32 = ["mif1", "MiHE", "miaf", "heic"];
 
+// Marca principal "heic" quando a lista a tem; senão, a primeira da lista
+// (assim o arquivo sem heic não a traz em lugar nenhum).
 const ftyp = (marcas: string[]) =>
-  caixa("ftyp", ascii("heic"), u32(0), ...marcas.map(ascii));
+  caixa(
+    "ftyp",
+    ascii(marcas.includes("heic") ? "heic" : marcas[0]),
+    u32(0),
+    ...marcas.map(ascii),
+  );
 
 function heicSintetico(
   marcas: string[],
@@ -180,6 +187,24 @@ describe("lerExif", () => {
     expect(m.marca).toBe("MarcaTeste");
     expect(m.modelo).toBe("ModeloTeste");
     expect(m.serial).toBe("SN123");
+  });
+
+  // heix é marca HEIF válida (HEVC 10 bits); arquivo pode trazê-la sem heic.
+  test("HEIC com marcas mif1 e heix, sem heic, é lido", async () => {
+    const m = await lerExif(heicSintetico(["mif1", "heix"]));
+    expect(m.capturadaEm).toBe("2099-01-01 20:15:00");
+    expect(m.marca).toBe("MarcaTeste");
+    expect(m.modelo).toBe("ModeloTeste");
+  });
+
+  // mif1 é genérica de HEIF e também aparece em AVIF (parser próprio).
+  test("HEIF só com a marca mif1 não é tratado como HEIC", async () => {
+    expect(await lerExif(heicSintetico(["mif1", "miaf"]))).toEqual({
+      capturadaEm: null,
+      marca: null,
+      modelo: null,
+      serial: null,
+    });
   });
 
   // Não-regressão: o exifr original já lia esse; a subclasse não pode perder.
