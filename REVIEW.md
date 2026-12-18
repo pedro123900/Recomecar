@@ -41,9 +41,9 @@ Leia o código ao redor das partes alteradas sempre que precisar de contexto.
 
 Não aponte gosto pessoal de estilo nem reformatação.
 
-## Conferência (rodada 2 em diante, e depois do CodeRabbit)
+## Conferência (rodada 2 em diante, e depois do CodeRabbit ou do Kodus)
 
-Quando o prompt começar com "Conferência", você recebe o resumo do implementador. Ele pode trazer achados seus, do outro revisor ou do CodeRabbit. Não refaça a revisão inteira. Confira só três coisas:
+Quando o prompt começar com "Conferência", você recebe o resumo do implementador. Ele pode trazer achados seus, do outro revisor, do CodeRabbit ou do Kodus. Não refaça a revisão inteira. Confira só três coisas:
 
 1. Cada achado aceito foi resolvido de verdade, com teste quando mudou comportamento.
 2. Cada rejeição tem um motivo que se sustenta. Se não se sustenta, diga por quê.
