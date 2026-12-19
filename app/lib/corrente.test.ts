@@ -10,8 +10,11 @@ import {
   lerDesfazer,
   planejarDesfazer,
   registrarDesfazer,
+  assinaturaDaExclusao,
   assinaturaDaInsercao,
+  decidirExclusao,
   decidirInsercao,
+  ERRO_CONFIRMACAO_VELHA,
   duracaoDaEdicao,
   planejarEdicao,
   planejarExclusao,
@@ -743,6 +746,152 @@ describe("decidirInsercao: gravar ou perguntar", () => {
     const agora = planejarInsercao(mudou, DIAS, novo("Momento B", "10:05", "10:40"));
     if (!agora.ok) throw new Error(agora.erro);
     expect(decidirInsercao(agora, "sequencia", visto)).toBe("perguntar");
+  });
+
+  test("momento cortado renomeado em outra aba, com os mesmos horários: pergunta de novo, com o nome de agora", () => {
+    const visto = assinaturaDaInsercao(comChoque());
+    const renomeado = [m(1, "Momento A2", "09:05", "10:40"), m(2, "Momento C", "10:40", "11:40")];
+    const agora = planejarInsercao(renomeado, DIAS, novo("Momento B", "10:05", "10:40"));
+    if (!agora.ok) throw new Error(agora.erro);
+    expect(decidirInsercao(agora, "sequencia", visto)).toBe("perguntar");
+  });
+
+  test("primeiro momento do dia seguinte adiantado em outra aba: pergunta de novo, com o aviso entre os dias", () => {
+    const hoje = [m(1, "Momento A", "22:00", "23:00"), m(2, "Momento C", "23:00", "23:30")];
+    const plano = (inicioDoSeguinte: string) => {
+      const amanha = m(9, "Momento P", inicioDoSeguinte, "09:00", "2099-01-02");
+      const feito = planejarInsercao([...hoje, amanha], DIAS, novo("Momento B", "23:00", "23:40"));
+      if (!feito.ok) throw new Error(feito.erro);
+      return feito;
+    };
+    const visto = plano("08:00");
+    const agora = plano("00:05");
+    // os horários que seriam gravados são os mesmos: só o aviso entre os dias é novo
+    expect(agora.mudancas).toEqual(visto.mudancas);
+    expect(visto.previa?.entreDias).toBeNull();
+    expect(agora.previa?.entreDias).not.toBeNull();
+    expect(decidirInsercao(agora, "sequencia", assinaturaDaInsercao(visto))).toBe("perguntar");
+  });
+
+  test("o choque sumiu entre o modal e a confirmação: recusa, porque o que seria gravado não é o que o modal mostrou", () => {
+    const visto = assinaturaDaInsercao(comChoque());
+    // o Momento A saiu em outra aba
+    const agora = planejarInsercao(
+      [m(2, "Momento C", "10:40", "11:40")],
+      DIAS,
+      novo("Momento B", "10:05", "10:40"),
+    );
+    if (!agora.ok) throw new Error(agora.erro);
+    expect(agora.choque).toBe(false);
+    expect(decidirInsercao(agora, "sequencia", visto)).toBe("recusar");
+  });
+
+  test("a recusa da confirmação velha começa com 'Nada foi salvo.'", () => {
+    expect(ERRO_CONFIRMACAO_VELHA).toBe(
+      "Nada foi salvo. O cronograma não está mais como a confirmação mostrou. A lista mostra o cronograma de agora.",
+    );
+  });
+});
+
+describe("decidirExclusao: só grava a exclusão que a confirmação mostrou", () => {
+  const plano = (momentos: MomentoCorrente[], id: number) => {
+    const feito = planejarExclusao(momentos, id);
+    if (!feito.ok) throw new Error(feito.erro);
+    return feito;
+  };
+  const visto = () => assinaturaDaExclusao(plano(diaBase(), 2));
+
+  test("o plano de agora é o que a confirmação mostrou: grava", () => {
+    expect(decidirExclusao(plano(diaBase(), 2), visto())).toBe("gravar");
+  });
+
+  test("o momento excluído cresceu em outra aba, e os seguintes voltariam mais: recusa", () => {
+    const mudou = diaBase().map((x) =>
+      x.id === 2 ? m(2, "Momento C", "10:40", "12:10") : x.id > 2 ? { ...x } : x,
+    );
+    expect(decidirExclusao(plano(mudou, 2), visto())).toBe("recusar");
+  });
+
+  test("entrou um momento depois dele em outra aba: recusa", () => {
+    const mudou = [...diaBase(), m(5, "Momento F", "13:00", "13:30")];
+    expect(decidirExclusao(plano(mudou, 2), visto())).toBe("recusar");
+  });
+
+  test("um seguinte foi renomeado em outra aba: recusa", () => {
+    const mudou = diaBase().map((x) => (x.id === 3 ? { ...x, nome: "Momento D2" } : x));
+    expect(decidirExclusao(plano(mudou, 2), visto())).toBe("recusar");
+  });
+
+  test("o próprio momento foi renomeado em outra aba: recusa", () => {
+    const mudou = diaBase().map((x) => (x.id === 2 ? { ...x, nome: "Momento C2" } : x));
+    expect(decidirExclusao(plano(mudou, 2), visto())).toBe("recusar");
+  });
+
+  test("envio sem a marca da confirmação: recusa", () => {
+    expect(decidirExclusao(plano(diaBase(), 2), null)).toBe("recusar");
+  });
+
+  test("momento de outro dia lógico mudou em outra aba: grava, porque a exclusão não mexe nele", () => {
+    const comOutroDia = [...diaBase(), m(9, "Momento P2", "08:30", "09:00", "2099-01-02")];
+    expect(decidirExclusao(plano(comOutroDia, 2), visto())).toBe("gravar");
+  });
+});
+
+describe("a corrente não grava janela que o formulário recusaria", () => {
+  test("edição: seguinte que passaria a virar o dia com mais de 12 h é recusada, com o nome dele", () => {
+    const dia = [m(1, "Momento A", "08:00", "09:00"), m(2, "Momento B", "09:00", "22:00")];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "08:00", horaFim: "15:00" })).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento B ficaria com 13 h, das 15:00 às 04:00 do dia seguinte.",
+    });
+  });
+
+  test("edição: anterior que esticaria para o dia seguinte com mais de 12 h é recusada", () => {
+    const dia = [m(1, "Momento A", "10:00", "23:00"), m(2, "Momento C", "23:00", "23:30")];
+    expect(planejarEdicao(dia, { id: 2, horaInicio: "00:10", horaFim: "00:40" })).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento A ficaria com 14 h 10 min, das 10:00 às 00:10 do dia seguinte.",
+    });
+  });
+
+  test("edição: seguinte que passaria a começar depois da data seguinte à do dia lógico é recusada", () => {
+    const dia = [m(1, "Momento A", "00:00", "00:10"), m(2, "Momento Z", "+01:00", "+01:30")];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "00:00", horaFim: "23:59" })).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento Z começaria em 03/01, fora deste dia.",
+    });
+  });
+
+  test("edição: seguinte que passa da meia-noite com menos de 12 h continua valendo", () => {
+    const dia = [m(1, "Momento A", "22:00", "23:00"), m(2, "Momento B", "23:00", "23:40")];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "22:00", horaFim: "23:30" })).toMatchObject({
+      ok: true,
+      mudancas: [{ id: 2, inicio: "2099-01-01 23:30:00", fim: "2099-01-02 00:10:00" }],
+    });
+  });
+
+  test("momento novo em choque: seguinte que passaria a virar o dia com mais de 12 h é recusado", () => {
+    const dia = [m(1, "Momento A", "09:00", "10:00"), m(2, "Momento B", "10:00", "23:00")];
+    expect(planejarInsercao(dia, DIAS, novo("Momento N", "09:30", "12:00"))).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento B ficaria com 13 h, das 12:00 à 01:00 do dia seguinte.",
+    });
+  });
+
+  test("exclusão: seguinte que passaria a virar o dia com mais de 12 h é recusada", () => {
+    const dia = [m(1, "Momento A", "23:30", "+00:30"), m(2, "Momento B", "+00:30", "+13:30")];
+    expect(planejarExclusao(dia, 1)).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento B ficaria com 13 h, das 23:30 às 12:30 do dia seguinte.",
+    });
+  });
+
+  test("exclusão: seguinte que passaria a começar antes da data do dia lógico é recusada", () => {
+    const dia = [m(1, "Momento A", "00:10", "01:10"), m(2, "Momento B", "00:40", "02:00")];
+    expect(planejarExclusao(dia, 1)).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento B começaria em 31/12, fora deste dia.",
+    });
   });
 });
 

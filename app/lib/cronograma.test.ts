@@ -142,6 +142,31 @@ describe("calcularAvisos: buraco e sobreposição entre vizinhos, com as horas",
     ).toMatchObject([{ tipo: "sobreposicao", de: "2099-01-01 10:00:00", ate: "2099-01-01 11:00:00" }]);
   });
 
+  test("intervalo entre dois vizinhos coberto por um momento anterior, mais longo: não é buraco", () => {
+    const avisos = calcularAvisos([
+      j(1, "Momento A", "09:00", "12:00"),
+      j(2, "Momento B", "10:00", "11:00"),
+      j(3, "Momento C", "11:30", "13:00"),
+    ]);
+    expect(avisos.filter((x) => x.tipo === "buraco")).toEqual([]);
+  });
+
+  test("buraco depois de um momento longo que contém outro: vai do maior fim até o próximo", () => {
+    const avisos = calcularAvisos([
+      j(1, "Momento A", "09:00", "12:00"),
+      j(2, "Momento B", "10:00", "11:00"),
+      j(3, "Momento C", "12:30", "13:00"),
+    ]);
+    expect(avisos.filter((x) => x.tipo === "buraco")).toEqual([
+      {
+        tipo: "buraco",
+        entre: ["Momento A", "Momento C"],
+        de: "2099-01-01 12:00:00",
+        ate: "2099-01-01 12:30:00",
+      },
+    ]);
+  });
+
   test("a ordem de entrada não muda os avisos", () => {
     const b = j(1, "Momento B", "10:00", "10:30");
     const c = j(2, "Momento C", "10:40", "11:00");

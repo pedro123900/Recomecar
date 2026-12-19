@@ -1,7 +1,7 @@
 // Motor de tags por cronograma. Convenções da migration 0001: datetimes
 // TEXT 'YYYY-MM-DD HH:MM:SS', comparação lexicográfica.
 
-import { minutosEntre } from "./cronograma";
+import { milissegundosEntre } from "./cronograma";
 
 export interface JanelaMomento {
   id: number;
@@ -107,6 +107,8 @@ export function ehGeral(atribuicao: AtribuicaoTemporal): boolean {
 // Entre janelas que se cruzam (decisão do Pedro em 17/12/2026): ganha o
 // momento mais curto; com a mesma duração, o que começou por último; se ainda
 // empatar, o de menor id, para o resultado não depender da ordem de entrada.
+// A duração é comparada sem arredondar: janela gravada com segundos não empata
+// com outra que dura alguns segundos a mais.
 // Com a corrente do construtor (corrente.ts) é rede de segurança: a corrente
 // não cria sobreposição dentro do dia.
 export function atribuirMomento(
@@ -118,7 +120,7 @@ export function atribuirMomento(
   let duracaoEscolhido = 0;
   for (const m of momentos) {
     if (!(m.inicio <= capturadaEm && capturadaEm < m.fim)) continue;
-    const duracao = minutosEntre(m.inicio, m.fim);
+    const duracao = milissegundosEntre(m.inicio, m.fim);
     const ganha =
       escolhido === null ||
       duracao < duracaoEscolhido ||

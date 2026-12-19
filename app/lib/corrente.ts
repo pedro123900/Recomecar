@@ -187,6 +187,39 @@ export const ERRO_DIA_SUMIU = naoSalvou(
   "Esse dia não está mais nas datas do retiro. As abas mostram os dias de agora.",
 );
 
+// A confirmação (modal de choque ou de exclusão) mostrou um plano, e o
+// cronograma mudou em outra aba antes de ela ser enviada.
+export const ERRO_CONFIRMACAO_VELHA = naoSalvou(
+  "O cronograma não está mais como a confirmação mostrou. A lista mostra o cronograma de agora.",
+);
+
+// As travas do formulário, para uma janela que não foi digitada: o início cai
+// na data do dia lógico ou na seguinte, e virada da meia-noite só até 12 h.
+// Devolve o fato da primeira janela que fica de fora, ou null se todas valem.
+function foraDasTravas(
+  dia: string,
+  janelas: { nome: string; inicio: string; fim: string }[],
+): string | null {
+  for (const x of janelas) {
+    const data = x.inicio.slice(0, 10);
+    if (data !== dia && data !== adicionarDias(dia, 1)) {
+      return `${x.nome} começaria em ${diaMes(x.inicio)}, fora deste dia.`;
+    }
+    const longa = viradaLonga(x.nome, x.inicio, x.fim);
+    if (longa !== null) return longa;
+  }
+  return null;
+}
+
+// A corrente não grava janela que o formulário recusaria: um momento que ela
+// cortou, esticou ou deslocou para fora das travas ficaria sem poder ser salvo
+// de novo, e o desfazer se recusaria a trazê-lo de volta. A recusa diz qual
+// momento ficaria de fora.
+function recusaDaCorrente(dia: string, mudancas: MudancaHorario[]): string | null {
+  const fato = foraDasTravas(dia, mudancas);
+  return fato === null ? null : naoSalvou(fato);
+}
+
 // Editar o horário de um momento.
 //  - Início: o anterior passa a terminar no início novo só quando os dois
 //    estavam colados (fim de um igual ao início do outro) ou quando iam se
@@ -234,6 +267,8 @@ export function planejarEdicao(
   if (minutos !== 0) {
     for (const seguinte of seguintes) mudancas.push(deslocar(seguinte, minutos));
   }
+  const recusa = recusaDaCorrente(alvo.dia, mudancas);
+  if (recusa !== null) return { ok: false, erro: recusa };
 
   return {
     ok: true,
@@ -331,6 +366,8 @@ export function planejarInsercao(
   const deslocados =
     minutos > 0 ? seguintes.map((x) => deslocar(x, minutos)) : [];
   const mudancas = [...cortes, ...deslocados];
+  const recusa = recusaDaCorrente(novo.dia, mudancas);
+  if (recusa !== null) return { ok: false, erro: recusa };
 
   return {
     ok: true,
@@ -402,9 +439,10 @@ function fimDoDiaPassaDoSeguinte(
   };
 }
 
-// Marca do que o modal mostrou. A confirmação devolve essa marca, e o servidor
-// só grava se o plano de agora for o mesmo: se o cronograma mudou no meio, o
-// modal reabre com os fatos de agora.
+// Marca do que o modal mostrou: os horários que seriam gravados e tudo o que
+// o modal diz (nomes, horas e o aviso entre os dias, que estão na prévia). A
+// confirmação devolve essa marca, e o servidor só grava se o plano de agora
+// for o mesmo.
 export function assinaturaDaInsercao(
   plano: Extract<PlanoInsercao, { ok: true }>,
 ): string {
@@ -412,19 +450,24 @@ export function assinaturaDaInsercao(
     plano.inicio,
     plano.fim,
     plano.mudancas.map((x) => [x.id, x.inicio, x.fim]),
+    plano.previa,
   ]);
 }
 
+// Sem choque e sem modal antes, grava. Com choque, só grava a confirmação do
+// plano que o modal mostrou; se o cronograma mudou no meio, o modal reabre com
+// os fatos de agora. Se o choque sumiu depois de o modal aparecer, não há o que
+// reabrir, e gravar seria gravar um plano que a pessoa não viu: recusa.
 export function decidirInsercao(
   plano: Extract<PlanoInsercao, { ok: true }>,
   resposta: string | null,
   previaVista: string | null,
-): "gravar" | "perguntar" {
-  if (!plano.choque) return "gravar";
-  if (resposta === "sequencia" && previaVista === assinaturaDaInsercao(plano)) {
-    return "gravar";
+): "gravar" | "perguntar" | "recusar" {
+  const confere = previaVista === assinaturaDaInsercao(plano);
+  if (!plano.choque) {
+    return previaVista === null || confere ? "gravar" : "recusar";
   }
-  return "perguntar";
+  return resposta === "sequencia" && confere ? "gravar" : "perguntar";
 }
 
 export type PlanoExclusao =
@@ -448,12 +491,37 @@ export function planejarExclusao(
   const doDia = ordenarDoDia(momentos, alvo.dia);
   const seguintes = doDia.slice(doDia.findIndex((x) => x.id === id) + 1);
   const minutos = seguintes.length > 0 ? -minutosEntre(alvo.inicio, alvo.fim) : 0;
+  const mudancas = seguintes.map((x) => deslocar(x, minutos));
+  const recusa = recusaDaCorrente(alvo.dia, mudancas);
+  if (recusa !== null) return { ok: false, erro: recusa };
   return {
     ok: true,
     alvo: { nome: alvo.nome, inicio: alvo.inicio, fim: alvo.fim },
-    mudancas: seguintes.map((x) => deslocar(x, minutos)),
+    mudancas,
     resumo: { terminam: [], andaram: seguintes.length, minutos },
   };
+}
+
+// Marca do que a confirmação de exclusão mostrou: o momento que sai e os
+// horários novos dos seguintes, com os nomes. A confirmação devolve essa
+// marca, e o servidor só exclui se o plano de agora for o mesmo.
+export function assinaturaDaExclusao(
+  plano: Extract<PlanoExclusao, { ok: true }>,
+): string {
+  const { alvo, mudancas } = plano;
+  return JSON.stringify([
+    [alvo.nome, alvo.inicio, alvo.fim],
+    mudancas.map((x) => [x.id, x.nome, x.inicio, x.fim]),
+  ]);
+}
+
+// Excluir desloca os seguintes, então só vale com a confirmação do plano de
+// agora. Envio sem a marca não passou pela confirmação.
+export function decidirExclusao(
+  plano: Extract<PlanoExclusao, { ok: true }>,
+  previaVista: string | null,
+): "gravar" | "recusar" {
+  return previaVista === assinaturaDaExclusao(plano) ? "gravar" : "recusar";
 }
 
 // Desfazer (Pedro, 18/12/2026): a última ação salva volta ao que era, pelo
@@ -687,23 +755,15 @@ function antesLevaAoDepois(desfazer: Desfazer, dias: string[]): boolean {
 }
 
 // As travas do formulário, para cada momento que o desfazer grava (Pedro,
-// 19/12/2026): o início cai na data do dia lógico ou na seguinte, e virada da
-// meia-noite só até 12 h. Sem elas, um envio montado à mão gravaria um momento
-// em outro ano ou com meses de duração, e o motor daria a ele as fotos de
-// "Geral" e da Preparação. A frase é própria: aqui o cronograma não mudou.
+// 19/12/2026). Sem elas, um envio montado à mão gravaria um momento em outro
+// ano ou com meses de duração, e o motor daria a ele as fotos de "Geral" e da
+// Preparação. A frase é própria: aqui o cronograma não mudou.
 function travaDoQueVolta(
   dia: string,
   volta: { nome: string; inicio: string; fim: string }[],
 ): string | null {
-  for (const x of volta) {
-    const data = x.inicio.slice(0, 10);
-    if (data !== dia && data !== adicionarDias(dia, 1)) {
-      return `Nada foi desfeito. ${x.nome} começaria em ${diaMes(x.inicio)}, fora deste dia.`;
-    }
-    const longa = viradaLonga(x.nome, x.inicio, x.fim);
-    if (longa !== null) return `Nada foi desfeito. ${longa}`;
-  }
-  return null;
+  const fato = foraDasTravas(dia, volta);
+  return fato === null ? null : `Nada foi desfeito. ${fato}`;
 }
 
 // O que gravar para desfazer. Recusa se o dia lógico de agora não for

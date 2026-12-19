@@ -14,9 +14,16 @@ function emMs(datetime: string): number {
   return Date.parse(`${datetime.replace(" ", "T")}Z`);
 }
 
-// Minutos de `de` até `ate`; negativo quando `ate` vem antes.
+// Milissegundos de `de` até `ate`, sem arredondar: é a conta para comparar
+// durações. Negativo quando `ate` vem antes.
+export function milissegundosEntre(de: string, ate: string): number {
+  return emMs(ate) - emMs(de);
+}
+
+// Minutos de `de` até `ate`, arredondados: é a conta do construtor, que só
+// grava hora cheia de minuto. Negativo quando `ate` vem antes.
 export function minutosEntre(de: string, ate: string): number {
-  return Math.round((emMs(ate) - emMs(de)) / 60000);
+  return Math.round(milissegundosEntre(de, ate) / 60000);
 }
 
 export function somarMinutos(datetime: string, minutos: number): string {
@@ -67,21 +74,31 @@ export interface Aviso {
 
 // Avisos entre momentos adjacentes (ordenados por início) de um dia lógico.
 // Encadeamento perfeito é fim === início do próximo (janela semiaberta).
+// A sobreposição é entre vizinhos. O buraco conta do maior fim até ali, e não
+// do fim do vizinho: um momento longo que contém outro continua cobrindo o
+// intervalo depois que o curto termina.
 export function calcularAvisos(momentos: MomentoJanela[]): Aviso[] {
   const ordenados = [...momentos].sort((a, b) =>
     a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
   );
   const avisos: Aviso[] = [];
+  // o momento que termina mais tarde entre os que já passaram
+  let alcance = ordenados[0];
   for (let i = 0; i < ordenados.length - 1; i++) {
     const atual = ordenados[i];
     const proximo = ordenados[i + 1];
-    const entre: [string, string] = [atual.nome, proximo.nome];
-    if (atual.fim < proximo.inicio) {
-      avisos.push({ tipo: "buraco", entre, de: atual.fim, ate: proximo.inicio });
+    if (atual.fim > alcance.fim) alcance = atual;
+    if (alcance.fim < proximo.inicio) {
+      avisos.push({
+        tipo: "buraco",
+        entre: [alcance.nome, proximo.nome],
+        de: alcance.fim,
+        ate: proximo.inicio,
+      });
     } else if (atual.fim > proximo.inicio) {
       avisos.push({
         tipo: "sobreposicao",
-        entre,
+        entre: [atual.nome, proximo.nome],
         de: proximo.inicio,
         ate: atual.fim < proximo.fim ? atual.fim : proximo.fim,
       });

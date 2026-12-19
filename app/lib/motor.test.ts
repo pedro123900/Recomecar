@@ -146,6 +146,13 @@ describe("sobreposição: ganha o momento mais curto", () => {
     expect(atribuirMomento("2099-01-01 15:30:00", [y, x])).toBe(5);
   });
 
+  test("durações que diferem só em segundos: ganha a mais curta, sem arredondar para minutos", () => {
+    const curta = { id: 1, inicio: "2099-01-01 10:00:00", fim: "2099-01-01 11:00:00" };
+    const longa = { id: 2, inicio: "2099-01-01 10:01:00", fim: "2099-01-01 11:01:20" };
+    expect(atribuirMomento("2099-01-01 10:30:00", [curta, longa])).toBe(1);
+    expect(atribuirMomento("2099-01-01 10:30:00", [longa, curta])).toBe(1);
+  });
+
   test("mais curta que vira a meia-noite ganha da longa", () => {
     const longa = { id: 1, inicio: "2099-01-01 22:00:00", fim: "2099-01-02 02:00:00" };
     const curta = { id: 2, inicio: "2099-01-01 23:50:00", fim: "2099-01-02 00:20:00" };

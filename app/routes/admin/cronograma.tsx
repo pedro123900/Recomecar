@@ -4,12 +4,15 @@ import type { Route } from "./+types/cronograma";
 import { Dialogo } from "~/componentes/dialogo";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
+  assinaturaDaExclusao,
   assinaturaDaInsercao,
   avisosEntreDias,
+  decidirExclusao,
   decidirInsercao,
   type Desfazer,
   duracaoDaEdicao,
   ehHora,
+  ERRO_CONFIRMACAO_VELHA,
   lerDesfazer,
   type MudancaHorario,
   planejarDesfazer,
@@ -167,6 +170,15 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const id = Number(form.get("id"));
       const plano = planejarExclusao(momentos, id);
       if (!plano.ok) return data({ erro: plano.erro }, { status: 400 });
+      // Só exclui o plano que a confirmação mostrou.
+      const previaVista = form.get("previa");
+      const decisao = decidirExclusao(
+        plano,
+        typeof previaVista === "string" ? previaVista : null,
+      );
+      if (decisao === "recusar") {
+        return data({ erro: ERRO_CONFIRMACAO_VELHA }, { status: 400 });
+      }
       await db.batch([
         db
           .prepare("DELETE FROM momentos WHERE id = ? AND retiro_id = ?")
@@ -211,6 +223,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         typeof resposta === "string" ? resposta : null,
         typeof previaVista === "string" ? previaVista : null,
       );
+      if (decisao === "recusar") {
+        return data({ erro: ERRO_CONFIRMACAO_VELHA }, { status: 400 });
+      }
       if (decisao === "perguntar" && plano.previa) {
         // Nada é gravado: a tela abre o modal com o que vai mudar.
         return {
@@ -297,7 +312,8 @@ function LinhaMomento({
   aoExcluir,
 }: {
   momento: Momento;
-  aoExcluir: () => void;
+  // true quando a confirmação abriu
+  aoExcluir: () => boolean;
 }) {
   const [horaInicio, setHoraInicio] = useState(momento.inicio.slice(11, 16));
   const [horaFim, setHoraFim] = useState(momento.fim.slice(11, 16));
@@ -340,14 +356,16 @@ function LinhaMomento({
           />
           <button type="submit">Salvar</button>
         </Form>{" "}
-        {/* Sem JavaScript o formulário exclui direto; com ele, a confirmação
-            mostra antes o que a exclusão muda. */}
+        {/* A confirmação mostra antes o que a exclusão muda, e é ela que
+            exclui. Este formulário só chega ao servidor quando não há o que
+            confirmar: se a exclusão seria recusada, a recusa vem de lá; sem
+            JavaScript, o envio vai sem a marca da confirmação e nada é
+            gravado. */}
         <Form
           method="post"
           style={{ display: "inline" }}
           onSubmit={(e) => {
-            e.preventDefault();
-            aoExcluir();
+            if (aoExcluir()) e.preventDefault();
           }}
         >
           <input type="hidden" name="intent" value="excluir" />
@@ -447,7 +465,12 @@ export default function AdminCronograma({
   const planoExclusao =
     excluindoId === null ? null : planejarExclusao(doDia, excluindoId);
   const exclusao =
-    planoExclusao && planoExclusao.ok ? textoExclusao(planoExclusao) : null;
+    planoExclusao && planoExclusao.ok
+      ? {
+          ...textoExclusao(planoExclusao),
+          previa: assinaturaDaExclusao(planoExclusao),
+        }
+      : null;
 
   return (
     <main>
@@ -504,7 +527,11 @@ export default function AdminCronograma({
             <LinhaMomento
               key={`${m.id}|${m.inicio}|${m.fim}|${m.nome}|${m.musica}`}
               momento={m}
-              aoExcluir={() => setExcluindoId(m.id)}
+              aoExcluir={() => {
+                if (!planejarExclusao(doDia, m.id).ok) return false;
+                setExcluindoId(m.id);
+                return true;
+              }}
             />
           ))}
         </tbody>
@@ -559,6 +586,7 @@ export default function AdminCronograma({
             <p>{exclusao.linha}</p>
             <input type="hidden" name="intent" value="excluir" />
             <input type="hidden" name="id" value={excluindoId ?? ""} />
+            <input type="hidden" name="previa" value={exclusao.previa} />
             <button type="button" onClick={() => setExcluindoId(null)}>
               Cancelar
             </button>{" "}
