@@ -341,3 +341,40 @@ describe("colisão evento × dia lógico (exigência: os dois lados)", () => {
     expect(diaDaFoto(faixas, foto)).toBe("2099-09-25");
   });
 });
+
+describe("calcularRetag: foto colocada à mão não se mexe", () => {
+  const manha = { id: 1, inicio: "2099-01-01 09:00:00", fim: "2099-01-01 12:00:00" };
+  const tarde = { id: 2, inicio: "2099-01-01 12:00:00", fim: "2099-01-01 18:00:00" };
+  const evento = { id: 50, data: "2099-01-01", horario: null };
+
+  test("foto à mão num momento, com a data caindo em outro depois da edição da janela, não muda", () => {
+    const fotos = [
+      { id: 30, capturada_em: "2099-01-01 13:00:00", momento_id: 1, evento_id: null, manual: 1 },
+    ];
+    expect(calcularRetag(fotos, [manha, tarde], [])).toEqual([]);
+  });
+
+  test("foto à mão só com o dia, com data dentro de uma janela ou na data de um evento, não muda", () => {
+    const fotos = [
+      { id: 31, capturada_em: "2099-01-01 10:00:00", momento_id: null, evento_id: null, manual: 1 },
+    ];
+    expect(calcularRetag(fotos, [manha, tarde], [evento])).toEqual([]);
+  });
+
+  test("foto à mão sem data, num momento, não volta para Geral", () => {
+    const fotos = [
+      { id: 32, capturada_em: null, momento_id: 2, evento_id: null, manual: 1 },
+    ];
+    expect(calcularRetag(fotos, [manha, tarde], [])).toEqual([]);
+  });
+
+  test("foto do motor ao lado de uma à mão: só a do motor muda", () => {
+    const fotos = [
+      { id: 33, capturada_em: "2099-01-01 13:00:00", momento_id: 1, evento_id: null, manual: 1 },
+      { id: 34, capturada_em: "2099-01-01 13:00:00", momento_id: 1, evento_id: null, manual: 0 },
+    ];
+    expect(calcularRetag(fotos, [manha, tarde], [])).toEqual([
+      { fotoId: 34, momentoId: 2, eventoId: null },
+    ]);
+  });
+});

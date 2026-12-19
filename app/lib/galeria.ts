@@ -234,8 +234,8 @@ export function analisarFiltros(
 }
 
 // Fragmento WHERE + binds para a consulta da grade (f = fotos, m = momentos).
-// Filtro de dia inclui a herança por faixa: momentos do dia OU fotos sem
-// momento cuja captura cai na faixa do dia.
+// Filtro de dia: momentos do dia, OU foto do motor sem momento cuja captura
+// cai na faixa do dia (herança), OU foto colocada à mão só naquele dia.
 export function condicoesGrade(
   filtros: FiltrosGrade,
   faixas: FaixaDia[],
@@ -247,16 +247,19 @@ export function condicoesGrade(
   if (filtros.dia) {
     const data = dias.find((d) => d.ordinal === filtros.dia)!.data;
     const faixa = faixas.find((f) => f.data === data);
+    // Foto colocada à mão só no dia (migration 0007) entra pelo dia_manual,
+    // qualquer que seja a data dela; a herança por faixa vale só para a foto
+    // que o motor deixou sem momento (manual = 0).
     if (faixa) {
       // herança de faixa só alcança foto Geral: foto de evento fica fora
       // (sistema temporal único)
       partes.push(
-        "(m.dia = ? OR (f.momento_id IS NULL AND f.evento_id IS NULL AND f.capturada_em >= ? AND f.capturada_em < ?))",
+        "(m.dia = ? OR (f.momento_id IS NULL AND f.evento_id IS NULL AND ((f.manual = 0 AND f.capturada_em >= ? AND f.capturada_em < ?) OR f.dia_manual = ?)))",
       );
-      binds.push(data, faixa.inicio, faixa.fim);
+      binds.push(data, faixa.inicio, faixa.fim, filtros.dia);
     } else {
-      partes.push("m.dia = ?");
-      binds.push(data);
+      partes.push("(m.dia = ? OR (f.momento_id IS NULL AND f.dia_manual = ?))");
+      binds.push(data, filtros.dia);
     }
   }
   if (filtros.momento === "geral") {

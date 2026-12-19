@@ -320,18 +320,86 @@ describe("condicoesGrade", () => {
     expect(condicoesGrade({}, faixas, dias)).toEqual({ sql: "", binds: [] });
   });
 
+  // Regra de 17/12/2026 (modo manual): a foto colocada à mão só no dia entra
+  // pelo dia_manual, e a herança por faixa passa a valer só para a foto que
+  // o motor deixou sem momento (manual = 0).
   test("dia filtra momentos do dia OU fotos Geral na faixa herdada (foto de evento fica fora)", () => {
     expect(condicoesGrade({ dia: "dia-1" }, faixas, dias)).toEqual({
-      sql: "(m.dia = ? OR (f.momento_id IS NULL AND f.evento_id IS NULL AND f.capturada_em >= ? AND f.capturada_em < ?))",
-      binds: ["2099-09-25", "2099-09-25 00:00:00", "2099-09-26 08:00:00"],
+      sql: "(m.dia = ? OR (f.momento_id IS NULL AND f.evento_id IS NULL AND ((f.manual = 0 AND f.capturada_em >= ? AND f.capturada_em < ?) OR f.dia_manual = ?)))",
+      binds: ["2099-09-25", "2099-09-25 00:00:00", "2099-09-26 08:00:00", "dia-1"],
     });
   });
 
   test("dia sem faixa correspondente filtra só pelos momentos do dia", () => {
     expect(condicoesGrade({ dia: "dia-2" }, faixas, dias)).toEqual({
-      sql: "m.dia = ?",
-      binds: ["2099-09-26"],
+      sql: "(m.dia = ? OR (f.momento_id IS NULL AND f.dia_manual = ?))",
+      binds: ["2099-09-26", "dia-2"],
     });
+  });
+
+  // Os quatro testes abaixo conferem o fragmento que decide cada caso. O
+  // comportamento com linhas de verdade é medido no banco local, no relatório
+  // da tarefa: a suíte não tem SQLite.
+  test("foto à mão só com o Dia 2 e data na faixa do Dia 1: fora do Dia 1, dentro do Dia 2", () => {
+    const faixasDosDois = [
+      ...faixas,
+      { data: "2099-09-26", inicio: "2099-09-26 08:00:00", fim: "2099-09-28 00:00:00" },
+    ];
+    const dia1 = condicoesGrade({ dia: "dia-1" }, faixasDosDois, dias);
+    const dia2 = condicoesGrade({ dia: "dia-2" }, faixasDosDois, dias);
+    // a data só conta para foto do motor: a foto à mão não entra pela faixa
+    expect(dia1.sql).toContain(
+      "(f.manual = 0 AND f.capturada_em >= ? AND f.capturada_em < ?)",
+    );
+    // e o dia guardado é comparado com o dia pedido, não com outro
+    expect(dia1.sql).toContain("OR f.dia_manual = ?");
+    expect(dia1.binds.at(-1)).toBe("dia-1");
+    expect(dia2.binds.at(-1)).toBe("dia-2");
+  });
+
+  test("foto à mão num momento do Dia 2 aparece no Dia 2 e no filtro do momento", () => {
+    const dia2 = condicoesGrade({ dia: "dia-2" }, faixas, dias);
+    // entra pelo dia do momento, sem olhar se o lugar veio do motor ou da mão
+    expect(dia2.sql.startsWith("(m.dia = ? OR ")).toBe(true);
+    expect(dia2.binds[0]).toBe("2099-09-26");
+    expect(condicoesGrade({ momento: 14 }, faixas, dias)).toEqual({
+      sql: "f.momento_id = ?",
+      binds: [14],
+    });
+  });
+
+  test("foto do motor sem momento, na faixa do Dia 1, continua no Dia 1", () => {
+    const dia1 = condicoesGrade({ dia: "dia-1" }, faixas, dias);
+    expect(dia1.sql).toContain("f.capturada_em >= ? AND f.capturada_em < ?");
+    expect(dia1.binds.slice(0, 3)).toEqual([
+      "2099-09-25",
+      "2099-09-25 00:00:00",
+      "2099-09-26 08:00:00",
+    ]);
+  });
+
+  test("foto à mão só com o Dia 2 aparece no filtro Geral, com a legenda Geral", () => {
+    // o filtro Geral olha só momento e evento: a marca de à mão não tira a foto
+    const geral = condicoesGrade({ momento: "geral" }, faixas, dias);
+    expect(geral.sql).toBe("f.momento_id IS NULL AND f.evento_id IS NULL");
+    expect(geral.sql).not.toContain("manual");
+    const item = itemGaleria(
+      {
+        id: 9,
+        arquivo_r2: "_teste/99-teste/originais/01JTESTE000000000000000000.jpg",
+        tipo: "foto",
+        largura: 1200,
+        altura: 900,
+        duracao: null,
+        momento_nome: null,
+        momento_dia: null,
+        evento_nome: null,
+        evento_data: null,
+      },
+      "99 Teste",
+      undefined,
+    );
+    expect(item.legenda).toBe("Geral");
   });
 
   test("momento geral filtra fora dos DOIS sistemas (foto de evento não é Geral)", () => {

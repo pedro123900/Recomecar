@@ -203,6 +203,7 @@ export default function AdminRetiros({
                   Preparação
                 </Link>{" "}
                 <Link to={`/admin/retiros/${r.slug}/albuns`}>Álbuns</Link>{" "}
+                <Link to={`/admin/retiros/${r.slug}/upload`}>Upload</Link>{" "}
                 <Form
                   method="post"
                   style={{ display: "inline" }}
