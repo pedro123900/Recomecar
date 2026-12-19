@@ -114,22 +114,49 @@ describe("pré-retiro — dia lógico adicional, uma semana antes", () => {
   });
 });
 
-describe("sobreposição — comportamento PROVISÓRIO registrado como está", () => {
-  // ATENÇÃO: "menor inicio ganha" NÃO é decisão tomada. É o comportamento
-  // provisório desta fase, registrado para ser determinístico. O desempate
-  // definitivo será definido na fase seguinte do motor, e a direção provável
-  // é a INVERSA: a janela mais específica (mais curta) ganhar.
-  test("janela longa contendo janela curta: hoje devolve a LONGA (menor inicio)", () => {
+describe("sobreposição: ganha o momento mais curto", () => {
+  // Desempate decidido pelo Pedro em 17/12/2026: entre janelas que se cruzam,
+  // ganha a mais curta; com a mesma duração, a que começou por último; se
+  // ainda empatar, a de menor id. Com a corrente do construtor, é rede de
+  // segurança: a corrente não cria sobreposição.
+  test("janela longa contendo janela curta: devolve a curta", () => {
     const equipe = { id: 2, inicio: "2099-01-01 15:20:00", fim: "2099-01-01 17:00:00" };
     const atividade = { id: 3, inicio: "2099-01-01 15:40:00", fim: "2099-01-01 16:00:00" };
-    // curta primeiro no array de propósito: o resultado não pode depender da ordem
-    expect(atribuirMomento("2099-01-01 15:45:00", [atividade, equipe])).toBe(2);
+    // longa primeiro no array de propósito: o resultado não pode depender da ordem
+    expect(atribuirMomento("2099-01-01 15:45:00", [equipe, atividade])).toBe(3);
   });
 
-  test("trilhas paralelas com o MESMO inicio: hoje devolve o de menor id", () => {
+  test("mesmo inicio e durações diferentes: devolve a mais curta", () => {
     const trilhaX = { id: 9, inicio: "2099-01-01 15:20:00", fim: "2099-01-01 16:00:00" };
     const trilhaY = { id: 4, inicio: "2099-01-01 15:20:00", fim: "2099-01-01 17:00:00" };
-    expect(atribuirMomento("2099-01-01 15:30:00", [trilhaX, trilhaY])).toBe(4);
+    expect(atribuirMomento("2099-01-01 15:30:00", [trilhaX, trilhaY])).toBe(9);
+  });
+
+  test("mesma duração: devolve a que começou por último", () => {
+    const primeira = { id: 1, inicio: "2099-01-01 15:00:00", fim: "2099-01-01 16:00:00" };
+    const segunda = { id: 2, inicio: "2099-01-01 15:30:00", fim: "2099-01-01 16:30:00" };
+    expect(atribuirMomento("2099-01-01 15:45:00", [primeira, segunda])).toBe(2);
+    expect(atribuirMomento("2099-01-01 15:45:00", [segunda, primeira])).toBe(2);
+  });
+
+  test("mesma duração e mesmo inicio: devolve o de menor id, em qualquer ordem", () => {
+    const x = { id: 8, inicio: "2099-01-01 15:00:00", fim: "2099-01-01 16:00:00" };
+    const y = { id: 5, inicio: "2099-01-01 15:00:00", fim: "2099-01-01 16:00:00" };
+    expect(atribuirMomento("2099-01-01 15:30:00", [x, y])).toBe(5);
+    expect(atribuirMomento("2099-01-01 15:30:00", [y, x])).toBe(5);
+  });
+
+  test("durações que diferem só em segundos: ganha a mais curta, sem arredondar para minutos", () => {
+    const curta = { id: 1, inicio: "2099-01-01 10:00:00", fim: "2099-01-01 11:00:00" };
+    const longa = { id: 2, inicio: "2099-01-01 10:01:00", fim: "2099-01-01 11:01:20" };
+    expect(atribuirMomento("2099-01-01 10:30:00", [curta, longa])).toBe(1);
+    expect(atribuirMomento("2099-01-01 10:30:00", [longa, curta])).toBe(1);
+  });
+
+  test("mais curta que vira a meia-noite ganha da longa", () => {
+    const longa = { id: 1, inicio: "2099-01-01 22:00:00", fim: "2099-01-02 02:00:00" };
+    const curta = { id: 2, inicio: "2099-01-01 23:50:00", fim: "2099-01-02 00:20:00" };
+    expect(atribuirMomento("2099-01-02 00:10:00", [longa, curta])).toBe(2);
   });
 
   test("entrada desordenada dá o mesmo resultado (determinismo não depende do chamador)", () => {
