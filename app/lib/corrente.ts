@@ -605,14 +605,22 @@ export function planejarExclusao(
 // Marca do que a confirmação de exclusão mostrou: o momento que sai e os
 // horários novos dos seguintes, com os nomes. A confirmação devolve essa
 // marca, e o servidor só exclui se o plano de agora for o mesmo.
+// As fotos colocadas à mão no momento entram na marca: a confirmação diz
+// quantas passam para o dia, e se alguém subir mais uma com o modal aberto a
+// exclusão é recusada como qualquer confirmação velha.
 export function assinaturaDaExclusao(
   plano: Extract<PlanoExclusao, { ok: true }>,
+  aMao: FotosAMao | null = null,
 ): string {
   const { alvo, mudancas } = plano;
-  return JSON.stringify([
+  const partes: unknown[] = [
     [alvo.nome, alvo.inicio, alvo.fim],
     mudancas.map((x) => [x.id, x.nome, x.inicio, x.fim]),
-  ]);
+  ];
+  if (aMao && aMao.fotos + aMao.videos > 0) {
+    partes.push([aMao.fotos, aMao.videos, aMao.dia]);
+  }
+  return JSON.stringify(partes);
 }
 
 // Excluir desloca os seguintes, então só vale com a confirmação do plano de
@@ -620,8 +628,9 @@ export function assinaturaDaExclusao(
 export function decidirExclusao(
   plano: Extract<PlanoExclusao, { ok: true }>,
   previaVista: string | null,
+  aMao: FotosAMao | null = null,
 ): "gravar" | "recusar" {
-  return previaVista === assinaturaDaExclusao(plano) ? "gravar" : "recusar";
+  return previaVista === assinaturaDaExclusao(plano, aMao) ? "gravar" : "recusar";
 }
 
 // Desfazer (Pedro, 18/12/2026): a última ação salva volta ao que era, pelo
@@ -1129,6 +1138,51 @@ export function textoExclusao(plano: Extract<PlanoExclusao, { ok: true }>): {
       ? `${primeiro.nome} volta ${quanto} e passa a começar ${horaDe(primeiro.inicio)}.`
       : `Os ${mudancas.length} momentos seguintes voltam ${quanto}. ${primeiro.nome} passa a começar ${horaDe(primeiro.inicio)}.`;
   return { titulo, linha };
+}
+
+// Fotos e vídeos colocados à mão ("Organizar manualmente") no momento que vai
+// ser excluído, e o rótulo do dia para onde vão ("Dia 2", "Pré-retiro").
+export interface FotosAMao {
+  fotos: number;
+  videos: number;
+  dia: string;
+}
+
+// Linha a mais na confirmação de exclusão, só quando o momento tem foto à
+// mão: ela fica no dia, sem momento, e o Desfazer não a devolve (ele recria o
+// momento com outro id).
+export function linhaFotosAMao(
+  nomeDoMomento: string,
+  aMao: FotosAMao | null,
+): string | null {
+  if (!aMao) return null;
+  const { fotos, videos, dia } = aMao;
+  const total = fotos + videos;
+  if (total === 0) return null;
+  const asFotos = fotos === 1 ? "a foto" : `as ${fotos} fotos`;
+  const osVideos = videos === 1 ? "o vídeo" : `os ${videos} vídeos`;
+  let quem: string;
+  let colocados: string;
+  let essas: string;
+  let elas: string;
+  if (videos === 0) {
+    quem = asFotos;
+    colocados = fotos === 1 ? "colocada" : "colocadas";
+    essas = fotos === 1 ? "essa foto" : "essas fotos";
+    elas = fotos === 1 ? "ela continua" : "elas continuam";
+  } else if (fotos === 0) {
+    quem = osVideos;
+    colocados = videos === 1 ? "colocado" : "colocados";
+    essas = videos === 1 ? "esse vídeo" : "esses vídeos";
+    elas = videos === 1 ? "ele continua" : "eles continuam";
+  } else {
+    quem = `${asFotos} e ${osVideos}`;
+    colocados = "colocados";
+    essas = "esses arquivos";
+    elas = "eles continuam";
+  }
+  const passam = total === 1 ? "passa" : "passam";
+  return `${maiuscula(quem)} ${colocados} à mão em ${nomeDoMomento} ${passam} para o ${dia}, sem momento. Desfazer a exclusão traz ${nomeDoMomento} de volta, mas não ${essas}: ${elas} no ${dia}.`;
 }
 
 // Enquanto a pessoa digita, antes de salvar. As mesmas contas dos planos: a

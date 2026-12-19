@@ -1,12 +1,26 @@
-import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useRevalidator } from "react-router";
 import type { Route } from "./+types/upload";
-import type { FotoParaGravar } from "./upload-acao";
+import {
+  EnvioUpload,
+  type EventoDoUpload,
+  type MomentoDoUpload,
+} from "~/componentes/envio-upload";
+import { GradeApagar } from "~/componentes/grade-apagar";
+import {
+  COLUNAS_ACERVO,
+  consultaAcervoAdmin,
+  legendaAcervo,
+  type LinhaAcervo,
+} from "~/lib/acervo-admin.server";
 import { contextoCloudflare } from "~/lib/contexto";
-import { derivadasDeFoto, derivadasDeVideo } from "~/lib/derivadas.client";
-import { lerExif } from "~/lib/exif";
-import { CACHE_IMUTAVEL, disposicaoAnexo } from "~/lib/midia";
-import { tipoDoArquivo } from "~/lib/tipo-arquivo";
+import { faixasDosDias } from "~/lib/faixas";
+import {
+  FOTOS_POR_PAGINA,
+  diasDoRetiro,
+  itemGaleria,
+  paginar,
+} from "~/lib/galeria";
+import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
@@ -22,151 +36,83 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   return retiro;
 }
 
-export async function loader({ context, params }: Route.LoaderArgs) {
-  const db = context.get(contextoCloudflare).env.DB;
-  const retiro = await carregarRetiro(db, params.edicao);
-  return { retiro };
+export async function loader({ context, params, request }: Route.LoaderArgs) {
+  const { env } = context.get(contextoCloudflare);
+  const retiro = await carregarRetiro(env.DB, params.edicao);
+  const dias = diasDoRetiro(retiro);
+
+  // cronograma e eventos: os lugares do modo manual e a prévia do motor
+  const { results: momentos } = await env.DB.prepare(
+    `SELECT id, nome, dia, inicio, fim FROM momentos
+      WHERE retiro_id = ? ORDER BY inicio, id`,
+  )
+    .bind(retiro.id)
+    .all<MomentoDoUpload>();
+  const { results: eventos } = await env.DB.prepare(
+    "SELECT id, nome, data, horario FROM eventos WHERE retiro_id = ?",
+  )
+    .bind(retiro.id)
+    .all<EventoDoUpload>();
+
+  // grade do apagar: o acervo inteiro da edição (consulta e prova em
+  // acervo-admin.server.ts)
+  const url = new URL(request.url);
+  const consulta = consultaAcervoAdmin(
+    retiro.id,
+    {
+      dia: url.searchParams.get("dia") ?? undefined,
+      momento: url.searchParams.get("momento") ?? undefined,
+    },
+    faixasDosDias(
+      dias.map((d) => d.data),
+      momentos,
+    ),
+    dias,
+  );
+  const contagem = await env.DB.prepare(`SELECT COUNT(*) AS total ${consulta.de}`)
+    .bind(...consulta.binds)
+    .first<{ total: number }>();
+  const total = contagem?.total ?? 0;
+  const pag = paginar(total, url.searchParams.get("pagina") ?? undefined);
+  const { results } = await env.DB.prepare(
+    `SELECT ${COLUNAS_ACERVO} ${consulta.de} ${ORDEM_CRONOLOGICA} LIMIT ? OFFSET ?`,
+  )
+    .bind(...consulta.binds, FOTOS_POR_PAGINA, pag.offset)
+    .all<LinhaAcervo>();
+  const acervo = results.map((l) => ({
+    ...itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
+    legenda: legendaAcervo(l),
+    emAlbum: l.em_album === 1,
+  }));
+
+  return {
+    retiro,
+    dias,
+    momentos,
+    eventos,
+    acervo,
+    total,
+    pag,
+    filtros: {
+      dia: consulta.filtros.dia ?? "",
+      momento:
+        consulta.filtros.momento === undefined
+          ? ""
+          : String(consulta.filtros.momento),
+    },
+  };
 }
 
-// As ações vivem na resource route irmã (upload-acao.ts, POST em
-// ./acao): rota com componente devolveria o HTML do documento num POST
-// puro. O cliente orquestra assinar -> PUTs no R2 -> gravar.
-
-type Estado = { nome: string; fase: string };
+// As ações vivem na resource route irmã (upload-acao.ts, POST em ./acao):
+// rota com componente devolveria o HTML do documento num POST puro.
 
 export default function AdminUpload({ loaderData }: Route.ComponentProps) {
-  const { retiro } = loaderData;
-  const [estados, setEstados] = useState<Estado[]>([]);
-  const [enviando, setEnviando] = useState(false);
-
-  const atualizar = (i: number, fase: string) =>
-    setEstados((es) => es.map((e, j) => (j === i ? { ...e, fase } : e)));
-
-  async function enviar(arquivos: FileList) {
-    setEnviando(true);
-    const lista = [...arquivos];
-    // Resolvido uma vez: o navegador pode mandar o tipo vazio (.HEIC no
-    // Chrome do Windows), e o mesmo tipo vale para assinar, decidir vídeo,
-    // gerar derivadas e gravar o Content-Type do original.
-    const tipos = lista.map((f) => tipoDoArquivo(f.name, f.type));
-    setEstados(lista.map((f) => ({ nome: f.name, fase: "aguardando" })));
-
-    const chamarAcao = (payload: unknown) =>
-      fetch(`${window.location.pathname}/acao`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).then((r) => r.json());
-
-    const { itens } = (await chamarAcao({
-      intent: "assinar",
-      arquivos: lista.map((f, i) => ({ nome: f.name, mime: tipos[i] })),
-    })) as {
-      itens: {
-        erro?: string;
-        chaveOriginal?: string;
-        urls?: { original: string; thumb: string; media?: string; poster?: string };
-      }[];
-    };
-
-    const gravar: FotoParaGravar[] = [];
-    const indicePorChave: Record<string, number> = {};
-
-    for (let i = 0; i < lista.length; i++) {
-      const arquivo = lista[i];
-      const tipo = tipos[i];
-      const item = itens[i];
-      if (!item || item.erro || !item.urls || !item.chaveOriginal) {
-        atualizar(i, `erro: ${item?.erro ?? "assinatura falhou"}`);
-        continue;
-      }
-      try {
-        atualizar(i, "lendo EXIF e gerando derivadas");
-        const ehVideo = tipo.startsWith("video/");
-        // vídeo: data fica NULL nesta fase (campo EXIF de vídeo será testado
-        // com o equipamento real — CLAUDE.md); nada de inventar data
-        const exif = ehVideo
-          ? { capturadaEm: null, marca: null, modelo: null, serial: null }
-          : await lerExif(arquivo);
-
-        const put = (
-          url: string,
-          corpo: Blob | File,
-          headers: Record<string, string>,
-        ) =>
-          fetch(url, { method: "PUT", headers, body: corpo }).then((r) => {
-            if (!r.ok) throw new Error(`PUT ${r.status}`);
-          });
-        // Headers extras viram metadata do objeto no R2 (CLAUDE.md, "Como a
-        // mídia é servida"): o original ganha o attachment com o nome real
-        // do arquivo; derivadas ganham o cache imutável para o modo público.
-        const headersOriginal = {
-          "Content-Type": tipo,
-          "Content-Disposition": disposicaoAnexo(arquivo.name),
-          "Cache-Control": CACHE_IMUTAVEL,
-        };
-        const headersDerivada = (tipo: string) => ({
-          "Content-Type": tipo,
-          "Cache-Control": CACHE_IMUTAVEL,
-        });
-
-        atualizar(i, "enviando ao R2");
-        if (ehVideo) {
-          const d = await derivadasDeVideo(arquivo);
-          await put(item.urls.original, arquivo, headersOriginal);
-          await put(item.urls.thumb, d.thumb.blob, headersDerivada(d.thumb.contentType));
-          await put(item.urls.poster!, d.poster.blob, headersDerivada(d.poster.contentType));
-          gravar.push({
-            chaveOriginal: item.chaveOriginal,
-            tipo: "video",
-            capturadaEm: null,
-            largura: d.largura,
-            altura: d.altura,
-            duracao: d.duracao,
-            marca: null,
-            modelo: null,
-            serial: null,
-          });
-        } else {
-          const d = await derivadasDeFoto(arquivo, tipo);
-          await put(item.urls.original, arquivo, headersOriginal);
-          await put(item.urls.thumb, d.thumb.blob, headersDerivada(d.thumb.contentType));
-          await put(item.urls.media!, d.media.blob, headersDerivada(d.media.contentType));
-          gravar.push({
-            chaveOriginal: item.chaveOriginal,
-            tipo: "foto",
-            capturadaEm: exif.capturadaEm,
-            largura: d.largura,
-            altura: d.altura,
-            duracao: null,
-            marca: exif.marca,
-            modelo: exif.modelo,
-            serial: exif.serial,
-          });
-        }
-        indicePorChave[item.chaveOriginal] = i;
-        atualizar(i, "enviado — gravando no banco");
-      } catch (e) {
-        atualizar(i, `erro: ${String(e)}`);
-      }
-    }
-
-    if (gravar.length > 0) {
-      const r = (await chamarAcao({ intent: "gravar", fotos: gravar })) as {
-        itens: { chaveOriginal: string; momentoId: number | null }[];
-      };
-      for (const g of r.itens) {
-        const i = indicePorChave[g.chaveOriginal];
-        atualizar(
-          i,
-          g.momentoId === null
-            ? "gravado — Geral"
-            : `gravado — momento ${g.momentoId}`,
-        );
-      }
-    }
-    setEnviando(false);
-  }
+  const { retiro, dias, momentos, eventos, acervo, total, pag, filtros } =
+    loaderData;
+  const revalidador = useRevalidator();
+  const acao = `/admin/retiros/${retiro.slug}/upload/acao`;
+  // envio ou apagar mudam o acervo: a grade busca de novo
+  const recarregar = () => void revalidador.revalidate();
 
   return (
     <main>
@@ -174,28 +120,23 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>
-      <p>
-        <input
-          type="file"
-          multiple
-          accept="image/*,video/*,.heic,.heif"
-          disabled={enviando}
-          onChange={(e) => e.target.files?.length && enviar(e.target.files)}
-        />
-      </p>
-      <ul>
-        {estados.map((e, i) => (
-          <li key={i}>
-            {e.nome} — {e.fase}
-          </li>
-        ))}
-      </ul>
-      <p>
-        <small>
-          Sem campo nenhum: o EXIF é lido do arquivo e o momento vem do
-          cronograma. Arquivo sem data utilizável cai em Geral.
-        </small>
-      </p>
+      <EnvioUpload
+        enderecoDaAcao={acao}
+        dias={dias}
+        momentos={momentos}
+        eventos={eventos}
+        aoEnviar={recarregar}
+      />
+      <GradeApagar
+        enderecoDaAcao={acao}
+        itens={acervo}
+        total={total}
+        pag={pag}
+        dias={dias}
+        momentos={momentos}
+        filtros={filtros}
+        aoApagar={recarregar}
+      />
     </main>
   );
 }

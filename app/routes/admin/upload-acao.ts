@@ -1,15 +1,28 @@
 import type { Route } from "./+types/upload-acao";
-import { assinarPut, prefixoR2 } from "~/lib/assinatura.server";
-import { chaveOriginal, chavesDerivadas } from "~/lib/chaves-r2";
-import { contextoCloudflare } from "~/lib/contexto";
 import {
-  atribuirTemporal,
-  type EventoDia,
-  type JanelaMomento,
-} from "~/lib/motor";
+  chavesParaApagar,
+  lerIdsParaApagar,
+  textoApagado,
+} from "~/lib/apagar";
+import {
+  apagarNoR2,
+  prefixoR2,
+  urlsDoArquivo,
+} from "~/lib/assinatura.server";
+import { abrirBilhete, selarBilhete } from "~/lib/bilhete";
+import { chaveOriginal } from "~/lib/chaves-r2";
+import { contextoCloudflare } from "~/lib/contexto";
+import { diasDoRetiro } from "~/lib/galeria";
+import { conferirEscolha, resolverLugar } from "~/lib/lugar";
+import type { EventoDia, JanelaMomento } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
 import { ulid } from "~/lib/ulid";
+import {
+  destinoGravado,
+  lerDadosDaFoto,
+  recusaPorTamanho,
+} from "~/lib/upload";
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   const retiro = await db
@@ -20,101 +33,204 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   return retiro;
 }
 
-export interface FotoParaGravar {
-  chaveOriginal: string;
-  tipo: "foto" | "video";
-  capturadaEm: string | null;
-  largura: number;
-  altura: number;
-  duracao: number | null;
-  marca: string | null;
-  modelo: string | null;
-  serial: string | null;
-}
-
 // Resource route (sem componente): rota com componente devolve o HTML do
 // documento num POST puro, então o JSON das ações precisa viver aqui.
-// O cliente (upload.tsx) orquestra assinar -> PUTs no R2 -> gravar.
+//
+// O cliente (upload.tsx) trabalha arquivo por arquivo: assinar -> PUTs no R2
+// -> gravar. Nenhuma ação trata o lote inteiro: um lote longo não perde
+// arquivo por URL vencida, e fechar a aba no meio não deixa no R2 mais que o
+// arquivo que estava em envio. As regras vivem nas funções puras de app/lib;
+// aqui só se lê, chama e grava.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiro(env.DB, params.edicao);
-  const corpo = (await request.json()) as {
-    intent: string;
-    arquivos?: { nome: string; mime: string }[];
-    fotos?: FotoParaGravar[];
-  };
+  const corpo = (await request.json()) as Record<string, unknown>;
+  const segredo = env.R2_SECRET_ACCESS_KEY;
 
+  // Assina as três URLs de UM arquivo, logo antes do envio dele. A escolha de
+  // lugar é conferida aqui, antes de qualquer PUT: recusa nunca deixa arquivo
+  // no R2 sem registro. O que foi conferido segue selado no bilhete.
   if (corpo.intent === "assinar") {
-    const itens = [];
-    for (const arq of corpo.arquivos ?? []) {
-      const ext = extensaoDoTipo(arq.mime);
-      if (!ext) {
-        itens.push({ erro: mensagemTipoNaoSuportado(arq.nome, arq.mime) });
-        continue;
-      }
-      const id = ulid();
-      const original = chaveOriginal(prefixoR2(), retiro.slug, id, ext);
-      const derivadas = chavesDerivadas(original);
-      const ehVideo = arq.mime.startsWith("video/");
-      itens.push({
-        id,
-        chaveOriginal: original,
-        urls: {
-          original: await assinarPut(env, original),
-          thumb: await assinarPut(env, derivadas.thumb),
-          ...(ehVideo
-            ? { poster: await assinarPut(env, derivadas.poster) }
-            : { media: await assinarPut(env, derivadas.media) }),
-        },
-      });
+    const nome = String(corpo.nome ?? "");
+    const mime = String(corpo.mime ?? "");
+    const ext = extensaoDoTipo(mime);
+    if (!ext) {
+      return Response.json({ erro: mensagemTipoNaoSuportado(nome, mime) });
     }
-    return Response.json({ itens });
+    const grande = recusaPorTamanho(nome, Number(corpo.tamanho) || 0);
+    if (grande) return Response.json({ erro: grande });
+
+    let lugar = null;
+    if (corpo.escolha !== null && corpo.escolha !== undefined) {
+      const { results: momentos } = await env.DB.prepare(
+        "SELECT id, dia FROM momentos WHERE retiro_id = ?",
+      )
+        .bind(retiro.id)
+        .all<{ id: number; dia: string }>();
+      const conferida = conferirEscolha(
+        corpo.escolha,
+        momentos,
+        diasDoRetiro(retiro),
+      );
+      if (!conferida.ok) return Response.json({ recusa: conferida.recusa });
+      lugar = conferida.lugar;
+    }
+
+    const tipo = mime.startsWith("video/") ? "video" : "foto";
+    const chave = chaveOriginal(prefixoR2(), retiro.slug, ulid(), ext);
+    return Response.json({
+      bilhete: await selarBilhete(segredo, {
+        chave,
+        retiroId: retiro.id,
+        tipo,
+        lugar,
+      }),
+      urls: await urlsDoArquivo(env, chave, tipo),
+    });
   }
 
-  if (corpo.intent === "gravar") {
-    const { results: momentos } = await env.DB.prepare(
-      "SELECT id, inicio, fim FROM momentos WHERE retiro_id = ?",
-    )
-      .bind(retiro.id)
-      .all<JanelaMomento>();
-    const { results: eventos } = await env.DB.prepare(
-      "SELECT id, data, horario FROM eventos WHERE retiro_id = ?",
-    )
-      .bind(retiro.id)
-      .all<EventoDia>();
-    const itens = [];
-    const comandos = [];
-    for (const f of corpo.fotos ?? []) {
-      const { momentoId, eventoId } = atribuirTemporal(
-        f.capturadaEm,
+  // As demais ações de envio só valem com um bilhete que este servidor selou.
+  if (
+    corpo.intent === "renovar" ||
+    corpo.intent === "gravar" ||
+    corpo.intent === "descartar"
+  ) {
+    const bilhete = await abrirBilhete(segredo, corpo.bilhete, retiro.id);
+    if (!bilhete) {
+      return Response.json({ erro: "Bilhete inválido." }, { status: 400 });
+    }
+
+    // URL vencida (403 no PUT): URLs novas para as mesmas chaves.
+    if (corpo.intent === "renovar") {
+      return Response.json({
+        urls: await urlsDoArquivo(env, bilhete.chave, bilhete.tipo),
+      });
+    }
+
+    // Envio que falhou no meio: tira do R2 o que já tinha subido deste
+    // arquivo. Nunca de um arquivo que chegou a ser gravado no banco.
+    if (corpo.intent === "descartar") {
+      const gravada = await env.DB.prepare(
+        "SELECT id FROM fotos WHERE arquivo_r2 = ?",
+      )
+        .bind(bilhete.chave)
+        .first<{ id: number }>();
+      if (gravada) return Response.json({ ok: false });
+      const sobraram = await apagarNoR2(env, chavesParaApagar([bilhete.chave]));
+      return Response.json({ ok: sobraram.length === 0 });
+    }
+
+    // Grava UM arquivo, logo depois dos PUTs dele.
+    const dados = lerDadosDaFoto(corpo.foto, bilhete.tipo);
+    if (!dados) return Response.json({ falha: "banco" });
+    try {
+      const { results: momentos } = await env.DB.prepare(
+        "SELECT id, nome, dia, inicio, fim FROM momentos WHERE retiro_id = ?",
+      )
+        .bind(retiro.id)
+        .all<JanelaMomento & { nome: string; dia: string }>();
+      const { results: eventos } = await env.DB.prepare(
+        "SELECT id, nome, data, horario FROM eventos WHERE retiro_id = ?",
+      )
+        .bind(retiro.id)
+        .all<EventoDia & { nome: string }>();
+      const lugar = resolverLugar(
+        bilhete.lugar,
+        dados.capturadaEm,
         momentos,
         eventos,
       );
-      comandos.push(
-        env.DB.prepare(
-          `INSERT INTO fotos (retiro_id, arquivo_r2, tipo, capturada_em,
-             momento_id, evento_id, largura, altura, duracao, aparelho_marca,
-             aparelho_modelo, aparelho_serial)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(
+      // O momento entra por subconsulta: se ele foi excluído entre a leitura
+      // acima e este INSERT, a coluna fica nula em vez de a FK derrubar o
+      // registro de um arquivo que já está no R2. A foto à mão fica então no
+      // dia_manual, como na exclusão pelo construtor.
+      const gravada = await env.DB.prepare(
+        `INSERT INTO fotos (retiro_id, arquivo_r2, tipo, capturada_em,
+           momento_id, evento_id, largura, altura, duracao, aparelho_marca,
+           aparelho_modelo, aparelho_serial, manual, dia_manual)
+         VALUES (?, ?, ?, ?,
+           (SELECT id FROM momentos WHERE id = ? AND retiro_id = ?),
+           ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING momento_id`,
+      )
+        .bind(
           retiro.id,
-          f.chaveOriginal,
-          f.tipo,
-          f.capturadaEm,
-          momentoId,
-          eventoId,
-          f.largura,
-          f.altura,
-          f.duracao,
-          f.marca,
-          f.modelo,
-          f.serial,
+          bilhete.chave,
+          bilhete.tipo,
+          dados.capturadaEm,
+          lugar.momentoId,
+          retiro.id,
+          lugar.eventoId,
+          dados.largura,
+          dados.altura,
+          dados.duracao,
+          dados.marca,
+          dados.modelo,
+          dados.serial,
+          lugar.manual,
+          lugar.diaManual,
+        )
+        .first<{ momento_id: number | null }>();
+      const momentoGravado = gravada?.momento_id ?? null;
+      return Response.json({
+        destino: destinoGravado(
+          {
+            ...lugar,
+            momentoId: momentoGravado,
+            momentoSumiu:
+              lugar.momentoSumiu ||
+              (bilhete.lugar?.momentoId != null && momentoGravado === null),
+          },
+          bilhete.tipo,
+          dados.capturadaEm,
+          momentos,
+          eventos,
+          diasDoRetiro(retiro),
         ),
-      );
-      itens.push({ chaveOriginal: f.chaveOriginal, momentoId, eventoId });
+      });
+    } catch {
+      return Response.json({ falha: "banco" });
     }
-    if (comandos.length > 0) await env.DB.batch(comandos);
-    return Response.json({ gravadas: comandos.length, itens });
+  }
+
+  // Apagar foto: as chaves saem do banco, nunca do navegador, e só de fotos
+  // deste retiro. Registro primeiro (album_fotos vai na cascata), arquivo
+  // depois: nunca sobra registro apontando para arquivo apagado. Arquivo que
+  // não sair do R2 volta na resposta, para a tela listar.
+  if (corpo.intent === "apagar") {
+    const pedido = lerIdsParaApagar(corpo.ids);
+    if (!pedido.ok) return Response.json({ erro: pedido.erro }, { status: 400 });
+    // os ids vão num parâmetro só (json_each): o D1 aceita 100 por consulta
+    const ids = JSON.stringify(pedido.ids);
+    let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
+    try {
+      // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
+      // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto.
+      ({ results: fotos } = await env.DB.prepare(
+        `DELETE FROM fotos
+          WHERE retiro_id = ? AND id IN (SELECT value FROM json_each(?))
+          RETURNING id, arquivo_r2, tipo`,
+      )
+        .bind(retiro.id, ids)
+        .all());
+    } catch {
+      return Response.json(
+        {
+          erro: "Nada foi apagado: o banco recusou o pedido. Tente de novo; se o erro voltar, avise quem cuida do painel da Cloudflare.",
+        },
+        { status: 500 },
+      );
+    }
+    const sobraram = await apagarNoR2(
+      env,
+      chavesParaApagar(fotos.map((f) => f.arquivo_r2)),
+    );
+    const videos = fotos.filter((f) => f.tipo === "video").length;
+    return Response.json({
+      apagadas: fotos.length,
+      texto: textoApagado(fotos.length - videos, videos, sobraram.length),
+      sobraram,
+    });
   }
 
   return Response.json({ erro: "Ação desconhecida." }, { status: 400 });

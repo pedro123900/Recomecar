@@ -31,10 +31,12 @@ import {
   textoAvisoDaAcao,
   textoAvisoDoDia,
   textoAvisoEntreDias,
+  linhaFotosAMao,
   textoExclusao,
   textoModalChoque,
 } from "~/lib/corrente";
 import { calcularAvisos, listarDiasLogicos } from "~/lib/cronograma";
+import { agruparFotosAMao } from "~/lib/lugar";
 import { aplicarRetag } from "~/lib/retag.server";
 import type { Momento, Retiro } from "~/lib/tipos";
 
@@ -69,6 +71,25 @@ async function carregarMomentos(
   return results;
 }
 
+// Fotos e vídeos colocados à mão ("Organizar manualmente") em cada momento:
+// a confirmação de exclusão diz quantos passam para o dia.
+async function carregarFotosAMao(db: D1Database, retiroId: number) {
+  const { results } = await db
+    .prepare(
+      `SELECT momento_id, tipo, dia_manual, COUNT(*) AS n FROM fotos
+        WHERE retiro_id = ? AND manual = 1 AND momento_id IS NOT NULL
+        GROUP BY momento_id, tipo, dia_manual`,
+    )
+    .bind(retiroId)
+    .all<{
+      momento_id: number;
+      tipo: "foto" | "video";
+      dia_manual: string | null;
+      n: number;
+    }>();
+  return agruparFotosAMao(results);
+}
+
 export async function loader({ context, params, request }: Route.LoaderArgs) {
   const db = context.get(contextoCloudflare).env.DB;
   const retiro = await carregarRetiro(db, params.edicao);
@@ -83,7 +104,8 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     ...calcularAvisos(doDia).map(textoAvisoDoDia),
     ...avisosEntreDias(momentos, dias, diaAtivo).map(textoAvisoEntreDias),
   ];
-  return { retiro, dias, diaAtivo, doDia, avisos };
+  const aMao = await carregarFotosAMao(db, retiro.id);
+  return { retiro, dias, diaAtivo, doDia, avisos, aMao };
 }
 
 // Horários novos dos momentos que a corrente moveu, para o mesmo db.batch da
@@ -197,11 +219,14 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const id = idDoForm;
       const plano = planejarExclusao(momentos, id);
       if (!plano.ok) return recusada(plano);
-      // Só exclui o plano que a confirmação mostrou.
+      // Só exclui o plano que a confirmação mostrou, com as fotos à mão que
+      // ela contou.
       const previaVista = form.get("previa");
+      const aMao = (await carregarFotosAMao(db, retiro.id))[id] ?? null;
       const decisao = decidirExclusao(
         plano,
         typeof previaVista === "string" ? previaVista : null,
+        aMao,
       );
       if (decisao === "recusar") {
         return recusada({
@@ -541,7 +566,7 @@ export default function AdminCronograma({
   loaderData,
   actionData,
 }: Route.ComponentProps) {
-  const { retiro, dias, diaAtivo, doDia, avisos } = loaderData;
+  const { retiro, dias, diaAtivo, doDia, avisos, aMao } = loaderData;
   const recusa = actionData && "erro" in actionData ? actionData : null;
   // Recusa de uma linha que não está nesta aba (o cronograma mudou em outra
   // aba) não tem onde aparecer embaixo: vai para o topo.
@@ -610,11 +635,13 @@ export default function AdminCronograma({
 
   const planoExclusao =
     excluindoId === null ? null : planejarExclusao(doDia, excluindoId);
+  const aMaoDoAlvo = excluindoId === null ? null : (aMao[excluindoId] ?? null);
   const exclusao =
     planoExclusao && planoExclusao.ok
       ? {
           ...textoExclusao(planoExclusao),
-          previa: assinaturaDaExclusao(planoExclusao),
+          linhaAMao: linhaFotosAMao(planoExclusao.alvo.nome, aMaoDoAlvo),
+          previa: assinaturaDaExclusao(planoExclusao, aMaoDoAlvo),
         }
       : null;
 
@@ -727,6 +754,7 @@ export default function AdminCronograma({
             onSubmit={() => setExcluindoId(null)}
           >
             <p>{exclusao.linha}</p>
+            {exclusao.linhaAMao && <p>{exclusao.linhaAMao}</p>}
             <input type="hidden" name="intent" value="excluir" />
             <input type="hidden" name="id" value={excluindoId ?? ""} />
             <input type="hidden" name="previa" value={exclusao.previa} />

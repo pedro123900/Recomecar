@@ -27,6 +27,11 @@ export interface Foto {
   // sistema temporal único (migration 0005): no máximo UM dos dois é não-nulo
   momento_id: number | null;
   evento_id: number | null;
+  // lugar escolhido à mão no upload (migration 0007): manual = 1 trava a foto
+  // contra o re-tag, e dia_manual guarda a posição do dia ("pre", "dia-1"...),
+  // preenchido em toda foto à mão, com ou sem momento
+  manual: 0 | 1;
+  dia_manual: "pre" | "dia-1" | "dia-2" | "dia-3" | null;
   largura: number;
   altura: number;
   duracao: number | null;

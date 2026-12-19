@@ -8,6 +8,7 @@ import {
   type MomentoCorrente,
   type MomentoGravado,
   lerDesfazer,
+  linhaFotosAMao,
   lugarDaRecusa,
   lugarDoAviso,
   lugarDoAvisoDesfeito,
@@ -2448,5 +2449,75 @@ describe("desfazer: o que volta passa pelas travas do formulário", () => {
       null,
     );
     expect(desfeito(banco, desfazer)).toEqual(antes);
+  });
+});
+
+describe("exclusão de momento com foto colocada à mão", () => {
+  const plano = (momentos: MomentoCorrente[], id: number) => {
+    const feito = planejarExclusao(momentos, id);
+    if (!feito.ok) throw new Error(feito.erro);
+    return feito;
+  };
+  const aMao = (fotos: number, videos: number) => ({ fotos, videos, dia: "Dia 2" });
+
+  test("5 fotos à mão: a confirmação diz quantas vão para o dia e que o Desfazer não devolve", () => {
+    expect(linhaFotosAMao("Momento C", aMao(5, 0))).toBe(
+      "As 5 fotos colocadas à mão em Momento C passam para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não essas fotos: elas continuam no Dia 2.",
+    );
+  });
+
+  test("uma foto só", () => {
+    expect(linhaFotosAMao("Momento C", aMao(1, 0))).toBe(
+      "A foto colocada à mão em Momento C passa para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não essa foto: ela continua no Dia 2.",
+    );
+  });
+
+  test("só vídeos", () => {
+    expect(linhaFotosAMao("Momento C", aMao(0, 2))).toBe(
+      "Os 2 vídeos colocados à mão em Momento C passam para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não esses vídeos: eles continuam no Dia 2.",
+    );
+    expect(linhaFotosAMao("Momento C", aMao(0, 1))).toBe(
+      "O vídeo colocado à mão em Momento C passa para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não esse vídeo: ele continua no Dia 2.",
+    );
+  });
+
+  test("fotos e vídeos juntos", () => {
+    expect(linhaFotosAMao("Momento C", aMao(3, 2))).toBe(
+      "As 3 fotos e os 2 vídeos colocados à mão em Momento C passam para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não esses arquivos: eles continuam no Dia 2.",
+    );
+    expect(linhaFotosAMao("Momento C", aMao(1, 1))).toBe(
+      "A foto e o vídeo colocados à mão em Momento C passam para o Dia 2, sem momento. Desfazer a exclusão traz Momento C de volta, mas não esses arquivos: eles continuam no Dia 2.",
+    );
+  });
+
+  test("pré-retiro como destino", () => {
+    expect(linhaFotosAMao("Momento C", { fotos: 2, videos: 0, dia: "Pré-retiro" })).toBe(
+      "As 2 fotos colocadas à mão em Momento C passam para o Pré-retiro, sem momento. Desfazer a exclusão traz Momento C de volta, mas não essas fotos: elas continuam no Pré-retiro.",
+    );
+  });
+
+  test("momento sem foto à mão: a confirmação não ganha linha", () => {
+    expect(linhaFotosAMao("Momento C", null)).toBeNull();
+    expect(linhaFotosAMao("Momento C", aMao(0, 0))).toBeNull();
+  });
+
+  test("sem foto à mão, a marca da confirmação é a mesma de antes", () => {
+    const p = plano(diaBase(), 2);
+    expect(assinaturaDaExclusao(p, null)).toBe(assinaturaDaExclusao(p));
+    expect(assinaturaDaExclusao(p, aMao(0, 0))).toBe(assinaturaDaExclusao(p));
+  });
+
+  test("a contagem mudou depois de o modal abrir: a exclusão é recusada", () => {
+    const p = plano(diaBase(), 2);
+    const visto = assinaturaDaExclusao(p, aMao(5, 0));
+    expect(decidirExclusao(p, visto, aMao(5, 0))).toBe("gravar");
+    expect(decidirExclusao(p, visto, aMao(6, 0))).toBe("recusar");
+    expect(decidirExclusao(p, visto, aMao(5, 1))).toBe("recusar");
+    expect(decidirExclusao(p, visto, null)).toBe("recusar");
+  });
+
+  test("alguém subiu foto à mão com o modal aberto sem linha: a exclusão é recusada", () => {
+    const p = plano(diaBase(), 2);
+    expect(decidirExclusao(p, assinaturaDaExclusao(p), aMao(1, 0))).toBe("recusar");
   });
 });
