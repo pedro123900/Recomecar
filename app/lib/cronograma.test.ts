@@ -4,6 +4,7 @@ import {
   listarDiasLogicos,
   minutosEntre,
   momentosForaDosDias,
+  somarMilissegundos,
   somarMinutos,
 } from "./cronograma";
 
@@ -93,6 +94,14 @@ describe("contas com datetime: hora de parede, sem fuso", () => {
 
   test("somarMinutos: 00:10 menos 20 minutos volta para 23:50 do dia anterior", () => {
     expect(somarMinutos("2099-01-02 00:10:00", -20)).toBe("2099-01-01 23:50:00");
+  });
+
+  test("somarMilissegundos: 11:00:30 mais 9 min 30 s vira 11:10:00, sem perder segundo", () => {
+    expect(somarMilissegundos("2099-01-01 11:00:30", 570000)).toBe("2099-01-01 11:10:00");
+  });
+
+  test("somarMilissegundos: 1 s a menos volta exatamente 1 s", () => {
+    expect(somarMilissegundos("2099-01-01 00:00:00", -1000)).toBe("2098-12-31 23:59:59");
   });
 });
 

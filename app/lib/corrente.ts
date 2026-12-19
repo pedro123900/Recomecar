@@ -11,7 +11,7 @@ import {
   adicionarDias,
   milissegundosEntre,
   minutosEntre,
-  somarMinutos,
+  somarMilissegundos,
 } from "./cronograma";
 
 export function formatarDuracao(minutos: number): string {
@@ -145,8 +145,97 @@ export interface ResumoCorrente {
   minutos: number;
 }
 
+// Cada recusa sai dos planos com um tipo fixo junto do texto (Pedro,
+// 19/12/2026): a tela decide onde mostrá-la pelo tipo, nunca pelo texto, que
+// pode mudar.
+//  - formulario: nome ou hora faltando ou fora do formato (a rota confere)
+//  - janela: início e fim iguais, ou virada da meia-noite longa demais
+//  - ordem: início novo igual ou anterior ao início do momento anterior
+//  - corrente: um momento que a corrente moveria ficaria fora das travas
+//  - confirmacao-velha: o cronograma mudou depois da confirmação (a rota)
+//  - momento-sumiu: o momento não está mais no cronograma
+//  - dia-fora: o dia não está mais nas datas do retiro
+//  - desfazer: o desfazer foi recusado
+export type TipoRecusa =
+  | "formulario"
+  | "janela"
+  | "ordem"
+  | "corrente"
+  | "confirmacao-velha"
+  | "momento-sumiu"
+  | "dia-fora"
+  | "desfazer";
+
+export interface Recusa {
+  ok: false;
+  erro: string;
+  tipo: TipoRecusa;
+}
+
+function recusar(tipo: TipoRecusa, erro: string): Recusa {
+  return { ok: false, erro, tipo };
+}
+
+// Onde a tela mostra a recusa: logo abaixo da linha do momento que a pessoa
+// tentou salvar ou excluir (o id), logo abaixo do formulário "Novo momento"
+// ("novo") ou no topo, junto do aviso, quando não é de uma linha: desfazer,
+// momento que saiu do cronograma, dia fora das datas do retiro.
+export function lugarDaRecusa(
+  intent: string | null,
+  id: number,
+  tipo: TipoRecusa,
+): "topo" | "novo" | number {
+  if (tipo === "momento-sumiu" || tipo === "dia-fora" || tipo === "desfazer") {
+    return "topo";
+  }
+  if (intent === "adicionar") return "novo";
+  if ((intent === "editar" || intent === "excluir") && ehId(id)) return id;
+  return "topo";
+}
+
+// Onde a tela mostra o aviso de uma ação salva, com o botão "Desfazer"
+// (Pedro, 19/12/2026): a mesma regra das recusas, com quem o causou. Edição,
+// logo abaixo da linha salva (o id); momento novo, logo abaixo do formulário
+// "Novo momento"; exclusão, no lugar da linha que saiu, logo depois do momento
+// anterior do mesmo dia lógico (null: no começo da tabela). O topo fica para
+// o que não tem lugar.
+export type LugarDoAviso = "topo" | "novo" | number | { depoisDe: number | null };
+
+export function lugarDoAviso(
+  intent: string | null,
+  id: number,
+  // os momentos como estavam antes da ação
+  momentos: { id: number; inicio: string; dia?: string }[],
+): LugarDoAviso {
+  if (intent === "adicionar") return "novo";
+  if (!ehId(id)) return "topo";
+  if (intent === "editar") return id;
+  if (intent !== "excluir") return "topo";
+  const alvo = momentos.find((x) => x.id === id);
+  if (alvo === undefined) return "topo";
+  const doDia = momentos
+    .filter((x) => x.dia === alvo.dia)
+    .sort((a, b) =>
+      a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
+    );
+  const posicao = doDia.findIndex((x) => x.id === id);
+  return { depoisDe: posicao > 0 ? doDia[posicao - 1].id : null };
+}
+
+// O aviso do desfazer fica onde estava o aviso da ação desfeita. O lugar sai
+// do próprio retrato do desfazer, que o servidor já conferiu: o navegador não
+// manda lugar nenhum.
+export function lugarDoAvisoDesfeito(desfazer: Desfazer): LugarDoAviso {
+  const intent = {
+    edicao: "editar",
+    insercao: "adicionar",
+    exclusao: "excluir",
+  }[desfazer.tipo];
+  return lugarDoAviso(intent, desfazer.id, desfazer.antes);
+}
+
 export type PlanoEdicao =
-  | { ok: false; erro: string }
+  | Recusa
   | {
       ok: true;
       inicio: string;
@@ -168,12 +257,15 @@ function ordenarDoDia(
     );
 }
 
-function deslocar(momento: MomentoCorrente, minutos: number): MudancaHorario {
+// Desloca em milissegundos (achado do CodeRabbit no PR #14): com janela
+// gravada com segundos, deslocar em minutos arredondados deixaria o seguinte
+// até 30 s fora do fim do anterior. Só o resumo do aviso fica em minutos.
+function deslocar(momento: MomentoCorrente, ms: number): MudancaHorario {
   return {
     id: momento.id,
     nome: momento.nome,
-    inicio: somarMinutos(momento.inicio, minutos),
-    fim: somarMinutos(momento.fim, minutos),
+    inicio: somarMilissegundos(momento.inicio, ms),
+    fim: somarMilissegundos(momento.fim, ms),
   };
 }
 
@@ -219,9 +311,12 @@ function foraDasTravas(
 // cortou, esticou ou deslocou para fora das travas ficaria sem poder ser salvo
 // de novo, e o desfazer se recusaria a trazê-lo de volta. A recusa diz qual
 // momento ficaria de fora.
-function recusaDaCorrente(dia: string, mudancas: MudancaHorario[]): string | null {
+function recusaDaCorrente(
+  dia: string,
+  mudancas: MudancaHorario[],
+): Recusa | null {
   const fato = foraDasTravas(dia, mudancas);
-  return fato === null ? null : naoSalvou(fato);
+  return fato === null ? null : recusar("corrente", naoSalvou(fato));
 }
 
 // Editar o horário de um momento.
@@ -237,7 +332,7 @@ export function planejarEdicao(
   edicao: { id: number; horaInicio: string; horaFim: string },
 ): PlanoEdicao {
   const alvo = momentos.find((x) => x.id === edicao.id);
-  if (!alvo) return { ok: false, erro: ERRO_MOMENTO_SUMIU };
+  if (!alvo) return recusar("momento-sumiu", ERRO_MOMENTO_SUMIU);
   const doDia = ordenarDoDia(momentos, alvo.dia);
   const posicao = doDia.findIndex((x) => x.id === alvo.id);
   const anterior = posicao > 0 ? doDia[posicao - 1] : null;
@@ -246,18 +341,18 @@ export function planejarEdicao(
   const inicio = resolverInicioEditado(alvo.dia, alvo.inicio, edicao.horaInicio);
   const fim = resolverFim(inicio, edicao.horaFim);
   const erro = erroDeJanela(alvo.nome, inicio, fim);
-  if (erro) return { ok: false, erro: naoSalvou(erro) };
+  if (erro) return recusar("janela", naoSalvou(erro));
 
   const mudancas: MudancaHorario[] = [];
   const terminam: ResumoCorrente["terminam"] = [];
   if (anterior && inicio !== alvo.inicio) {
     if (inicio <= anterior.inicio) {
-      return {
-        ok: false,
-        erro: naoSalvou(
-          `${alvo.nome} não pode começar ${asHoras(horaDe(inicio))}: o ${anterior.nome}, que vem antes dele, começa ${asHoras(horaDe(anterior.inicio))}.`,
+      return recusar(
+        "ordem",
+        naoSalvou(
+          `${alvo.nome} não pode começar ${asHoras(horaDe(inicio))}: ${anterior.nome}, o momento anterior, começa ${asHoras(horaDe(anterior.inicio))}.`,
         ),
-      };
+      );
     }
     const estavamColados = anterior.fim === alvo.inicio;
     const iamSeCruzar = inicio < anterior.fim;
@@ -267,12 +362,12 @@ export function planejarEdicao(
     }
   }
 
-  const minutos = minutosEntre(alvo.fim, fim);
-  if (minutos !== 0) {
-    for (const seguinte of seguintes) mudancas.push(deslocar(seguinte, minutos));
+  const ms = milissegundosEntre(alvo.fim, fim);
+  if (ms !== 0) {
+    for (const seguinte of seguintes) mudancas.push(deslocar(seguinte, ms));
   }
   const recusa = recusaDaCorrente(alvo.dia, mudancas);
-  if (recusa !== null) return { ok: false, erro: recusa };
+  if (recusa !== null) return recusa;
 
   return {
     ok: true,
@@ -281,8 +376,8 @@ export function planejarEdicao(
     mudancas,
     resumo: {
       terminam,
-      andaram: minutos === 0 ? 0 : seguintes.length,
-      minutos,
+      andaram: ms === 0 ? 0 : seguintes.length,
+      minutos: minutosEntre(alvo.fim, fim),
     },
   };
 }
@@ -310,7 +405,7 @@ export interface PreviaChoque {
 }
 
 export type PlanoInsercao =
-  | { ok: false; erro: string }
+  | Recusa
   | {
       ok: true;
       inicio: string;
@@ -336,12 +431,12 @@ export function planejarInsercao(
 ): PlanoInsercao {
   // As datas do retiro podem ter mudado em outra aba: momento em dia que não
   // é dia lógico ficaria fora de todas as abas.
-  if (!dias.includes(novo.dia)) return { ok: false, erro: ERRO_DIA_SUMIU };
+  if (!dias.includes(novo.dia)) return recusar("dia-fora", ERRO_DIA_SUMIU);
   const doDia = ordenarDoDia(momentos, novo.dia);
   const inicio = resolverInicioNovo(novo.dia, doDia, novo.horaInicio);
   const fim = resolverFim(inicio, novo.horaFim);
   const erro = erroDeJanela(novo.nome, inicio, fim);
-  if (erro) return { ok: false, erro: naoSalvou(erro) };
+  if (erro) return recusar("janela", naoSalvou(erro));
 
   const cruzados = doDia.filter((x) => x.inicio < fim && x.fim > inicio);
   if (cruzados.length === 0) {
@@ -358,8 +453,9 @@ export function planejarInsercao(
 
   const emAndamento = doDia.filter((x) => x.inicio < inicio && x.fim > inicio);
   const seguintes = doDia.filter((x) => x.inicio >= inicio);
-  const passa = seguintes.length > 0 ? minutosEntre(seguintes[0].inicio, fim) : 0;
-  const minutos = passa > 0 ? passa : 0;
+  const passa =
+    seguintes.length > 0 ? milissegundosEntre(seguintes[0].inicio, fim) : 0;
+  const minutos = passa > 0 ? minutosEntre(seguintes[0].inicio, fim) : 0;
 
   const cortes: MudancaHorario[] = emAndamento.map((x) => ({
     id: x.id,
@@ -367,11 +463,10 @@ export function planejarInsercao(
     inicio: x.inicio,
     fim: inicio,
   }));
-  const deslocados =
-    minutos > 0 ? seguintes.map((x) => deslocar(x, minutos)) : [];
+  const deslocados = passa > 0 ? seguintes.map((x) => deslocar(x, passa)) : [];
   const mudancas = [...cortes, ...deslocados];
   const recusa = recusaDaCorrente(novo.dia, mudancas);
-  if (recusa !== null) return { ok: false, erro: recusa };
+  if (recusa !== null) return recusa;
 
   return {
     ok: true,
@@ -475,7 +570,7 @@ export function decidirInsercao(
 }
 
 export type PlanoExclusao =
-  | { ok: false; erro: string }
+  | Recusa
   | {
       ok: true;
       alvo: { nome: string; inicio: string; fim: string };
@@ -491,13 +586,14 @@ export function planejarExclusao(
   id: number,
 ): PlanoExclusao {
   const alvo = momentos.find((x) => x.id === id);
-  if (!alvo) return { ok: false, erro: ERRO_MOMENTO_SUMIU };
+  if (!alvo) return recusar("momento-sumiu", ERRO_MOMENTO_SUMIU);
   const doDia = ordenarDoDia(momentos, alvo.dia);
   const seguintes = doDia.slice(doDia.findIndex((x) => x.id === id) + 1);
+  const ms = -milissegundosEntre(alvo.inicio, alvo.fim);
   const minutos = seguintes.length > 0 ? -minutosEntre(alvo.inicio, alvo.fim) : 0;
-  const mudancas = seguintes.map((x) => deslocar(x, minutos));
+  const mudancas = seguintes.map((x) => deslocar(x, ms));
   const recusa = recusaDaCorrente(alvo.dia, mudancas);
-  if (recusa !== null) return { ok: false, erro: recusa };
+  if (recusa !== null) return recusa;
   return {
     ok: true,
     alvo: { nome: alvo.nome, inicio: alvo.inicio, fim: alvo.fim },
@@ -704,7 +800,7 @@ export const ERRO_DESFAZER =
   "Nada foi desfeito. O cronograma mudou depois desse aviso.";
 
 export type PlanoDesfazer =
-  | { ok: false; erro: string }
+  | Recusa
   | {
       ok: true;
       dia: string;
@@ -779,7 +875,7 @@ export function planejarDesfazer(
   dias: string[],
   desfazer: Desfazer | null,
 ): PlanoDesfazer {
-  const recusa = { ok: false as const, erro: ERRO_DESFAZER };
+  const recusa = recusar("desfazer", ERRO_DESFAZER);
   if (desfazer === null || !dias.includes(desfazer.dia)) return recusa;
   const { tipo, id, dia, antes, depois } = desfazer;
   if (!mesmosRetratos(retratar(momentos, dia), depois)) return recusa;
@@ -803,7 +899,7 @@ export function planejarDesfazer(
     ...(inserir === null ? [] : [inserir]),
     ...atualizar,
   ]);
-  if (trava !== null) return { ok: false, erro: trava };
+  if (trava !== null) return recusar("desfazer", trava);
   return {
     ok: true,
     dia,
@@ -866,11 +962,13 @@ export function avisosEntreDias(
 
 export function textoAvisoEntreDias(aviso: AvisoEntreDias): string {
   const { ultimo, primeiro } = aviso;
-  return `${ultimo.nome} termina ${asHoras(horaDe(ultimo.fim))} de ${diaMes(ultimo.fim)}, e o ${primeiro.nome}, primeiro de ${diaMes(primeiro.dia)}, começa ${asHoras(horaDe(primeiro.inicio))}.`;
+  return `${ultimo.nome} termina ${asHoras(horaDe(ultimo.fim))} de ${diaMes(ultimo.fim)}, e ${primeiro.nome}, o primeiro de ${diaMes(primeiro.dia)}, começa ${asHoras(horaDe(primeiro.inicio))}.`;
 }
 
 // Frases de tela. Regra do Pedro (DESIGN.md, "Copy e microtexto"): toda frase
-// traz um fato, com nome e hora, e nenhuma repete o rótulo do botão.
+// traz um fato, com nome e hora, e nenhuma repete o rótulo do botão. Nome de
+// momento vem sem artigo antes, e nenhum "dele" ou "dela" se refere a um
+// momento (Pedro, 19/12/2026): o gênero do nome real não é conhecido.
 
 // Aviso depois de salvar: só o que mudou além do próprio momento. Sem nada
 // para contar, não há aviso.
@@ -991,7 +1089,7 @@ export function textoModalChoque(previa: PreviaChoque): {
     );
   } else if (seguintes.length > 2) {
     linhas.push(
-      `${seguintes[0].nome} vai para ${horaDe(seguintes[0].inicio)}, e os ${seguintes.length - 1} momentos depois dele andam ${formatarDuracao(previa.minutos)}.`,
+      `${seguintes[0].nome} vai para ${horaDe(seguintes[0].inicio)}, e os ${seguintes.length - 1} momentos seguintes andam ${formatarDuracao(previa.minutos)}.`,
     );
   }
   if (continua) {
@@ -1029,7 +1127,7 @@ export function textoExclusao(plano: Extract<PlanoExclusao, { ok: true }>): {
   const linha =
     mudancas.length === 1
       ? `${primeiro.nome} volta ${quanto} e passa a começar ${horaDe(primeiro.inicio)}.`
-      : `Os ${mudancas.length} momentos seguintes voltam ${quanto}, e o ${primeiro.nome} passa a começar ${horaDe(primeiro.inicio)}.`;
+      : `Os ${mudancas.length} momentos seguintes voltam ${quanto}. ${primeiro.nome} passa a começar ${horaDe(primeiro.inicio)}.`;
   return { titulo, linha };
 }
 
