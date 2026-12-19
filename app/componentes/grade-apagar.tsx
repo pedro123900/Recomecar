@@ -8,10 +8,13 @@ import { contarMidia } from "~/lib/upload";
 // Grade do apagar, na tela de upload: todas as fotos e vídeos da edição
 // (inclusive os de álbum exclusivo), com os filtros da curadoria, seleção
 // múltipla e confirmação. As chaves a apagar saem do banco, no servidor: daqui
-// só vão os ids.
+// vão os ids e, para conferência, a chave do original que a grade mostrou em
+// cada um (apagar.ts, lerChavesVistas).
 
 export interface ItemDoAcervo extends ItemGaleria {
   emAlbum: boolean;
+  // chave do original no R2
+  chave: string;
 }
 
 interface Resultado {
@@ -81,7 +84,11 @@ export function GradeApagar({
       const r = await fetch(enderecoDaAcao, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ intent: "apagar", ids: [...selecao] }),
+        body: JSON.stringify({
+          intent: "apagar",
+          ids: selecionados.map((i) => i.id),
+          chaves: Object.fromEntries(selecionados.map((i) => [i.id, i.chave])),
+        }),
       });
       const corpo = (await r.json()) as {
         erro?: string;

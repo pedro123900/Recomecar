@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { apagarNoR2, assinarPut, urlsDoArquivo } from "./assinatura.server";
+import {
+  apagarNoR2,
+  apagarOriginais,
+  assinarPut,
+  urlsDoArquivo,
+} from "./assinatura.server";
 
 // Credenciais FALSAS de teste — a assinatura é matemática local (SigV4),
 // nenhuma chamada de rede acontece aqui.
@@ -114,5 +119,52 @@ describe("apagarNoR2: DeleteObjects no endpoint S3, em lotes", () => {
       return ok();
     });
     expect(chamadas).toBe(0);
+  });
+});
+
+describe("apagarOriginais: o apagar não sai do prefixo do ambiente", () => {
+  const DE_TESTE = "_teste/99-recomecar/originais/01ARZ3NDEKTSV4RRFFQ69G5FAV.jpg";
+  const DE_PRODUCAO = "retiros/77-sintetico/originais/01BX5ZZKBKACTAV9WEVGEMMVRZ.jpg";
+  const ok = () => new Response("<DeleteResult></DeleteResult>", { status: 200 });
+
+  test("original deste ambiente: sai com as três derivadas", async () => {
+    const corpos: string[] = [];
+    const sobraram = await apagarOriginais(envFalso, [DE_TESTE], "_teste", async (pedido) => {
+      corpos.push(await pedido.text());
+      return ok();
+    });
+    expect(sobraram).toEqual([]);
+    expect(corpos).toHaveLength(1);
+    expect(corpos[0]).toContain(`<Key>${DE_TESTE}</Key>`);
+    expect(corpos[0]).toContain(
+      "<Key>_teste/99-recomecar/derivadas/01ARZ3NDEKTSV4RRFFQ69G5FAV/thumb</Key>",
+    );
+  });
+
+  test("original de outro ambiente: nenhum pedido ao R2 cita a chave, e ela volta na lista do que não saiu", async () => {
+    const corpos: string[] = [];
+    const sobraram = await apagarOriginais(
+      envFalso,
+      [DE_TESTE, DE_PRODUCAO],
+      "_teste",
+      async (pedido) => {
+        corpos.push(await pedido.text());
+        return ok();
+      },
+    );
+    expect(corpos).toHaveLength(1);
+    expect(corpos[0]).toContain(`<Key>${DE_TESTE}</Key>`);
+    expect(corpos[0]).not.toContain("retiros/");
+    expect(sobraram).toEqual([DE_PRODUCAO]);
+  });
+
+  test("só original de outro ambiente: nenhuma chamada ao R2", async () => {
+    let chamadas = 0;
+    const sobraram = await apagarOriginais(envFalso, [DE_PRODUCAO], "_teste", async () => {
+      chamadas++;
+      return ok();
+    });
+    expect(chamadas).toBe(0);
+    expect(sobraram).toEqual([DE_PRODUCAO]);
   });
 });

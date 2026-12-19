@@ -8,6 +8,7 @@ import type { MetadadosExif } from "./exif";
 import type { RecusaLugar } from "./lugar";
 import { CACHE_IMUTAVEL, disposicaoAnexo } from "./midia";
 import {
+  desfechoSemDestino,
   textoEnviado,
   textoFalha,
   textoRecusaLugar,
@@ -221,10 +222,11 @@ export async function enviarArquivo(
     },
   });
   if (!gravado?.destino) {
-    // sem resposta, o registro pode ter sido gravado: o descartar confere
-    // no banco antes de apagar qualquer coisa
-    await acao({ intent: "descartar", bilhete });
-    return falhou(gravado ? { tipo: "banco" } : { tipo: "servidor" });
+    // sem destino na resposta, o registro pode ter sido gravado mesmo assim:
+    // o descartar confere no banco antes de apagar qualquer coisa e, se achar
+    // o registro, devolve o destino dele (upload.ts, desfechoSemDestino)
+    const descartado = await acao({ intent: "descartar", bilhete });
+    return desfechoSemDestino(gravado, descartado, item.nomeDoMomento);
   }
   return {
     ok: true,

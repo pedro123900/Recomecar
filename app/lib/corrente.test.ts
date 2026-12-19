@@ -2458,7 +2458,7 @@ describe("exclusão de momento com foto colocada à mão", () => {
     if (!feito.ok) throw new Error(feito.erro);
     return feito;
   };
-  const aMao = (fotos: number, videos: number) => ({ fotos, videos, dia: "Dia 2" });
+  const aMao = (fotos: number, videos: number) => ({ fotos, videos, dias: ["Dia 2"] });
 
   test("5 fotos à mão: a confirmação diz quantas vão para o dia e que o Desfazer não devolve", () => {
     expect(linhaFotosAMao("Momento C", aMao(5, 0))).toBe(
@@ -2491,9 +2491,34 @@ describe("exclusão de momento com foto colocada à mão", () => {
   });
 
   test("pré-retiro como destino", () => {
-    expect(linhaFotosAMao("Momento C", { fotos: 2, videos: 0, dia: "Pré-retiro" })).toBe(
+    expect(linhaFotosAMao("Momento C", { fotos: 2, videos: 0, dias: ["Pré-retiro"] })).toBe(
       "As 2 fotos colocadas à mão em Momento C passam para o Pré-retiro, sem momento. Desfazer a exclusão traz Momento C de volta, mas não essas fotos: elas continuam no Pré-retiro.",
     );
+  });
+
+  test("fotos à mão guardadas em dias diferentes: a confirmação diz todos os dias", () => {
+    expect(
+      linhaFotosAMao("Momento C", { fotos: 3, videos: 0, dias: ["Dia 2", "Dia 3"] }),
+    ).toBe(
+      "As 3 fotos colocadas à mão em Momento C passam para o Dia 2 e o Dia 3, sem momento. Desfazer a exclusão traz Momento C de volta, mas não essas fotos: elas continuam no Dia 2 e no Dia 3.",
+    );
+    expect(
+      linhaFotosAMao("Momento C", {
+        fotos: 4,
+        videos: 1,
+        dias: ["Pré-retiro", "Dia 2", "Dia 3"],
+      }),
+    ).toBe(
+      "As 4 fotos e o vídeo colocados à mão em Momento C passam para o Pré-retiro, o Dia 2 e o Dia 3, sem momento. Desfazer a exclusão traz Momento C de volta, mas não esses arquivos: eles continuam no Pré-retiro, no Dia 2 e no Dia 3.",
+    );
+  });
+
+  test("o dia de destino mudou depois de o modal abrir: a exclusão é recusada", () => {
+    const p = plano(diaBase(), 2);
+    const visto = assinaturaDaExclusao(p, { fotos: 5, videos: 0, dias: ["Dia 2"] });
+    expect(
+      decidirExclusao(p, visto, { fotos: 5, videos: 0, dias: ["Dia 2", "Dia 3"] }),
+    ).toBe("recusar");
   });
 
   test("momento sem foto à mão: a confirmação não ganha linha", () => {

@@ -1,9 +1,11 @@
 import { AwsClient } from "aws4fetch";
 import {
   MAX_CHAVES_POR_LOTE,
+  chavesParaApagar,
   chavesQueSobraram,
   corpoDeleteObjects,
   dividirEmLotes,
+  separarPorPrefixo,
 } from "./apagar";
 import { chavesDerivadas } from "./chaves-r2";
 
@@ -91,4 +93,18 @@ export async function apagarNoR2(
     }
   }
   return sobraram;
+}
+
+// Apaga do R2 o original e as derivadas de cada foto, só sob o prefixo deste
+// ambiente (separarPorPrefixo, em apagar.ts). Devolve o que NÃO saiu: as
+// chaves que o R2 não apagou e os originais de fora do prefixo, em que o
+// apagar não toca.
+export async function apagarOriginais(
+  env: Env,
+  originais: string[],
+  prefixo: string,
+  buscar?: (pedido: Request) => Promise<Response>,
+): Promise<string[]> {
+  const { dentro, fora } = separarPorPrefixo(originais, prefixo);
+  return [...fora, ...(await apagarNoR2(env, chavesParaApagar(dentro), buscar))];
 }

@@ -427,6 +427,10 @@ export function EnvioUpload({
     // enviar de novo. O que entrou e o que foi recusado na leitura saem.
     setItens(loteQueSobrou(fila, falhas));
     setSelecao(new Set());
+    // o que sobrou aparece inteiro: um filtro de antes do envio esconderia o
+    // cartão do arquivo que falhou, com o motivo
+    setMostrar("todos");
+    ultimoClicado.current = null;
     setDuracoes((d) =>
       Object.fromEntries(Object.entries(d).filter(([id]) => falhas.has(Number(id)))),
     );

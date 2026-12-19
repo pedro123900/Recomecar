@@ -107,9 +107,38 @@ export function resolverLugar(
   };
 }
 
+// O caminho de volta: do registro que está no banco para o lugar que a tela
+// diz. O gravar responde por aqui, com a linha que acabou de inserir, e o
+// descartar também, quando acha o registro de um envio cuja resposta se
+// perdeu. `escolhido` é o lugar selado no bilhete: se ele tinha momento e o
+// registro não tem, o momento saiu do cronograma no meio do envio.
+export function lugarDoRegistro(
+  linha: {
+    momento_id: number | null;
+    evento_id: number | null;
+    manual: number;
+    dia_manual: string | null;
+  },
+  escolhido: LugarManual | null,
+): LugarGravado {
+  return {
+    momentoId: linha.momento_id,
+    eventoId: linha.evento_id,
+    manual: linha.manual === 1 ? 1 : 0,
+    diaManual: ehOrdinal(linha.dia_manual) ? linha.dia_manual : null,
+    momentoSumiu:
+      escolhido !== null &&
+      escolhido.momentoId !== null &&
+      linha.momento_id === null,
+  };
+}
+
 // Fotos e vídeos colocados à mão em cada momento, para a confirmação de
-// exclusão do construtor: quantos são e o rótulo do dia para onde vão (o
+// exclusão do construtor: quantos são e os rótulos dos dias para onde vão (o
 // dia_manual gravado, que é onde a foto fica depois do ON DELETE SET NULL).
+// Quase sempre é um dia só, o do momento. São dois quando as datas do retiro
+// mudaram entre um envio e outro: cada foto guarda a posição que o dia do
+// momento tinha quando ela subiu.
 export function agruparFotosAMao(
   linhas: {
     momento_id: number;
@@ -117,17 +146,30 @@ export function agruparFotosAMao(
     dia_manual: string | null;
     n: number;
   }[],
-): Record<number, { fotos: number; videos: number; dia: string }> {
-  const porMomento: Record<number, { fotos: number; videos: number; dia: string }> = {};
+): Record<number, { fotos: number; videos: number; dias: string[] }> {
+  const contas = new Map<
+    number,
+    { fotos: number; videos: number; ordinais: Set<OrdinalDia> }
+  >();
   for (const linha of linhas) {
     if (!ehOrdinal(linha.dia_manual)) continue;
-    const atual = (porMomento[linha.momento_id] ??= {
-      fotos: 0,
-      videos: 0,
-      dia: rotuloDoOrdinal(linha.dia_manual),
-    });
+    let atual = contas.get(linha.momento_id);
+    if (!atual) {
+      atual = { fotos: 0, videos: 0, ordinais: new Set() };
+      contas.set(linha.momento_id, atual);
+    }
+    atual.ordinais.add(linha.dia_manual);
     if (linha.tipo === "video") atual.videos += linha.n;
     else atual.fotos += linha.n;
+  }
+  const porMomento: Record<number, { fotos: number; videos: number; dias: string[] }> = {};
+  for (const [id, { fotos, videos, ordinais }] of contas) {
+    porMomento[id] = {
+      fotos,
+      videos,
+      // na ordem do retiro, não na ordem em que o banco devolveu
+      dias: ORDINAIS.filter((o) => ordinais.has(o)).map(rotuloDoOrdinal),
+    };
   }
   return porMomento;
 }

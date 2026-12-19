@@ -1,11 +1,11 @@
 import type { Route } from "./+types/upload-acao";
 import {
-  chavesParaApagar,
+  lerChavesVistas,
   lerIdsParaApagar,
   textoApagado,
 } from "~/lib/apagar";
 import {
-  apagarNoR2,
+  apagarOriginais,
   prefixoR2,
   urlsDoArquivo,
 } from "~/lib/assinatura.server";
@@ -13,7 +13,7 @@ import { abrirBilhete, selarBilhete } from "~/lib/bilhete";
 import { chaveOriginal } from "~/lib/chaves-r2";
 import { contextoCloudflare } from "~/lib/contexto";
 import { diasDoRetiro } from "~/lib/galeria";
-import { conferirEscolha, resolverLugar } from "~/lib/lugar";
+import { conferirEscolha, lugarDoRegistro, resolverLugar } from "~/lib/lugar";
 import type { EventoDia, JanelaMomento } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
@@ -107,23 +107,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       });
     }
 
-    // Envio que falhou no meio: tira do R2 o que já tinha subido deste
-    // arquivo. Nunca de um arquivo que chegou a ser gravado no banco.
-    if (corpo.intent === "descartar") {
-      const gravada = await env.DB.prepare(
-        "SELECT id FROM fotos WHERE arquivo_r2 = ?",
-      )
-        .bind(bilhete.chave)
-        .first<{ id: number }>();
-      if (gravada) return Response.json({ ok: false });
-      const sobraram = await apagarNoR2(env, chavesParaApagar([bilhete.chave]));
-      return Response.json({ ok: sobraram.length === 0 });
-    }
-
-    // Grava UM arquivo, logo depois dos PUTs dele.
-    const dados = lerDadosDaFoto(corpo.foto, bilhete.tipo);
-    if (!dados) return Response.json({ falha: "banco" });
-    try {
+    const lerCronograma = async () => {
       const { results: momentos } = await env.DB.prepare(
         "SELECT id, nome, dia, inicio, fim FROM momentos WHERE retiro_id = ?",
       )
@@ -134,11 +118,66 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       )
         .bind(retiro.id)
         .all<EventoDia & { nome: string }>();
+      return { momentos, eventos };
+    };
+    type Cronograma = Awaited<ReturnType<typeof lerCronograma>>;
+    // Para onde foi o arquivo, a partir do registro que está no banco: a
+    // mesma conta para o gravar e para o descartar que acha o registro.
+    const destinoDoRegistro = (
+      linha: Parameters<typeof lugarDoRegistro>[0],
+      capturadaEm: string | null,
+      { momentos, eventos }: Cronograma,
+    ) =>
+      destinoGravado(
+        lugarDoRegistro(linha, bilhete.lugar),
+        bilhete.tipo,
+        capturadaEm,
+        momentos,
+        eventos,
+        diasDoRetiro(retiro),
+      );
+
+    // Envio que falhou no meio: tira do R2 o que já tinha subido deste
+    // arquivo. Nunca de um arquivo que chegou a ser gravado no banco: se o
+    // registro existe, a resposta do gravar se perdeu no caminho, e a tela
+    // recebe aqui o destino dele, para não mandar o mesmo arquivo outra vez.
+    if (corpo.intent === "descartar") {
+      const gravada = await env.DB.prepare(
+        `SELECT momento_id, evento_id, manual, dia_manual, capturada_em
+           FROM fotos WHERE arquivo_r2 = ?`,
+      )
+        .bind(bilhete.chave)
+        .first<{
+          momento_id: number | null;
+          evento_id: number | null;
+          manual: number;
+          dia_manual: string | null;
+          capturada_em: string | null;
+        }>();
+      if (gravada) {
+        return Response.json({
+          ok: false,
+          destino: destinoDoRegistro(
+            gravada,
+            gravada.capturada_em,
+            await lerCronograma(),
+          ),
+        });
+      }
+      const sobraram = await apagarOriginais(env, [bilhete.chave], prefixoR2());
+      return Response.json({ ok: sobraram.length === 0 });
+    }
+
+    // Grava UM arquivo, logo depois dos PUTs dele.
+    const dados = lerDadosDaFoto(corpo.foto, bilhete.tipo);
+    if (!dados) return Response.json({ falha: "banco" });
+    try {
+      const cronograma = await lerCronograma();
       const lugar = resolverLugar(
         bilhete.lugar,
         dados.capturadaEm,
-        momentos,
-        eventos,
+        cronograma.momentos,
+        cronograma.eventos,
       );
       // O momento entra por subconsulta: se ele foi excluído entre a leitura
       // acima e este INSERT, a coluna fica nula em vez de a FK derrubar o
@@ -151,7 +190,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
          VALUES (?, ?, ?, ?,
            (SELECT id FROM momentos WHERE id = ? AND retiro_id = ?),
            ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         RETURNING momento_id`,
+         RETURNING momento_id, evento_id, manual, dia_manual`,
       )
         .bind(
           retiro.id,
@@ -170,23 +209,15 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           lugar.manual,
           lugar.diaManual,
         )
-        .first<{ momento_id: number | null }>();
-      const momentoGravado = gravada?.momento_id ?? null;
+        .first<{
+          momento_id: number | null;
+          evento_id: number | null;
+          manual: number;
+          dia_manual: string | null;
+        }>();
+      if (!gravada) return Response.json({ falha: "banco" });
       return Response.json({
-        destino: destinoGravado(
-          {
-            ...lugar,
-            momentoId: momentoGravado,
-            momentoSumiu:
-              lugar.momentoSumiu ||
-              (bilhete.lugar?.momentoId != null && momentoGravado === null),
-          },
-          bilhete.tipo,
-          dados.capturadaEm,
-          momentos,
-          eventos,
-          diasDoRetiro(retiro),
-        ),
+        destino: destinoDoRegistro(gravada, dados.capturadaEm, cronograma),
       });
     } catch {
       return Response.json({ falha: "banco" });
@@ -200,18 +231,25 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   if (corpo.intent === "apagar") {
     const pedido = lerIdsParaApagar(corpo.ids);
     if (!pedido.ok) return Response.json({ erro: pedido.erro }, { status: 400 });
-    // os ids vão num parâmetro só (json_each): o D1 aceita 100 por consulta
-    const ids = JSON.stringify(pedido.ids);
+    // A chave que a grade mostrou vai junto de cada id, só para conferir: a
+    // linha sai se o id ainda for da mesma foto (lerChavesVistas, em apagar.ts).
+    const vistas = lerChavesVistas(corpo.chaves, pedido.ids);
+    if (!vistas.ok) return Response.json({ erro: vistas.erro }, { status: 400 });
+    // os pares vão num parâmetro só (json_each): o D1 aceita 100 por consulta
+    const pares = JSON.stringify(vistas.pares);
     let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
     try {
       // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
       // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto.
       ({ results: fotos } = await env.DB.prepare(
         `DELETE FROM fotos
-          WHERE retiro_id = ? AND id IN (SELECT value FROM json_each(?))
+          WHERE retiro_id = ?
+            AND (id, arquivo_r2) IN (
+              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+                FROM json_each(?))
           RETURNING id, arquivo_r2, tipo`,
       )
-        .bind(retiro.id, ids)
+        .bind(retiro.id, pares)
         .all());
     } catch {
       return Response.json(
@@ -221,9 +259,10 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         { status: 500 },
       );
     }
-    const sobraram = await apagarNoR2(
+    const sobraram = await apagarOriginais(
       env,
-      chavesParaApagar(fotos.map((f) => f.arquivo_r2)),
+      fotos.map((f) => f.arquivo_r2),
+      prefixoR2(),
     );
     const videos = fotos.filter((f) => f.tipo === "video").length;
     return Response.json({

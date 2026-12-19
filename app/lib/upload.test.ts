@@ -11,6 +11,7 @@ import {
   avisosDoLote,
   contarMidia,
   dataHoraBr,
+  desfechoSemDestino,
   destinoGravado,
   formatarDuracaoDeVideo,
   formatarTamanho,
@@ -429,6 +430,62 @@ describe("aplicarEscolha: o lugar vai só para o que está selecionado e à vist
   test("tirar o lugar também vale só para o que está à vista", () => {
     const depois = aplicarEscolha(itens, new Set([3]), new Set([1, 2]), null);
     expect(depois[2].escolha).toEqual({ dia: "dia-1" });
+  });
+
+  test("tirar o lugar de um arquivo selecionado e à vista deixa ele sem lugar", () => {
+    const depois = aplicarEscolha(itens, new Set([3]), new Set([1, 2, 3]), null);
+    expect(depois.map((i) => i.escolha)).toEqual([null, null, null]);
+  });
+});
+
+describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () => {
+  const NO_MOMENTO = { tipo: "momento", nome: "Momento A", dia: "Dia 2", manual: true };
+
+  test("a resposta do gravar se perdeu, mas o registro está no banco: o arquivo conta como enviado, com o destino", () => {
+    expect(desfechoSemDestino(null, { ok: false, destino: NO_MOMENTO }, null)).toEqual({
+      ok: true,
+      texto: "Enviado: Momento A, Dia 2, à mão.",
+    });
+  });
+
+  test("o registro existe e o momento escolhido saiu do cronograma: o status diz qual saiu", () => {
+    expect(
+      desfechoSemDestino(
+        null,
+        { ok: false, destino: { tipo: "dia", dia: "Dia 2", momentoSumiu: true } },
+        "Momento A",
+      ),
+    ).toEqual({
+      ok: true,
+      texto:
+        "Enviado: Dia 2, sem momento, à mão. Momento A saiu do cronograma durante o envio.",
+    });
+  });
+
+  test("o banco respondeu com erro, mas o registro está lá: enviado", () => {
+    expect(
+      desfechoSemDestino({ falha: "banco" }, { ok: false, destino: NO_MOMENTO }, null),
+    ).toEqual({ ok: true, texto: "Enviado: Momento A, Dia 2, à mão." });
+  });
+
+  test("sem resposta do gravar e sem registro no banco: não enviado, o site não respondeu", () => {
+    expect(desfechoSemDestino(null, { ok: true }, null)).toEqual({
+      ok: false,
+      texto:
+        "Não enviado: o site não respondeu. Confira a internet e tente de novo pelo botão no fim da lista.",
+    });
+  });
+
+  test("o banco recusou e não há registro: não enviado, o banco recusou", () => {
+    expect(desfechoSemDestino({ falha: "banco" }, { ok: true }, null).texto).toBe(
+      "Não enviado: o banco recusou o registro. Tente de novo pelo botão no fim da lista; se o erro voltar, avise quem cuida do painel da Cloudflare.",
+    );
+  });
+
+  test("o descartar também ficou sem resposta, ou veio sem destino reconhecido: não enviado", () => {
+    for (const descartado of [null, { ok: false }, { destino: "x" }, { destino: { tipo: "outro" } }]) {
+      expect(desfechoSemDestino(null, descartado, null).ok).toBe(false);
+    }
   });
 });
 

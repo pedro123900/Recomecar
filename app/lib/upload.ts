@@ -234,6 +234,42 @@ export function textoFalha(falha: FalhaEnvio): string {
   }
 }
 
+function ehDestino(valor: unknown): valor is Destino {
+  if (typeof valor !== "object" || valor === null) return false;
+  const d = valor as Record<string, unknown>;
+  switch (d.tipo) {
+    case "momento":
+    case "evento":
+      return typeof d.nome === "string";
+    case "dia":
+      return typeof d.dia === "string";
+    case "geral":
+      return d.motivo === "fora" || d.motivo === "sem-data" || d.motivo === "video";
+    default:
+      return false;
+  }
+}
+
+// O gravar não devolveu destino (sem resposta, ou erro do banco), e a tela
+// pediu o descartar, que confere no banco antes de apagar. Se o registro
+// existe, a resposta do gravar é que se perdeu no caminho: o arquivo ENTROU,
+// e o descartar devolve o destino dele. Dizer "não enviado" aqui faria a
+// pessoa enviar de novo, e a mesma foto ficaria duas vezes no acervo.
+export function desfechoSemDestino(
+  gravado: Record<string, unknown> | null,
+  descartado: Record<string, unknown> | null,
+  nomeDoMomentoEscolhido: string | null,
+): { ok: true; texto: string } | { ok: false; texto: string } {
+  const destino = descartado?.destino;
+  if (ehDestino(destino)) {
+    return { ok: true, texto: textoEnviado(destino, nomeDoMomentoEscolhido) };
+  }
+  return {
+    ok: false,
+    texto: textoFalha(gravado ? { tipo: "banco" } : { tipo: "servidor" }),
+  };
+}
+
 export function textoFimDoLote(enviados: number, falhas: number): string {
   const total = enviados + falhas;
   const arquivos = `${milhar(total)} ${total === 1 ? "arquivo" : "arquivos"}`;

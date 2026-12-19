@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { diasDoRetiro } from "./galeria";
-import { agruparFotosAMao, conferirEscolha, resolverLugar } from "./lugar";
+import {
+  agruparFotosAMao,
+  conferirEscolha,
+  lugarDoRegistro,
+  resolverLugar,
+} from "./lugar";
 
 const RETIRO = {
   data_pre: "2099-09-19",
@@ -168,6 +173,47 @@ describe("resolverLugar: escolha à mão ou motor", () => {
   });
 });
 
+describe("lugarDoRegistro: o lugar que ficou gravado, lido de volta do banco", () => {
+  test("foto do motor num momento", () => {
+    expect(
+      lugarDoRegistro({ momento_id: 2, evento_id: null, manual: 0, dia_manual: null }, null),
+    ).toEqual({ momentoId: 2, eventoId: null, manual: 0, diaManual: null, momentoSumiu: false });
+  });
+
+  test("foto do motor num evento de Preparação", () => {
+    expect(
+      lugarDoRegistro({ momento_id: null, evento_id: 50, manual: 0, dia_manual: null }, null),
+    ).toEqual({ momentoId: null, eventoId: 50, manual: 0, diaManual: null, momentoSumiu: false });
+  });
+
+  test("foto à mão num momento", () => {
+    expect(
+      lugarDoRegistro(
+        { momento_id: 3, evento_id: null, manual: 1, dia_manual: "dia-2" },
+        { momentoId: 3, dia: "dia-2" },
+      ),
+    ).toEqual({ momentoId: 3, eventoId: null, manual: 1, diaManual: "dia-2", momentoSumiu: false });
+  });
+
+  test("foto à mão só no dia: nenhum momento saiu do cronograma", () => {
+    expect(
+      lugarDoRegistro(
+        { momento_id: null, evento_id: null, manual: 1, dia_manual: "pre" },
+        { momentoId: null, dia: "pre" },
+      ),
+    ).toEqual({ momentoId: null, eventoId: null, manual: 1, diaManual: "pre", momentoSumiu: false });
+  });
+
+  test("o momento escolhido saiu do cronograma: a foto ficou no dia, e o registro diz isso", () => {
+    expect(
+      lugarDoRegistro(
+        { momento_id: null, evento_id: null, manual: 1, dia_manual: "dia-2" },
+        { momentoId: 3, dia: "dia-2" },
+      ),
+    ).toEqual({ momentoId: null, eventoId: null, manual: 1, diaManual: "dia-2", momentoSumiu: true });
+  });
+});
+
 describe("agruparFotosAMao: o que a confirmação de exclusão do construtor conta", () => {
   test("fotos e vídeos à mão por momento, com o rótulo do dia para onde vão", () => {
     const linhas = [
@@ -176,8 +222,21 @@ describe("agruparFotosAMao: o que a confirmação de exclusão do construtor con
       { momento_id: 8, tipo: "video" as const, dia_manual: "pre", n: 1 },
     ];
     expect(agruparFotosAMao(linhas)).toEqual({
-      3: { fotos: 5, videos: 2, dia: "Dia 2" },
-      8: { fotos: 0, videos: 1, dia: "Pré-retiro" },
+      3: { fotos: 5, videos: 2, dias: ["Dia 2"] },
+      8: { fotos: 0, videos: 1, dias: ["Pré-retiro"] },
+    });
+  });
+
+  test("fotos à mão no mesmo momento com dias diferentes: todos os dias, na ordem do retiro", () => {
+    // datas do retiro mudaram entre um envio e outro: o mesmo momento ficou
+    // com foto guardada no Dia 2 e foto guardada no Dia 3
+    const linhas = [
+      { momento_id: 3, tipo: "foto" as const, dia_manual: "dia-3", n: 1 },
+      { momento_id: 3, tipo: "foto" as const, dia_manual: "dia-2", n: 4 },
+      { momento_id: 3, tipo: "video" as const, dia_manual: "dia-2", n: 1 },
+    ];
+    expect(agruparFotosAMao(linhas)).toEqual({
+      3: { fotos: 5, videos: 1, dias: ["Dia 2", "Dia 3"] },
     });
   });
 

@@ -38,6 +38,32 @@ export function lerIdsParaApagar(
   return { ok: true, ids };
 }
 
+// A grade manda, junto de cada id, a chave do original que ela mostrou, e o
+// servidor só apaga a linha em que os dois conferem. O id sozinho não basta:
+// a tabela reutiliza o id da última foto apagada, e uma grade aberta há mais
+// tempo em outra aba apagaria a foto nova que ficou com o número da antiga.
+// A chave daqui é só conferência: o que sai do R2 continua vindo do banco.
+export function lerChavesVistas(
+  bruto: unknown,
+  ids: number[],
+): { ok: true; pares: [number, string][] } | { ok: false; erro: string } {
+  const recusa = {
+    ok: false as const,
+    erro: "Nada foi apagado: o pedido não trouxe o arquivo de cada foto. Recarregue a página e selecione de novo.",
+  };
+  if (typeof bruto !== "object" || bruto === null || Array.isArray(bruto)) {
+    return recusa;
+  }
+  const vistas = bruto as Record<string, unknown>;
+  const pares: [number, string][] = [];
+  for (const id of ids) {
+    const chave = Object.hasOwn(vistas, String(id)) ? vistas[String(id)] : null;
+    if (typeof chave !== "string" || chave === "") return recusa;
+    pares.push([id, chave]);
+  }
+  return { ok: true, pares };
+}
+
 // Original + thumb + media + poster de cada foto. Foto não tem poster e vídeo
 // não tem media: pedir a chave que não existe não é erro no R2, e assim o
 // apagar não depende do tipo gravado.
@@ -53,6 +79,24 @@ export function chavesParaApagar(originais: string[]): string[] {
     }
   }
   return chaves;
+}
+
+// O apagar só alcança o prefixo do próprio ambiente ("_teste" em dev,
+// "retiros" em produção). A chave vem do banco, e o banco local pode ser uma
+// cópia do de produção: sem esta conferência, apagar uma foto no admin local
+// tiraria do bucket o arquivo de produção. A chave de fora fica no bucket e
+// volta na lista do que não saiu, para quem cuida do painel decidir.
+export function separarPorPrefixo(
+  originais: string[],
+  prefixo: string,
+): { dentro: string[]; fora: string[] } {
+  const inicio = `${prefixo}/`;
+  const dentro: string[] = [];
+  const fora: string[] = [];
+  for (const original of originais) {
+    (original.startsWith(inicio) ? dentro : fora).push(original);
+  }
+  return { dentro, fora };
 }
 
 export function dividirEmLotes<T>(itens: T[], tamanho: number): T[][] {

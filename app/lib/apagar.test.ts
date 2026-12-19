@@ -6,7 +6,9 @@ import {
   chavesQueSobraram,
   corpoDeleteObjects,
   dividirEmLotes,
+  lerChavesVistas,
   lerIdsParaApagar,
+  separarPorPrefixo,
   textoApagado,
   textoConfirmacaoApagar,
   tituloApagar,
@@ -26,6 +28,31 @@ describe("chavesParaApagar: o original e as três derivadas", () => {
 
   test("chave fora da convenção: só o original sai, sem derrubar o pedido", () => {
     expect(chavesParaApagar(["legado/foto.jpg"])).toEqual(["legado/foto.jpg"]);
+  });
+});
+
+describe("separarPorPrefixo: só sai do R2 o que é deste ambiente", () => {
+  const DE_TESTE = "_teste/99-recomecar/originais/01ARZ3NDEKTSV4RRFFQ69G5FAV.jpg";
+  const DE_PRODUCAO = "retiros/77-sintetico/originais/01BX5ZZKBKACTAV9WEVGEMMVRZ.jpg";
+
+  test("chave sob o prefixo do ambiente fica dentro; a de outro ambiente fica fora", () => {
+    expect(separarPorPrefixo([DE_TESTE, DE_PRODUCAO], "_teste")).toEqual({
+      dentro: [DE_TESTE],
+      fora: [DE_PRODUCAO],
+    });
+    expect(separarPorPrefixo([DE_TESTE, DE_PRODUCAO], "retiros")).toEqual({
+      dentro: [DE_PRODUCAO],
+      fora: [DE_TESTE],
+    });
+  });
+
+  test("prefixo parecido não é o prefixo: a barra faz parte da conferência", () => {
+    expect(
+      separarPorPrefixo(["_teste2/x/originais/A.jpg", "_teste", "legado/foto.jpg"], "_teste"),
+    ).toEqual({
+      dentro: [],
+      fora: ["_teste2/x/originais/A.jpg", "_teste", "legado/foto.jpg"],
+    });
   });
 });
 
@@ -264,6 +291,34 @@ describe("lerIdsParaApagar: o servidor confere o pedido", () => {
       erro: "Nada foi apagado: o pedido tinha 251 fotos, e o limite é 250 por vez. Apague uma página de cada vez.",
     });
     expect(lerIdsParaApagar(ids.slice(0, MAX_FOTOS_POR_PEDIDO)).ok).toBe(true);
+  });
+});
+
+describe("lerChavesVistas: cada foto pedida vai com o arquivo que a grade mostrou", () => {
+  const A = "_teste/99-recomecar/originais/01ARZ3NDEKTSV4RRFFQ69G5FAV.jpg";
+  const B = "_teste/99-recomecar/originais/01BX5ZZKBKACTAV9WEVGEMMVRZ.mp4";
+
+  test("um par (id, chave) por foto pedida, na ordem do pedido", () => {
+    expect(lerChavesVistas({ 7: A, 3: B }, [7, 3])).toEqual({
+      ok: true,
+      pares: [
+        [7, A],
+        [3, B],
+      ],
+    });
+  });
+
+  test("chave de foto que não foi pedida não entra", () => {
+    expect(lerChavesVistas({ 7: A, 3: B }, [7])).toEqual({ ok: true, pares: [[7, A]] });
+  });
+
+  test("foto pedida sem a chave que a grade mostrou: nada é apagado", () => {
+    const erro =
+      "Nada foi apagado: o pedido não trouxe o arquivo de cada foto. Recarregue a página e selecione de novo.";
+    expect(lerChavesVistas({ 7: A }, [7, 3])).toEqual({ ok: false, erro });
+    for (const bruto of [undefined, null, "x", [A], { 7: "" }, { 7: 12 }, { 7: null }]) {
+      expect(lerChavesVistas(bruto, [7])).toEqual({ ok: false, erro });
+    }
   });
 });
 

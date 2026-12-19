@@ -618,7 +618,7 @@ export function assinaturaDaExclusao(
     mudancas.map((x) => [x.id, x.nome, x.inicio, x.fim]),
   ];
   if (aMao && aMao.fotos + aMao.videos > 0) {
-    partes.push([aMao.fotos, aMao.videos, aMao.dia]);
+    partes.push([aMao.fotos, aMao.videos, aMao.dias]);
   }
   return JSON.stringify(partes);
 }
@@ -1141,11 +1141,19 @@ export function textoExclusao(plano: Extract<PlanoExclusao, { ok: true }>): {
 }
 
 // Fotos e vídeos colocados à mão ("Organizar manualmente") no momento que vai
-// ser excluído, e o rótulo do dia para onde vão ("Dia 2", "Pré-retiro").
+// ser excluído, e os rótulos dos dias para onde vão ("Dia 2", "Pré-retiro"),
+// na ordem do retiro. Quase sempre um só (agruparFotosAMao, em lugar.ts).
 export interface FotosAMao {
   fotos: number;
   videos: number;
-  dia: string;
+  dias: string[];
+}
+
+// ["Dia 2", "Dia 3"] com "o" => "o Dia 2 e o Dia 3"
+function listaDeDias(dias: string[], antes: string): string {
+  const partes = dias.map((dia) => `${antes} ${dia}`);
+  if (partes.length <= 1) return partes.join("");
+  return `${partes.slice(0, -1).join(", ")} e ${partes[partes.length - 1]}`;
 }
 
 // Linha a mais na confirmação de exclusão, só quando o momento tem foto à
@@ -1156,7 +1164,7 @@ export function linhaFotosAMao(
   aMao: FotosAMao | null,
 ): string | null {
   if (!aMao) return null;
-  const { fotos, videos, dia } = aMao;
+  const { fotos, videos, dias } = aMao;
   const total = fotos + videos;
   if (total === 0) return null;
   const asFotos = fotos === 1 ? "a foto" : `as ${fotos} fotos`;
@@ -1182,7 +1190,7 @@ export function linhaFotosAMao(
     elas = "eles continuam";
   }
   const passam = total === 1 ? "passa" : "passam";
-  return `${maiuscula(quem)} ${colocados} à mão em ${nomeDoMomento} ${passam} para o ${dia}, sem momento. Desfazer a exclusão traz ${nomeDoMomento} de volta, mas não ${essas}: ${elas} no ${dia}.`;
+  return `${maiuscula(quem)} ${colocados} à mão em ${nomeDoMomento} ${passam} para ${listaDeDias(dias, "o")}, sem momento. Desfazer a exclusão traz ${nomeDoMomento} de volta, mas não ${essas}: ${elas} ${listaDeDias(dias, "no")}.`;
 }
 
 // Enquanto a pessoa digita, antes de salvar. As mesmas contas dos planos: a

@@ -83,6 +83,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     ...itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
     legenda: legendaAcervo(l),
     emAlbum: l.em_album === 1,
+    chave: l.arquivo_r2,
   }));
 
   return {
