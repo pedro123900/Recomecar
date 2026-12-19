@@ -27,7 +27,13 @@ export function minutosEntre(de: string, ate: string): number {
 }
 
 export function somarMinutos(datetime: string, minutos: number): string {
-  return new Date(emMs(datetime) + minutos * 60000)
+  return somarMilissegundos(datetime, minutos * 60000);
+}
+
+// Soma exata, para a corrente deslocar janelas gravadas com segundos sem
+// arredondar para minutos.
+export function somarMilissegundos(datetime: string, ms: number): string {
+  return new Date(emMs(datetime) + ms)
     .toISOString()
     .slice(0, 19)
     .replace("T", " ");

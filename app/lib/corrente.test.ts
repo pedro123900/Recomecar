@@ -8,6 +8,9 @@ import {
   type MomentoCorrente,
   type MomentoGravado,
   lerDesfazer,
+  lugarDaRecusa,
+  lugarDoAviso,
+  lugarDoAvisoDesfeito,
   planejarDesfazer,
   registrarDesfazer,
   assinaturaDaExclusao,
@@ -391,14 +394,16 @@ describe("planejarEdicao: o que o construtor recusa", () => {
   test("início novo igual ao início do anterior é recusado, com nome e hora", () => {
     expect(planejarEdicao(diaBase(), { id: 2, horaInicio: "09:05", horaFim: "11:40" })).toEqual({
       ok: false,
-      erro: "Nada foi salvo. Momento C não pode começar às 09:05: o Momento A, que vem antes dele, começa às 09:05.",
+      tipo: "ordem",
+      erro: "Nada foi salvo. Momento C não pode começar às 09:05: Momento A, o momento anterior, começa às 09:05.",
     });
   });
 
   test("início novo antes do início do anterior é recusado, com nome e hora", () => {
     expect(planejarEdicao(diaBase(), { id: 2, horaInicio: "09:00", horaFim: "11:40" })).toEqual({
       ok: false,
-      erro: "Nada foi salvo. Momento C não pode começar às 09:00: o Momento A, que vem antes dele, começa às 09:05.",
+      tipo: "ordem",
+      erro: "Nada foi salvo. Momento C não pode começar às 09:00: Momento A, o momento anterior, começa às 09:05.",
     });
   });
 
@@ -406,6 +411,7 @@ describe("planejarEdicao: o que o construtor recusa", () => {
     const dia = [m(1, "Momento C", "20:00", "20:10"), m(2, "Momento D", "20:10", "21:00")];
     expect(planejarEdicao(dia, { id: 1, horaInicio: "20:40", horaFim: "20:10" })).toEqual({
       ok: false,
+      tipo: "janela",
       erro: "Nada foi salvo. Momento C ficaria com 23 h 30 min, das 20:40 às 20:10 do dia seguinte. Corrija o fim.",
     });
   });
@@ -413,6 +419,7 @@ describe("planejarEdicao: o que o construtor recusa", () => {
   test("início e fim iguais são recusados", () => {
     expect(planejarEdicao(diaBase(), { id: 2, horaInicio: "10:40", horaFim: "10:40" })).toEqual({
       ok: false,
+      tipo: "janela",
       erro: "Nada foi salvo. Momento C está com início e fim iguais, 10:40.",
     });
   });
@@ -420,6 +427,7 @@ describe("planejarEdicao: o que o construtor recusa", () => {
   test("momento que não está mais no cronograma é recusado", () => {
     expect(planejarEdicao(diaBase(), { id: 99, horaInicio: "10:40", horaFim: "11:40" })).toEqual({
       ok: false,
+      tipo: "momento-sumiu",
       erro: "Nada foi salvo. Esse momento não está mais no cronograma. A lista mostra o cronograma de agora.",
     });
   });
@@ -711,6 +719,7 @@ describe("planejarInsercao: o que o construtor recusa", () => {
   test("fim menor que o início com mais de 12 h é recusado, com o nome digitado", () => {
     expect(planejarInsercao(diaBase(), DIAS, novo("Momento N", "20:40", "20:10"))).toEqual({
       ok: false,
+      tipo: "janela",
       erro: "Nada foi salvo. Momento N ficaria com 23 h 30 min, das 20:40 às 20:10 do dia seguinte. Corrija o fim.",
     });
   });
@@ -718,6 +727,7 @@ describe("planejarInsercao: o que o construtor recusa", () => {
   test("início e fim iguais são recusados", () => {
     expect(planejarInsercao(diaBase(), DIAS, novo("Momento N", "14:00", "14:00"))).toEqual({
       ok: false,
+      tipo: "janela",
       erro: "Nada foi salvo. Momento N está com início e fim iguais, 14:00.",
     });
   });
@@ -848,6 +858,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "08:00", "09:00"), m(2, "Momento B", "09:00", "22:00")];
     expect(planejarEdicao(dia, { id: 1, horaInicio: "08:00", horaFim: "15:00" })).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento B ficaria com 13 h, das 15:00 às 04:00 do dia seguinte.",
     });
   });
@@ -856,6 +867,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "10:00", "23:00"), m(2, "Momento C", "23:00", "23:30")];
     expect(planejarEdicao(dia, { id: 2, horaInicio: "00:10", horaFim: "00:40" })).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento A ficaria com 14 h 10 min, das 10:00 às 00:10 do dia seguinte.",
     });
   });
@@ -864,6 +876,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "00:00", "00:10"), m(2, "Momento Z", "+01:00", "+01:30")];
     expect(planejarEdicao(dia, { id: 1, horaInicio: "00:00", horaFim: "23:59" })).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento Z começaria em 03/01, fora deste dia.",
     });
   });
@@ -881,6 +894,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     ];
     expect(planejarEdicao(dia, { id: 1, horaInicio: "08:00", horaFim: "10:00" })).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento B ficaria com 12 h, das 12:00 às 00:00 do dia seguinte.",
     });
   });
@@ -897,6 +911,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "09:00", "10:00"), m(2, "Momento B", "10:00", "23:00")];
     expect(planejarInsercao(dia, DIAS, novo("Momento N", "09:30", "12:00"))).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento B ficaria com 13 h, das 12:00 à 01:00 do dia seguinte.",
     });
   });
@@ -905,6 +920,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "23:30", "+00:30"), m(2, "Momento B", "+00:30", "+13:30")];
     expect(planejarExclusao(dia, 1)).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento B ficaria com 13 h, das 23:30 às 12:30 do dia seguinte.",
     });
   });
@@ -913,6 +929,7 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     const dia = [m(1, "Momento A", "00:10", "01:10"), m(2, "Momento B", "00:40", "02:00")];
     expect(planejarExclusao(dia, 1)).toEqual({
       ok: false,
+      tipo: "corrente",
       erro: "Nada foi salvo. Momento B começaria em 31/12, fora deste dia.",
     });
   });
@@ -972,6 +989,7 @@ describe("planejarExclusao: os seguintes voltam a duração do excluído", () =>
   test("momento que não está mais no cronograma é recusado", () => {
     expect(planejarExclusao(diaBase(), 99)).toEqual({
       ok: false,
+      tipo: "momento-sumiu",
       erro: "Nada foi salvo. Esse momento não está mais no cronograma. A lista mostra o cronograma de agora.",
     });
   });
@@ -1012,6 +1030,252 @@ describe("avisos fixos da tela, com nomes e horas", () => {
   });
 });
 
+// Janela gravada com segundos (o construtor não grava, mas o banco aceita): a
+// corrente desloca em milissegundos, e o seguinte começa exatamente onde
+// deve. O resumo continua em minutos.
+describe("a corrente desloca em milissegundos, não em minutos arredondados", () => {
+  const comSegundos = (
+    id: number,
+    nome: string,
+    inicio: string,
+    fim: string,
+  ): MomentoCorrente => ({
+    id,
+    nome,
+    dia: "2099-01-01",
+    inicio: `2099-01-01 ${inicio}`,
+    fim: `2099-01-01 ${fim}`,
+  });
+
+  test("edição: A de 10:00:30 a 11:00:30 com B colado, fim de A para 11:10: B começa exatamente às 11:10:00", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:30", "11:00:30"),
+      comSegundos(2, "Momento B", "11:00:30", "12:00:30"),
+    ];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "10:00", horaFim: "11:10" })).toMatchObject({
+      ok: true,
+      fim: "2099-01-01 11:10:00",
+      mudancas: [{ id: 2, inicio: "2099-01-01 11:10:00", fim: "2099-01-01 12:10:00" }],
+      resumo: { andaram: 1, minutos: 10 },
+    });
+  });
+
+  test("momento novo: N de 10:30 a 11:15 entre A e B gravados com segundos: B começa exatamente às 11:15:00", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:30", "11:00:30"),
+      comSegundos(2, "Momento B", "11:00:30", "12:00:30"),
+    ];
+    expect(planejarInsercao(dia, DIAS, novo("Momento N", "10:30", "11:15"))).toMatchObject({
+      ok: true,
+      choque: true,
+      mudancas: [
+        { id: 1, inicio: "2099-01-01 10:00:30", fim: "2099-01-01 10:30:00" },
+        { id: 2, inicio: "2099-01-01 11:15:00", fim: "2099-01-01 12:15:00" },
+      ],
+      previa: { minutos: 15 },
+    });
+  });
+
+  // Diferenças menores que 30 s: em minutos arredondados dariam zero, e a
+  // decisão de andar, continuar ou deixar buraco sairia errada.
+  test("edição: fim de A muda só 20 s (11:00:20 para 11:00), e B colado volta os 20 s", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:00", "11:00:20"),
+      comSegundos(2, "Momento B", "11:00:20", "12:00:00"),
+    ];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "10:00", horaFim: "11:00" })).toMatchObject({
+      ok: true,
+      mudancas: [{ id: 2, inicio: "2099-01-01 11:00:00", fim: "2099-01-01 11:59:40" }],
+      resumo: { andaram: 1 },
+    });
+  });
+
+  test("momento novo que passa 20 s do início do seguinte: o seguinte anda os 20 s, não continua", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:00", "10:59:40"),
+      comSegundos(2, "Momento B", "10:59:40", "12:00:00"),
+    ];
+    const plano = planejarInsercao(dia, DIAS, novo("Momento N", "10:30", "11:00"));
+    expect(plano).toMatchObject({
+      ok: true,
+      mudancas: [
+        { id: 1, inicio: "2099-01-01 10:00:00", fim: "2099-01-01 10:30:00" },
+        { id: 2, inicio: "2099-01-01 11:00:00", fim: "2099-01-01 12:00:20" },
+      ],
+      previa: { continua: null, buraco: null },
+    });
+  });
+
+  test("momento novo que termina 20 s antes do seguinte: ninguém anda e fica o buraco de 20 s, não continua", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:00", "11:00:20"),
+      comSegundos(2, "Momento B", "11:00:20", "12:00:00"),
+    ];
+    const plano = planejarInsercao(dia, DIAS, novo("Momento N", "10:30", "11:00"));
+    expect(plano).toMatchObject({
+      ok: true,
+      mudancas: [{ id: 1, inicio: "2099-01-01 10:00:00", fim: "2099-01-01 10:30:00" }],
+      previa: {
+        continua: null,
+        buraco: { de: "2099-01-01 11:00:00", ate: "2099-01-01 11:00:20" },
+      },
+    });
+    expect(plano.ok && plano.mudancas).toHaveLength(1);
+  });
+
+  test("exclusão: A de 10:00:00 a 10:30:30 sai, e B volta exatamente para 10:00:00", () => {
+    const dia = [
+      comSegundos(1, "Momento A", "10:00:00", "10:30:30"),
+      comSegundos(2, "Momento B", "10:30:30", "11:00:30"),
+    ];
+    expect(planejarExclusao(dia, 1)).toMatchObject({
+      ok: true,
+      mudancas: [{ id: 2, inicio: "2099-01-01 10:00:00", fim: "2099-01-01 10:30:00" }],
+      resumo: { andaram: 1, minutos: -31 },
+    });
+  });
+});
+
+// Onde a tela mostra a recusa (Pedro, 19/12/2026): logo abaixo da linha ou do
+// formulário "Novo momento" que a causou; no topo, só a que não é de uma linha.
+// A decisão é pelo tipo da recusa, nunca pelo texto, que pode mudar.
+describe("lugarDaRecusa: a recusa aparece junto de quem a causou", () => {
+  test("dado editar o momento 3, com recusa de janela, de ordem ou da corrente, então linha 3", () => {
+    expect(lugarDaRecusa("editar", 3, "janela")).toBe(3);
+    expect(lugarDaRecusa("editar", 3, "ordem")).toBe(3);
+    expect(lugarDaRecusa("editar", 3, "corrente")).toBe(3);
+  });
+
+  test("dado editar o momento 3 sem nome ou sem hora, então linha 3", () => {
+    expect(lugarDaRecusa("editar", 3, "formulario")).toBe(3);
+  });
+
+  test("dado excluir o momento 3, com recusa da corrente ou de confirmação velha, então linha 3", () => {
+    expect(lugarDaRecusa("excluir", 3, "corrente")).toBe(3);
+    expect(lugarDaRecusa("excluir", 3, "confirmacao-velha")).toBe(3);
+  });
+
+  test("dado adicionar, com recusa de janela, da corrente, de confirmação velha ou de formulário, então o formulário novo", () => {
+    expect(lugarDaRecusa("adicionar", 0, "janela")).toBe("novo");
+    expect(lugarDaRecusa("adicionar", 0, "corrente")).toBe("novo");
+    expect(lugarDaRecusa("adicionar", 0, "confirmacao-velha")).toBe("novo");
+    expect(lugarDaRecusa("adicionar", 0, "formulario")).toBe("novo");
+  });
+
+  test("dado editar ou excluir um momento que não está mais no cronograma, então topo", () => {
+    expect(lugarDaRecusa("editar", 3, "momento-sumiu")).toBe("topo");
+    expect(lugarDaRecusa("excluir", 3, "momento-sumiu")).toBe("topo");
+  });
+
+  test("dado adicionar num dia fora das datas do retiro, então topo", () => {
+    expect(lugarDaRecusa("adicionar", 0, "dia-fora")).toBe("topo");
+  });
+
+  test("dado desfazer, qualquer recusa, então topo", () => {
+    expect(lugarDaRecusa("desfazer", 0, "desfazer")).toBe("topo");
+    expect(lugarDaRecusa("desfazer", 3, "corrente")).toBe("topo");
+  });
+
+  test("dado editar ou excluir sem id de momento válido, então topo", () => {
+    expect(lugarDaRecusa("editar", Number.NaN, "janela")).toBe("topo");
+    expect(lugarDaRecusa("excluir", 0, "corrente")).toBe("topo");
+  });
+});
+
+// O aviso de sucesso, com o "Desfazer", segue a regra das recusas (Pedro,
+// 19/12/2026): aparece com quem o causou. O topo fica só para o que não tem
+// lugar na tela.
+describe("lugarDoAviso: o aviso aparece junto de quem o causou", () => {
+  const dia = [
+    m(1, "Momento A", "09:00", "10:00"),
+    m(2, "Momento B", "10:00", "11:00"),
+    m(3, "Momento C", "11:00", "12:00"),
+  ];
+
+  test("dado editar o momento 3, então linha 3", () => {
+    expect(lugarDoAviso("editar", 3, dia)).toBe(3);
+  });
+
+  test("dado adicionar, com ou sem modal, então o formulário novo", () => {
+    expect(lugarDoAviso("adicionar", 0, dia)).toBe("novo");
+  });
+
+  test("dado excluir o momento do meio, então no lugar dele, depois do anterior", () => {
+    expect(lugarDoAviso("excluir", 2, dia)).toEqual({ depoisDe: 1 });
+  });
+
+  test("dado excluir o primeiro do dia, então no começo da tabela", () => {
+    expect(lugarDoAviso("excluir", 1, dia)).toEqual({ depoisDe: null });
+  });
+
+  test("dado excluir o primeiro de um dia lógico, então o momento de outro dia que veio antes não conta", () => {
+    const doisDias = [
+      m(1, "Momento A", "22:00", "+01:00"),
+      m(5, "Momento P", "08:00", "09:00", "2099-01-02"),
+      m(6, "Momento Q", "09:00", "10:00", "2099-01-02"),
+    ];
+    expect(lugarDoAviso("excluir", 5, doisDias)).toEqual({ depoisDe: null });
+    expect(lugarDoAviso("excluir", 6, doisDias)).toEqual({ depoisDe: 5 });
+  });
+
+  test("dado excluir um momento que não está na lista, então topo", () => {
+    expect(lugarDoAviso("excluir", 99, dia)).toBe("topo");
+  });
+
+  test("dado editar sem id válido ou uma ação desconhecida, então topo", () => {
+    expect(lugarDoAviso("editar", Number.NaN, dia)).toBe("topo");
+    expect(lugarDoAviso("outra", 3, dia)).toBe("topo");
+  });
+});
+
+describe("lugarDoAvisoDesfeito: o aviso do desfazer fica onde estava o aviso da ação desfeita", () => {
+  const retrato = (id: number, nome: string, inicio: string, fim: string) => ({
+    id,
+    nome,
+    musica: null,
+    inicio: `2099-01-01 ${inicio}:00`,
+    fim: `2099-01-01 ${fim}:00`,
+  });
+  const antes = [
+    retrato(1, "Momento A", "09:00", "10:00"),
+    retrato(2, "Momento B", "10:00", "11:00"),
+    retrato(3, "Momento C", "11:00", "12:00"),
+  ];
+
+  test("dado desfazer a edição do momento 2, então linha 2", () => {
+    const desfazer: Desfazer = {
+      tipo: "edicao",
+      id: 2,
+      dia: "2099-01-01",
+      antes,
+      depois: antes.map((x) => (x.id === 2 ? { ...x, nome: "Momento B2" } : x)),
+    };
+    expect(lugarDoAvisoDesfeito(desfazer)).toBe(2);
+  });
+
+  test("dado desfazer um momento novo, então o formulário novo", () => {
+    const desfazer: Desfazer = {
+      tipo: "insercao",
+      id: 4,
+      dia: "2099-01-01",
+      antes,
+      depois: [...antes, retrato(4, "Momento D", "12:00", "13:00")],
+    };
+    expect(lugarDoAvisoDesfeito(desfazer)).toBe("novo");
+  });
+
+  test("dado desfazer a exclusão do momento 2, então depois do momento 1, onde o aviso da exclusão estava", () => {
+    const desfazer: Desfazer = {
+      tipo: "exclusao",
+      id: 2,
+      dia: "2099-01-01",
+      antes,
+      depois: antes.filter((x) => x.id !== 2),
+    };
+    expect(lugarDoAvisoDesfeito(desfazer)).toEqual({ depoisDe: 1 });
+  });
+});
+
 describe("avisosEntreDias: o fim de um dia lógico passando do começo do seguinte", () => {
   const doisDias = (fimDoZ: string) => [
     m(1, "Momento Y", "22:00", "+01:00"),
@@ -1048,7 +1312,7 @@ describe("avisosEntreDias: o fim de um dia lógico passando do começo do seguin
 
   test("o texto diz os dois nomes, as duas horas e as datas", () => {
     expect(textoAvisoEntreDias(esperado)).toBe(
-      "Momento Z termina às 08:10 de 02/01, e o Momento P, primeiro de 02/01, começa às 08:00.",
+      "Momento Z termina às 08:10 de 02/01, e Momento P, o primeiro de 02/01, começa às 08:00.",
     );
   });
 });
@@ -1160,7 +1424,7 @@ describe("textoModalChoque: o que a resposta 'Um depois do outro' muda, antes da
   test("três ou mais seguintes: o primeiro pelo nome e os outros pela conta", () => {
     expect(textoModalChoque(previaDe(diaBase(), "Momento B", "10:40", "11:00"))).toEqual({
       titulo: "Momento B (10:40 a 11:00) cai no horário de Momento C (10:40 a 11:40).",
-      linhas: ["Momento C vai para 11:00, e os 2 momentos depois dele andam 20 min."],
+      linhas: ["Momento C vai para 11:00, e os 2 momentos seguintes andam 20 min."],
     });
   });
 
@@ -1217,7 +1481,7 @@ describe("textoExclusao: o que a exclusão muda, antes da confirmação", () => 
   test("vários seguintes: quantos voltam, quanto, e a hora nova do primeiro", () => {
     expect(exclusao(diaBase(), 2)).toEqual({
       titulo: "Excluir Momento C (10:40 a 11:40)?",
-      linha: "Os 2 momentos seguintes voltam 1 h, e o Momento D passa a começar 10:40.",
+      linha: "Os 2 momentos seguintes voltam 1 h. Momento D passa a começar 10:40.",
     });
   });
 
@@ -1496,6 +1760,7 @@ describe("desfazer: recusa quando o cronograma mudou depois da ação", () => {
     );
     expect(planejarDesfazer(agora, DIAS, desfazer)).toEqual({
       ok: false,
+      tipo: "desfazer",
       erro: RECUSA_DO_DESFAZER,
     });
   });
@@ -1549,6 +1814,7 @@ describe("desfazer: recusa quando o cronograma mudou depois da ação", () => {
   test("sem desfazer legível: recusa", () => {
     expect(planejarDesfazer(diaGravado(), DIAS, null)).toEqual({
       ok: false,
+      tipo: "desfazer",
       erro: RECUSA_DO_DESFAZER,
     });
   });
@@ -1876,14 +2142,14 @@ describe("momento novo: o dia tem que ser um dia lógico do retiro", () => {
   test("dia que saiu das datas do retiro (mudadas em outra aba): recusa, sem gravar momento fora das abas", () => {
     expect(
       planejarInsercao(diaBase(), ["2099-01-02", "2099-01-03"], novo("Momento B", "14:00", "14:30")),
-    ).toEqual({ ok: false, erro: RECUSA_DO_DIA });
+    ).toEqual({ ok: false, erro: RECUSA_DO_DIA, tipo: "dia-fora" });
   });
 
   test("dia vazio ou fora do formato: a mesma recusa, sem estourar", () => {
     const pedido = (dia: string) =>
       planejarInsercao(diaBase(), DIAS, { ...novo("Momento B", "14:00", "14:30"), dia });
-    expect(pedido("")).toEqual({ ok: false, erro: RECUSA_DO_DIA });
-    expect(pedido("null")).toEqual({ ok: false, erro: RECUSA_DO_DIA });
+    expect(pedido("")).toEqual({ ok: false, erro: RECUSA_DO_DIA, tipo: "dia-fora" });
+    expect(pedido("null")).toEqual({ ok: false, erro: RECUSA_DO_DIA, tipo: "dia-fora" });
   });
 });
 
@@ -1904,7 +2170,7 @@ describe("desfazer forjado: o antes tem que ser o de uma ação de verdade", () 
   };
   const insercao = () =>
     inserir(diaGravado(), { nome: "Momento B", horaInicio: "10:05", horaFim: "10:50" });
-  const recusa = { ok: false, erro: RECUSA_DO_DESFAZER };
+  const recusa = { ok: false, erro: RECUSA_DO_DESFAZER, tipo: "desfazer" };
 
   test("sem adulterar, o desfazer vale (controle)", () => {
     expect(forjado(insercao(), () => {}).ok).toBe(true);
@@ -2120,6 +2386,7 @@ describe("desfazer: o que volta passa pelas travas do formulário", () => {
       }),
     ).toEqual({
       ok: false,
+      tipo: "desfazer",
       erro: "Nada foi desfeito. Momento E ficaria com 23 h 30 min, das 20:40 às 20:10 do dia seguinte.",
     });
   });
@@ -2132,6 +2399,7 @@ describe("desfazer: o que volta passa pelas travas do formulário", () => {
       }),
     ).toEqual({
       ok: false,
+      tipo: "desfazer",
       erro: "Nada foi desfeito. Momento E começaria em 03/01, fora deste dia.",
     });
   });
@@ -2145,6 +2413,7 @@ describe("desfazer: o que volta passa pelas travas do formulário", () => {
       }),
     ).toEqual({
       ok: false,
+      tipo: "desfazer",
       erro: "Nada foi desfeito. Momento A começaria em 31/12, fora deste dia.",
     });
   });

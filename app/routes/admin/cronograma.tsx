@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Form, Link, data } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Form, Link, data, useNavigation } from "react-router";
 import type { Route } from "./+types/cronograma";
 import { Dialogo } from "~/componentes/dialogo";
 import { contextoCloudflare } from "~/lib/contexto";
@@ -13,13 +13,19 @@ import {
   duracaoDaEdicao,
   ehHora,
   ERRO_CONFIRMACAO_VELHA,
+  ERRO_DESFAZER,
   lerDesfazer,
+  lugarDaRecusa,
+  type LugarDoAviso,
+  lugarDoAviso,
+  lugarDoAvisoDesfeito,
   type MudancaHorario,
   planejarDesfazer,
   planejarEdicao,
   planejarExclusao,
   planejarInsercao,
   previaDoNovo,
+  type Recusa,
   registrarDesfazer,
   type ResumoCorrente,
   textoAvisoDaAcao,
@@ -96,15 +102,28 @@ function atualizarHorarios(
   );
 }
 
-// Resposta de uma ação gravada: o aviso e, dentro dele, o desfazer (o retrato
-// do dia antes e depois, que volta num campo escondido do botão). Ação que não
-// mudou nada não tem aviso nem desfazer.
-function respostaDaAcao(desfazer: Desfazer | null, resumo: ResumoCorrente) {
+// Resposta de uma ação gravada: o aviso, o lugar dele na tela e, dentro dele,
+// o desfazer (o retrato do dia antes e depois, que volta num campo escondido
+// do botão). Ação que não mudou nada não tem aviso nem desfazer.
+function respostaDaAcao(
+  desfazer: Desfazer | null,
+  resumo: ResumoCorrente,
+  lugar: LugarDoAviso,
+) {
   return {
     ok: true,
     aviso: desfazer ? textoAvisoDaAcao(desfazer, resumo) : null,
     desfazer: desfazer ? JSON.stringify(desfazer) : null,
+    lugarDoAviso: lugar,
   };
+}
+
+// Onde a tela mostra a recusa: "topo", "novo" (o formulário "Novo momento")
+// ou o id da linha. Decidido pelo tipo da recusa, nunca pelo texto.
+type LugarDaRecusa = ReturnType<typeof lugarDaRecusa>;
+
+function respostaDeRecusa(erro: string, lugar: LugarDaRecusa) {
+  return data({ erro, lugar }, { status: 400 });
 }
 
 // As contas são todas de corrente.ts: aqui só se lê, chama o plano, grava num
@@ -114,19 +133,22 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const retiro = await carregarRetiro(db, params.edicao);
 
   const form = await request.formData();
-  const intent = form.get("intent");
+  const bruto = form.get("intent");
+  const intent = typeof bruto === "string" ? bruto : null;
+  const idDoForm = Number(form.get("id"));
+  const recusada = (recusa: Pick<Recusa, "erro" | "tipo">) =>
+    respostaDeRecusa(recusa.erro, lugarDaRecusa(intent, idDoForm, recusa.tipo));
 
   try {
     const momentos = await carregarMomentos(db, retiro.id);
 
     if (intent === "desfazer") {
       const texto = form.get("desfazer");
-      const plano = planejarDesfazer(
-        momentos,
-        listarDiasLogicos(retiro),
-        lerDesfazer(typeof texto === "string" ? texto : null),
-      );
-      if (!plano.ok) return data({ erro: plano.erro }, { status: 400 });
+      const lido = lerDesfazer(typeof texto === "string" ? texto : null);
+      const plano = planejarDesfazer(momentos, listarDiasLogicos(retiro), lido);
+      if (!plano.ok) return recusada(plano);
+      // planejarDesfazer já recusa o desfazer nulo; aqui é só para o tipo
+      if (lido === null) return recusada({ erro: ERRO_DESFAZER, tipo: "desfazer" });
       await db.batch([
         ...(plano.excluir === null
           ? []
@@ -163,13 +185,18 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       ]);
       await aplicarRetag(db, retiro.id);
       // sem desfazer na resposta: não há refazer
-      return { ok: true, aviso: plano.aviso, desfazer: null };
+      return {
+        ok: true,
+        aviso: plano.aviso,
+        desfazer: null,
+        lugarDoAviso: lugarDoAvisoDesfeito(lido),
+      };
     }
 
     if (intent === "excluir") {
-      const id = Number(form.get("id"));
+      const id = idDoForm;
       const plano = planejarExclusao(momentos, id);
-      if (!plano.ok) return data({ erro: plano.erro }, { status: 400 });
+      if (!plano.ok) return recusada(plano);
       // Só exclui o plano que a confirmação mostrou.
       const previaVista = form.get("previa");
       const decisao = decidirExclusao(
@@ -177,7 +204,10 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         typeof previaVista === "string" ? previaVista : null,
       );
       if (decisao === "recusar") {
-        return data({ erro: ERRO_CONFIRMACAO_VELHA }, { status: 400 });
+        return recusada({
+          erro: ERRO_CONFIRMACAO_VELHA,
+          tipo: "confirmacao-velha",
+        });
       }
       await db.batch([
         db
@@ -189,6 +219,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       return respostaDaAcao(
         registrarDesfazer(momentos, { tipo: "exclusao", id }, plano.mudancas),
         plano.resumo,
+        lugarDoAviso(intent, id, momentos),
       );
     }
 
@@ -199,12 +230,10 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     const musicaBruta = String(form.get("musica") ?? "").trim();
     const musica = musicaBruta === "" ? null : musicaBruta;
     if (!nome || !ehHora(horaInicio) || !ehHora(horaFim)) {
-      return data(
-        {
-          erro: "Nada foi salvo. Preencha nome, hora de início e hora de fim (HH:MM).",
-        },
-        { status: 400 },
-      );
+      return recusada({
+        erro: "Nada foi salvo. Preencha nome, hora de início e hora de fim (HH:MM).",
+        tipo: "formulario",
+      });
     }
 
     if (intent === "adicionar") {
@@ -214,7 +243,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         horaInicio,
         horaFim,
       });
-      if (!plano.ok) return data({ erro: plano.erro }, { status: 400 });
+      if (!plano.ok) return recusada(plano);
 
       const resposta = form.get("resposta");
       const previaVista = form.get("previa");
@@ -224,7 +253,10 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         typeof previaVista === "string" ? previaVista : null,
       );
       if (decisao === "recusar") {
-        return data({ erro: ERRO_CONFIRMACAO_VELHA }, { status: 400 });
+        return recusada({
+          erro: ERRO_CONFIRMACAO_VELHA,
+          tipo: "confirmacao-velha",
+        });
       }
       if (decisao === "perguntar" && plano.previa) {
         // Nada é gravado: a tela abre o modal com o que vai mudar.
@@ -264,6 +296,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
             plano.mudancas,
           ),
           plano.resumo,
+          lugarDoAviso(intent, adicionado, momentos),
         ),
         // muda a cada inclusão: é o que faz o formulário "Novo momento" limpar
         adicionado,
@@ -271,9 +304,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
 
     if (intent === "editar") {
-      const id = Number(form.get("id"));
+      const id = idDoForm;
       const plano = planejarEdicao(momentos, { id, horaInicio, horaFim });
-      if (!plano.ok) return data({ erro: plano.erro }, { status: 400 });
+      if (!plano.ok) return recusada(plano);
       await db.batch([
         db
           .prepare(
@@ -298,20 +331,81 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           plano.mudancas,
         ),
         plano.resumo,
+        lugarDoAviso(intent, id, momentos),
       );
     }
 
-    return data({ erro: "Ação desconhecida." }, { status: 400 });
+    return respostaDeRecusa("Ação desconhecida.", "topo");
   } catch (e) {
-    return data({ erro: `Erro do banco: ${String(e)}` }, { status: 400 });
+    return respostaDeRecusa(`Erro do banco: ${String(e)}`, "topo");
   }
 }
 
+// Os envios não voltam ao topo (preventScrollReset), e a tela só rola o
+// necessário para a mensagem aparecer, se ela tiver ficado fora da área
+// visível. Rola só com a navegação terminada: a resposta da ação chega antes
+// da lista recarregada, e uma linha que entra depois empurraria a mensagem
+// para fora da tela. Cada resposta é um objeto novo, então a mesma mensagem
+// enviada de novo rola outra vez.
+function useMostrarQuandoPronto<T extends HTMLElement>(resposta: unknown) {
+  const ref = useRef<T>(null);
+  const pronto = useNavigation().state === "idle";
+  useEffect(() => {
+    if (pronto) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [resposta, pronto]);
+  return ref;
+}
+
+// A recusa aparece onde a pessoa está olhando (Pedro, 19/12/2026): logo
+// abaixo da linha ou do formulário que a causou.
+function MensagemDeRecusa({ recusa }: { recusa: { erro: string } }) {
+  const ref = useMostrarQuandoPronto<HTMLParagraphElement>(recusa);
+  return (
+    <p role="alert" ref={ref}>
+      {recusa.erro}
+    </p>
+  );
+}
+
+// O aviso de uma ação salva, com o botão "Desfazer", aparece com quem o
+// causou (Pedro, 19/12/2026), como as recusas. A tela rola só o necessário
+// para a frase e o botão aparecerem juntos. O desfazer vale para a última
+// ação salva e mora no aviso: some junto com ele (troca de aba, recarregar,
+// outra ação).
+function AvisoDaAcao({
+  resposta,
+}: {
+  resposta: { aviso: string | null; desfazer: string | null };
+}) {
+  const ref = useMostrarQuandoPronto<HTMLDivElement>(resposta);
+  const { aviso, desfazer } = resposta;
+  return (
+    <div role="status" ref={ref}>
+      {aviso && <p>{aviso}</p>}
+      {desfazer && (
+        <Form method="post" preventScrollReset>
+          <input type="hidden" name="intent" value="desfazer" />
+          <input type="hidden" name="desfazer" value={desfazer} />
+          <button type="submit">Desfazer</button>
+        </Form>
+      )}
+    </div>
+  );
+}
+
+type RespostaDaAcao = { aviso: string | null; desfazer: string | null };
+
 function LinhaMomento({
   momento,
+  recusa,
+  avisoAqui,
   aoExcluir,
 }: {
   momento: Momento;
+  // a recusa do último envio desta linha, mostrada logo abaixo dela
+  recusa: { erro: string } | null;
+  // o aviso da edição desta linha, mostrado logo abaixo dela
+  avisoAqui: RespostaDaAcao | null;
   // true quando a confirmação abriu
   aoExcluir: () => boolean;
 }) {
@@ -322,7 +416,7 @@ function LinhaMomento({
   return (
     <tr>
       <td>
-        <Form method="post" style={{ display: "inline" }}>
+        <Form method="post" preventScrollReset style={{ display: "inline" }}>
           <input type="hidden" name="intent" value="editar" />
           <input type="hidden" name="id" value={momento.id} />
           <input type="hidden" name="dia" value={momento.dia} />
@@ -363,6 +457,7 @@ function LinhaMomento({
             gravado. */}
         <Form
           method="post"
+          preventScrollReset
           style={{ display: "inline" }}
           onSubmit={(e) => {
             if (aoExcluir()) e.preventDefault();
@@ -376,18 +471,29 @@ function LinhaMomento({
         <small>
           {momento.inicio} → {momento.fim}
         </small>
+        {recusa && <MensagemDeRecusa recusa={recusa} />}
+        {avisoAqui && <AvisoDaAcao resposta={avisoAqui} />}
       </td>
     </tr>
   );
 }
 
-function FormNovoMomento({ dia, doDia }: { dia: string; doDia: Momento[] }) {
+function FormNovoMomento({
+  dia,
+  doDia,
+  recusa,
+}: {
+  dia: string;
+  doDia: Momento[];
+  // a recusa do último envio deste formulário, mostrada logo abaixo dele
+  recusa: { erro: string } | null;
+}) {
   const [horaInicio, setHoraInicio] = useState("");
   const [horaFim, setHoraFim] = useState("");
   const previa = previaDoNovo(dia, doDia, horaInicio, horaFim);
 
   return (
-    <Form method="post">
+    <Form method="post" preventScrollReset>
       <input type="hidden" name="intent" value="adicionar" />
       <input type="hidden" name="dia" value={dia} />
       <p>
@@ -426,6 +532,7 @@ function FormNovoMomento({ dia, doDia }: { dia: string; doDia: Momento[] }) {
           {previa.madrugada}
         </output>
       </p>
+      {recusa && <MensagemDeRecusa recusa={recusa} />}
     </Form>
   );
 }
@@ -435,10 +542,49 @@ export default function AdminCronograma({
   actionData,
 }: Route.ComponentProps) {
   const { retiro, dias, diaAtivo, doDia, avisos } = loaderData;
-  const erro = actionData && "erro" in actionData ? actionData.erro : null;
-  const aviso = actionData && "aviso" in actionData ? actionData.aviso : null;
-  const desfazer =
-    actionData && "desfazer" in actionData ? actionData.desfazer : null;
+  const recusa = actionData && "erro" in actionData ? actionData : null;
+  // Recusa de uma linha que não está nesta aba (o cronograma mudou em outra
+  // aba) não tem onde aparecer embaixo: vai para o topo.
+  const lugar =
+    recusa === null
+      ? null
+      : typeof recusa.lugar === "number" &&
+          !doDia.some((m) => m.id === recusa.lugar)
+        ? "topo"
+        : recusa.lugar;
+  // A resposta de uma ação salva que tem o que contar, e onde ela aparece. O
+  // lugar que não está nesta aba (o cronograma mudou em outra aba) vira topo.
+  const resposta =
+    actionData &&
+    "lugarDoAviso" in actionData &&
+    (actionData.aviso || actionData.desfazer)
+      ? actionData
+      : null;
+  const estaNaAba = (id: number) => doDia.some((m) => m.id === id);
+  const lugarAviso: LugarDoAviso | null =
+    resposta === null
+      ? null
+      : typeof resposta.lugarDoAviso === "number"
+        ? estaNaAba(resposta.lugarDoAviso)
+          ? resposta.lugarDoAviso
+          : "topo"
+        : typeof resposta.lugarDoAviso === "object" &&
+            resposta.lugarDoAviso.depoisDe !== null &&
+            !estaNaAba(resposta.lugarDoAviso.depoisDe)
+          ? "topo"
+          : resposta.lugarDoAviso;
+  const depoisDe =
+    typeof lugarAviso === "object" && lugarAviso !== null
+      ? lugarAviso.depoisDe
+      : undefined;
+  // a linha do aviso de uma exclusão, no lugar da linha que saiu
+  const linhaDoAviso = resposta && (
+    <tr key="aviso">
+      <td>
+        <AvisoDaAcao resposta={resposta} />
+      </td>
+    </tr>
+  );
   const choque = actionData && "choque" in actionData ? actionData.choque : null;
   const adicionado =
     actionData && "adicionado" in actionData
@@ -478,21 +624,8 @@ export default function AdminCronograma({
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>
-      {erro && <p role="alert">{erro}</p>}
-      {/* O desfazer vale para a última ação salva e mora no aviso: some junto
-          com ele (troca de aba, recarregar, outra ação). */}
-      {(aviso || desfazer) && (
-        <div role="status">
-          {aviso && <p>{aviso}</p>}
-          {desfazer && (
-            <Form method="post">
-              <input type="hidden" name="intent" value="desfazer" />
-              <input type="hidden" name="desfazer" value={desfazer} />
-              <button type="submit">Desfazer</button>
-            </Form>
-          )}
-        </div>
-      )}
+      {recusa && lugar === "topo" && <MensagemDeRecusa recusa={recusa} />}
+      {resposta && lugarAviso === "topo" && <AvisoDaAcao resposta={resposta} />}
 
       <nav>
         {dias.map((d) => {
@@ -520,20 +653,24 @@ export default function AdminCronograma({
           </tr>
         </thead>
         <tbody>
-          {doDia.map((m) => (
+          {depoisDe === null && linhaDoAviso}
+          {doDia.flatMap((m) => [
             // key com os valores atuais: os campos só leem o valor inicial na
             // montagem; sem remontar, um Salvar depois de a corrente andar
             // regravaria horários obsoletos
             <LinhaMomento
               key={`${m.id}|${m.inicio}|${m.fim}|${m.nome}|${m.musica}`}
               momento={m}
+              recusa={recusa && lugar === m.id ? recusa : null}
+              avisoAqui={resposta && lugarAviso === m.id ? resposta : null}
               aoExcluir={() => {
                 if (!planejarExclusao(doDia, m.id).ok) return false;
                 setExcluindoId(m.id);
                 return true;
               }}
-            />
-          ))}
+            />,
+            ...(depoisDe === m.id ? [linhaDoAviso] : []),
+          ])}
         </tbody>
       </table>
 
@@ -544,7 +681,9 @@ export default function AdminCronograma({
         key={`${diaAtivo}|${inclusoes}`}
         dia={diaAtivo}
         doDia={doDia}
+        recusa={recusa && lugar === "novo" ? recusa : null}
       />
+      {resposta && lugarAviso === "novo" && <AvisoDaAcao resposta={resposta} />}
 
       <Dialogo
         aberto={choque !== null && choque !== choqueDispensado}
@@ -552,7 +691,7 @@ export default function AdminCronograma({
         titulo={choque?.titulo ?? ""}
       >
         {choque && (
-          <Form method="post">
+          <Form method="post" preventScrollReset>
             {choque.linhas.map((linha) => (
               <p key={linha}>{linha}</p>
             ))}
@@ -582,7 +721,11 @@ export default function AdminCronograma({
         titulo={exclusao?.titulo ?? ""}
       >
         {exclusao && (
-          <Form method="post" onSubmit={() => setExcluindoId(null)}>
+          <Form
+            method="post"
+            preventScrollReset
+            onSubmit={() => setExcluindoId(null)}
+          >
             <p>{exclusao.linha}</p>
             <input type="hidden" name="intent" value="excluir" />
             <input type="hidden" name="id" value={excluindoId ?? ""} />
