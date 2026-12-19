@@ -1,6 +1,8 @@
 // Motor de tags por cronograma. Convenções da migration 0001: datetimes
 // TEXT 'YYYY-MM-DD HH:MM:SS', comparação lexicográfica.
 
+import { minutosEntre } from "./cronograma";
+
 export interface JanelaMomento {
   id: number;
   inicio: string;
@@ -102,20 +104,31 @@ export function ehGeral(atribuicao: AtribuicaoTemporal): boolean {
   return atribuicao.momentoId === null && atribuicao.eventoId === null;
 }
 
+// Entre janelas que se cruzam (decisão do Pedro em 17/12/2026): ganha o
+// momento mais curto; com a mesma duração, o que começou por último; se ainda
+// empatar, o de menor id, para o resultado não depender da ordem de entrada.
+// Com a corrente do construtor (corrente.ts) é rede de segurança: a corrente
+// não cria sobreposição dentro do dia.
 export function atribuirMomento(
   capturadaEm: string | null,
   momentos: JanelaMomento[],
 ): number | null {
-  // Sobreposição: devolve o de menor inicio — comportamento PROVISÓRIO desta
-  // fase (determinístico, não decidido). O desempate definitivo é da próxima
-  // fase do motor; a direção provável é a inversa (janela mais específica).
-  const ordenados = [...momentos].sort((a, b) =>
-    a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
-  );
-  for (const m of ordenados) {
-    if (capturadaEm !== null && m.inicio <= capturadaEm && capturadaEm < m.fim) {
-      return m.id;
+  if (capturadaEm === null) return null;
+  let escolhido: JanelaMomento | null = null;
+  let duracaoEscolhido = 0;
+  for (const m of momentos) {
+    if (!(m.inicio <= capturadaEm && capturadaEm < m.fim)) continue;
+    const duracao = minutosEntre(m.inicio, m.fim);
+    const ganha =
+      escolhido === null ||
+      duracao < duracaoEscolhido ||
+      (duracao === duracaoEscolhido &&
+        (m.inicio > escolhido.inicio ||
+          (m.inicio === escolhido.inicio && m.id < escolhido.id)));
+    if (ganha) {
+      escolhido = m;
+      duracaoEscolhido = duracao;
     }
   }
-  return null;
+  return escolhido === null ? null : escolhido.id;
 }
