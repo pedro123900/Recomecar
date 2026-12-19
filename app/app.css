@@ -29,3 +29,12 @@ body {
 a {
   color: var(--acao-sobre-azul);
 }
+
+/* A lista aberta de um select é desenhada pelo navegador em fundo claro. Sem
+   cor própria, as opções herdam o texto branco da página e somem: só a opção
+   destacada aparece. */
+select option,
+select optgroup {
+  background-color: var(--balao-fundo);
+  color: var(--texto-sobre-balao);
+}

@@ -14,6 +14,9 @@ export interface FotoParaRetag {
   capturada_em: string | null;
   momento_id: number | null;
   evento_id: number | null;
+  // 1 = lugar escolhido à mão no upload (migration 0007): o re-tag pula.
+  // Opcional só para quem monta a foto sem a coluna; aplicarRetag sempre lê.
+  manual?: number;
 }
 
 // A mudança carrega SEMPRE as duas colunas: o CHECK de exclusividade do
@@ -28,6 +31,8 @@ export interface MudancaRetag {
 // Devolve somente as fotos cuja atribuição mudou — o chamador aplica os
 // UPDATEs em batch mínimo. É a única fonte do re-tag: construtor de
 // cronograma e CRUD de eventos chamam esta função ao salvar, nunca SQL próprio.
+// Foto colocada à mão (manual = 1) fica de fora: editar o cronograma não pode
+// desfazer o trabalho de quem organizou o lote no upload.
 export function calcularRetag(
   fotos: FotoParaRetag[],
   momentos: JanelaMomento[],
@@ -35,6 +40,7 @@ export function calcularRetag(
 ): MudancaRetag[] {
   const mudancas: MudancaRetag[] = [];
   for (const foto of fotos) {
+    if (foto.manual === 1) continue;
     const { momentoId, eventoId } = atribuirTemporal(
       foto.capturada_em,
       momentos,
