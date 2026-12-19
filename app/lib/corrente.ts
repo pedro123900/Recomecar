@@ -9,6 +9,7 @@
 import {
   type Aviso,
   adicionarDias,
+  milissegundosEntre,
   minutosEntre,
   somarMinutos,
 } from "./cronograma";
@@ -94,11 +95,14 @@ const LIMITE_DA_VIRADA_MIN = 12 * 60;
 
 // O fato da virada longa demais, ou null se a janela vale. Sozinho, para o
 // formulário e o desfazer dizerem a mesma coisa.
+// O limite é comparado sem arredondar: janela com segundos (o construtor não
+// grava, mas o banco aceita) não passa por estar alguns segundos acima.
 function viradaLonga(nome: string, inicio: string, fim: string): string | null {
-  const duracao = minutosEntre(inicio, fim);
   const virou = fim.slice(0, 10) !== inicio.slice(0, 10);
-  if (!virou || duracao <= LIMITE_DA_VIRADA_MIN) return null;
-  return `${nome} ficaria com ${formatarDuracao(duracao)}, ${dasHoras(horaDe(inicio))} ${asHoras(horaDe(fim))} do dia seguinte.`;
+  const passou =
+    milissegundosEntre(inicio, fim) > LIMITE_DA_VIRADA_MIN * 60000;
+  if (!virou || !passou) return null;
+  return `${nome} ficaria com ${formatarDuracao(minutosEntre(inicio, fim))}, ${dasHoras(horaDe(inicio))} ${asHoras(horaDe(fim))} do dia seguinte.`;
 }
 
 // O motivo da recusa para um início e um fim já resolvidos, ou null se valem.

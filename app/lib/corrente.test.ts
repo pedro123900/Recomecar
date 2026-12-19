@@ -176,6 +176,12 @@ describe("erroDeJanela: início e fim que o construtor recusa", () => {
     );
   });
 
+  test("virada de 12 h e 20 s é recusada: o limite não some no arredondamento para minutos", () => {
+    expect(
+      erroDeJanela("Momento C", "2099-01-01 12:00:00", "2099-01-02 00:00:20"),
+    ).toBe("Momento C ficaria com 12 h, das 12:00 às 00:00 do dia seguinte. Corrija o fim.");
+  });
+
   test("momento de mais de 12 h sem virar a meia-noite é aceito", () => {
     expect(
       erroDeJanela("Momento C", "2099-01-01 08:00:00", "2099-01-01 21:00:00"),
@@ -859,6 +865,23 @@ describe("a corrente não grava janela que o formulário recusaria", () => {
     expect(planejarEdicao(dia, { id: 1, horaInicio: "00:00", horaFim: "23:59" })).toEqual({
       ok: false,
       erro: "Nada foi salvo. Momento Z começaria em 03/01, fora deste dia.",
+    });
+  });
+
+  test("edição: seguinte gravado com segundos que passaria a virar o dia com 12 h e 20 s é recusada", () => {
+    const dia: MomentoCorrente[] = [
+      m(1, "Momento A", "08:00", "09:00"),
+      {
+        id: 2,
+        nome: "Momento B",
+        dia: "2099-01-01",
+        inicio: "2099-01-01 11:00:00",
+        fim: "2099-01-01 23:00:20",
+      },
+    ];
+    expect(planejarEdicao(dia, { id: 1, horaInicio: "08:00", horaFim: "10:00" })).toEqual({
+      ok: false,
+      erro: "Nada foi salvo. Momento B ficaria com 12 h, das 12:00 às 00:00 do dia seguinte.",
     });
   });
 
