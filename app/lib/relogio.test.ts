@@ -9,6 +9,7 @@ import {
   foraDoLimite,
   horaCorrigida,
   montarCameras,
+  gravacaoTerminada,
   mostrarResultado,
   passosDaResposta,
   previaDoAjuste,
@@ -756,13 +757,36 @@ describe("previaDoAjuste: para onde as fotos vão", () => {
 // Itens 2 e 4 da conferência do Pedro (20/12/2026): o resultado da ação anterior
 // não fica na tela quando outra prévia abre, e a câmera que some da lista não
 // deixa a pessoa numa página de câmera que não existe mais.
+// Achado do Gemini na conferência: com as horas gravadas e o re-tag falhando, a
+// resposta não traz `ok`, mas a gravação aconteceu. Sem contar esse caso como
+// terminada, a tela não limpa o endereço, a prévia é recalculada sobre o banco já
+// mudado e aparece um "Nada foi ajustado" logo abaixo do aviso de lugares
+// pendentes, dizendo o contrário dele.
+describe("gravacaoTerminada", () => {
+  it("dada a resposta de sucesso, a gravação terminou", () => {
+    expect(gravacaoTerminada({ ocioso: true, ok: true })).toBe(true);
+  });
+
+  it("dada a resposta que gravou as horas e não recalculou os lugares, a gravação terminou", () => {
+    expect(gravacaoTerminada({ ocioso: true, horasGravadas: true })).toBe(true);
+  });
+
+  it("dada uma recusa que não gravou nada, a gravação não terminou", () => {
+    expect(gravacaoTerminada({ ocioso: true })).toBe(false);
+  });
+
+  it("dada a resposta ainda carregando, a gravação não terminou", () => {
+    expect(gravacaoTerminada({ ocioso: false, ok: true })).toBe(false);
+  });
+});
+
 describe("mostrarResultado", () => {
   const estado = (campos: Partial<Parameters<typeof mostrarResultado>[0]> = {}) =>
     mostrarResultado({
       temResultado: true,
       dispensado: false,
       previaAberta: false,
-      respostaNova: false,
+      mesmaNavegacaoDoEnvio: false,
       mesmaNavegacaoDaGravacao: false,
       ...campos,
     });
@@ -779,8 +803,8 @@ describe("mostrarResultado", () => {
     expect(estado({ previaAberta: true })).toBe(false);
   });
 
-  it("dado o render em que a resposta da gravação chega, com a prévia ainda no endereço, o resultado aparece", () => {
-    expect(estado({ previaAberta: true, respostaNova: true })).toBe(true);
+  it("dado o render em que a resposta da gravação chega, com a prévia do envio ainda no endereço, o resultado aparece", () => {
+    expect(estado({ previaAberta: true, mesmaNavegacaoDoEnvio: true })).toBe(true);
   });
 
   it("dado o instante entre gravar e a tela limpar o endereço, o resultado continua à vista", () => {
@@ -791,7 +815,16 @@ describe("mostrarResultado", () => {
     // o endereço é o mesmo da prévia já gravada, mas a navegação é outra: foi a
     // pessoa clicando de novo em "Ver o que muda" com os campos preenchidos
     expect(
-      estado({ previaAberta: true, respostaNova: false, mesmaNavegacaoDaGravacao: false }),
+      estado({ previaAberta: true, mesmaNavegacaoDoEnvio: false, mesmaNavegacaoDaGravacao: false }),
+    ).toBe(false);
+  });
+
+  // Achado do CodeRabbit no PR #17: se a pessoa abre outra prévia antes de a
+  // resposta chegar, a resposta chega com essa prévia nova no endereço. O
+  // resultado não pode aparecer junto dela.
+  it("dada outra prévia aberta antes de a resposta chegar, o resultado não aparece junto dela", () => {
+    expect(
+      estado({ previaAberta: true, mesmaNavegacaoDoEnvio: false, mesmaNavegacaoDaGravacao: false }),
     ).toBe(false);
   });
 
@@ -837,19 +870,35 @@ describe("passosDaResposta", () => {
         respostaJaVista: false,
         previaAberta: false,
         temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: true,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: false });
   });
 
-  it("dada a resposta chegando com a prévia ainda aberta, a resposta é marcada como vista e o endereço é limpo", () => {
+  it("dada a resposta chegando com a prévia do envio ainda aberta, a resposta é marcada como vista e o endereço é limpo", () => {
     expect(
       passosDaResposta({
         gravado: true,
         respostaJaVista: false,
         previaAberta: true,
         temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: true,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: true });
+  });
+
+  // Achado do CodeRabbit no PR #17: limpar aqui apagaria a prévia que a pessoa
+  // abriu depois de confirmar, com os valores que ela digitou.
+  it("dada outra prévia aberta antes de a resposta chegar, o endereço dela não é limpo", () => {
+    expect(
+      passosDaResposta({
+        gravado: true,
+        respostaJaVista: false,
+        previaAberta: true,
+        temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: false,
+      }),
+    ).toEqual({ marcarVista: true, limparEndereco: false });
   });
 
   it("dada a resposta chegando na lista de câmeras, sem endereço para limpar, a resposta é marcada como vista e nada é limpo", () => {
@@ -859,6 +908,7 @@ describe("passosDaResposta", () => {
         respostaJaVista: false,
         previaAberta: true,
         temEnderecoLimpo: false,
+        mesmaNavegacaoDoEnvio: true,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: false });
   });
@@ -870,6 +920,7 @@ describe("passosDaResposta", () => {
         respostaJaVista: true,
         previaAberta: true,
         temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: true,
       }),
     ).toEqual({ marcarVista: false, limparEndereco: false });
   });
@@ -881,6 +932,7 @@ describe("passosDaResposta", () => {
         respostaJaVista: false,
         previaAberta: true,
         temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: true,
       }),
     ).toEqual({ marcarVista: false, limparEndereco: false });
   });

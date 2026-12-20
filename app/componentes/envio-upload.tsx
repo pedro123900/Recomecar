@@ -488,22 +488,26 @@ export function EnvioUpload({
       }
     }
     setFim(textoFimDoLote(enviados, falhas.size));
-    // Depois do envio o lote recomeça: fica só o que falhou (upload.ts), para
-    // enviar de novo. O que entrou e o que foi recusado na leitura saem.
-    setItens(loteQueSobrou(fila, falhas));
+    // Depois do envio o lote recomeça: ficam o que falhou e o que o envio nem
+    // tentou (upload.ts), que é a foto barrada pelo limite da data de captura,
+    // à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
+    const tentados = new Set(fila.map((i) => i.id));
+    const sobrou = loteQueSobrou(pendentes, falhas, tentados);
+    setItens(sobrou);
     setSelecao(new Set());
     // o que sobrou aparece inteiro: um filtro de antes do envio esconderia o
     // cartão do arquivo que falhou, com o motivo
     setMostrar("todos");
     ultimoClicado.current = null;
+    const ficaram = new Set(sobrou.map((i) => i.id));
     setDuracoes((d) =>
-      Object.fromEntries(Object.entries(d).filter(([id]) => falhas.has(Number(id)))),
+      Object.fromEntries(Object.entries(d).filter(([id]) => ficaram.has(Number(id)))),
     );
     for (const id of [...videos.current.keys()]) {
-      if (!falhas.has(id)) videos.current.delete(id);
+      if (!ficaram.has(id)) videos.current.delete(id);
     }
     setDeNovo(falhas.size > 0);
-    setFase(falhas.size > 0 ? "parado" : "vazio");
+    setFase(sobrou.length > 0 ? "parado" : "vazio");
     // Recarrega o acervo e o cronograma da tela: entrou arquivo, ou o servidor
     // recusou um lugar, e o seletor precisa mostrar os momentos de agora.
     if (enviados > 0 || lugarRecusado) aoEnviar();

@@ -149,6 +149,34 @@ export function textoRecusaLimite(
   return `${nome} não entra: com o ajuste de ${textoDiferenca(minutos)} de ${camera}, a foto de ${dataHoraBr(lidaEm)} cairia em ${dataHoraBr(cairiaEm)}, ${limite}, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
 }
 
+// O pedido de assinatura de um arquivo, montado pelo navegador. Fonte única do
+// formato: o servidor confere este corpo antes de assinar qualquer URL.
+export function pedidoDeAssinatura<E>(item: {
+  arquivo: { name: string; size: number };
+  mime: string;
+  exif: {
+    capturadaEm: string | null;
+    marca: string | null;
+    modelo: string | null;
+    serial: string | null;
+  };
+  escolha: E | null;
+}) {
+  return {
+    intent: "assinar" as const,
+    nome: item.arquivo.name,
+    mime: item.mime,
+    tamanho: item.arquivo.size,
+    escolha: item.escolha,
+    // o que a trava do limite confere no servidor: sem estes campos ela não
+    // teria o que conferir, e a foto seria assinada antes de qualquer recusa
+    capturadaEm: item.exif.capturadaEm,
+    marca: item.exif.marca,
+    modelo: item.exif.modelo,
+    serial: item.exif.serial,
+  };
+}
+
 // A recusa que o servidor devolve antes de assinar qualquer URL, pelos mesmos
 // dados que o cartão usou. Vale só para foto que segue o motor: com lugar
 // escolhido à mão ela entra, porque o lugar não depende da data.
@@ -509,12 +537,19 @@ export interface FalhaDoArquivo {
 // falharam, cada um com o motivo e com a marca que tinha. Lugar que o servidor
 // recusou sai do arquivo: ele volta a "sem lugar escolhido", e a tela mostra
 // para onde ele vai se a pessoa enviar de novo sem escolher outro.
+// O arquivo que o envio nem tentou fica no lote como estava: é a foto barrada
+// pelo limite da data de captura, que espera o lugar à mão (achado do CodeRabbit
+// no PR #17).
 export function loteQueSobrou<
   E,
   T extends { id: number; escolha: E | null; falha: string | null },
->(fila: T[], falhas: ReadonlyMap<number, FalhaDoArquivo>): T[] {
-  return fila
-    .filter((i) => falhas.has(i.id))
+>(
+  lote: T[],
+  falhas: ReadonlyMap<number, FalhaDoArquivo>,
+  tentados: ReadonlySet<number>,
+): T[] {
+  return lote
+    .filter((i) => falhas.has(i.id) || !tentados.has(i.id))
     .map((i) => {
       const falha = falhas.get(i.id);
       return {

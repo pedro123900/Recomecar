@@ -21,6 +21,7 @@ import {
   avisoSemSerie,
   destinoDepoisDeGravar,
   linhaDaCamera,
+  gravacaoTerminada,
   mostrarResultado,
   passosDaResposta,
   resultadoDispensado,
@@ -192,6 +193,7 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
   const fetcher = useFetcher<{
     ok?: boolean;
     cameraFora?: boolean;
+    horasGravadas?: boolean;
     linhas?: string[];
     erro?: string;
   }>();
@@ -233,7 +235,11 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
           pagina: enderecoDaCamera(escolhida),
           lista: caminhoDaRota,
         });
-  const gravado = fetcher.state === "idle" && fetcher.data?.ok === true;
+  const gravado = gravacaoTerminada({
+    ocioso: fetcher.state === "idle",
+    ok: fetcher.data?.ok,
+    horasGravadas: fetcher.data?.horasGravadas,
+  });
   const temPrevia = params.get("acao") !== null;
   const resposta = fetcher.data;
   // Quem decide se o resultado aparece é `mostrarResultado`; aqui só se juntam
@@ -242,12 +248,16 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
   // repete, que é o caso de reabrir a mesma prévia depois de gravar.
   const { key: chaveDaNavegacao } = useLocation();
   const chaveDaGravacao = useRef<string | null>(null);
+  // a navegação em que a confirmação saiu: só a prévia dela é limpa, e só nela o
+  // resultado convive com prévia no endereço
+  const chaveDoEnvio = useRef<string | null>(null);
   const dispensado = useRef<unknown>(null);
+  const mesmaNavegacaoDoEnvio = chaveDoEnvio.current === chaveDaNavegacao;
   const visivel = mostrarResultado({
     temResultado: gravado && resposta?.linhas !== undefined,
     dispensado: dispensado.current === resposta,
     previaAberta: temPrevia,
-    respostaNova: gravado && jaLimpo.current !== resposta,
+    mesmaNavegacaoDoEnvio,
     mesmaNavegacaoDaGravacao: chaveDaGravacao.current === chaveDaNavegacao,
   });
   const passos = passosDaResposta({
@@ -255,9 +265,17 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
     respostaJaVista: jaLimpo.current === resposta,
     previaAberta: temPrevia,
     temEnderecoLimpo: enderecoLimpo !== null,
+    mesmaNavegacaoDoEnvio,
   });
   useEffect(() => {
-    if (passos.marcarVista) jaLimpo.current = resposta;
+    if (passos.marcarVista) {
+      jaLimpo.current = resposta;
+      // A chave do envio é esquecida junto: senão, voltar pelo histórico àquela
+      // prévia faria o resultado reaparecer ao lado dela, já recalculada contra
+      // ele (achado do Gemini, 20/12/2026). O trecho entre gravar e a limpeza
+      // segue coberto por `chaveDaGravacao`, logo abaixo.
+      chaveDoEnvio.current = null;
+    }
     if (!passos.limparEndereco || enderecoLimpo === null) return;
     chaveDaGravacao.current = chaveDaNavegacao;
     navigate(enderecoLimpo, { replace: true });
@@ -328,7 +346,13 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
                   {previa.linhas.map((linha) => (
                     <p key={linha}>{linha}</p>
                   ))}
-                  <fetcher.Form method="post" action={acao}>
+                  <fetcher.Form
+                    method="post"
+                    action={acao}
+                    onSubmit={() => {
+                      chaveDoEnvio.current = chaveDaNavegacao;
+                    }}
+                  >
                     <CamposDaCamera camera={escolhida} />
                     <input
                       type="hidden"

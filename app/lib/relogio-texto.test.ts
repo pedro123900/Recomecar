@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   avisoSemSerie,
   linhaDaCamera,
+  textoLugaresPendentes,
   textoDiferenca,
   textoDoAjusteGuardado,
   textoForaDeCamera,
@@ -112,6 +113,15 @@ describe("linhaDaCamera", () => {
   it("dada uma câmera sem foto na edição, a linha diz isso", () => {
     expect(linhaDaCamera({ fotos: 0, primeira: null, ultima: null })).toBe(
       "Nenhuma foto nesta edição.",
+    );
+  });
+
+  // Achado do CodeRabbit no PR #17: a foto que entrou à mão com a hora
+  // corrigida fora do limite fica com capturada_em nula, e a câmera dela aparece
+  // na lista com contagem, mas sem extremos. Dizer "nenhuma foto" seria falso.
+  it("dada uma câmera com fotos, mas nenhuma com data no site, a linha traz a contagem e o motivo", () => {
+    expect(linhaDaCamera({ fotos: 3, primeira: null, ultima: null })).toBe(
+      "3 fotos, nenhuma com data no site: a hora corrigida não coube no limite da data de captura.",
     );
   });
 });
@@ -553,5 +563,26 @@ describe("textoPrevia: para onde as fotos vão", () => {
       "2 fotos entraram em Momento Gama.",
       "1 foto entrou em Evento Alfa, evento da Preparação.",
     ]);
+  });
+});
+
+// Achado do CodeRabbit no PR #17: as horas e os lugares não cabem no mesmo
+// commit do banco, porque o re-tag precisa ler as horas novas para recalcular.
+// Se o re-tag falhar depois da gravação, a tela diz o que ficou pendente e por
+// onde sair, em vez de anunciar um "Pronto" que mentiria sobre os lugares.
+describe("textoLugaresPendentes", () => {
+  it("dado que as horas foram gravadas e os lugares não, o aviso diz o que faltou e manda tirar o ajuste e fazer de novo", () => {
+    expect(textoLugaresPendentes("MarcaTeste ModeloTeste", false)).toBe(
+      "As horas de MarcaTeste ModeloTeste foram ajustadas, mas os lugares das fotos não mudaram: o site não conseguiu recalcular agora. Tire o ajuste e faça de novo.",
+    );
+  });
+
+  // Achado do Gemini na conferência: tirado o ajuste, não há ajuste a tirar, o
+  // link some da tela e `?acao=tirar` recusa. O aviso tem que apontar um
+  // caminho que exista sem ajuste guardado.
+  it("dado o ajuste tirado e os lugares pendentes, o aviso diz que as horas voltaram ao arquivo e manda fazer o ajuste de novo e tirar outra vez", () => {
+    expect(textoLugaresPendentes("MarcaTeste ModeloTeste", true)).toBe(
+      "As horas de MarcaTeste ModeloTeste voltaram à hora do arquivo, mas os lugares das fotos não mudaram: o site não conseguiu recalcular agora. Faça o ajuste de novo e tire outra vez.",
+    );
   });
 });

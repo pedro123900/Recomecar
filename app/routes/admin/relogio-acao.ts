@@ -7,6 +7,7 @@ import {
   atualizarHoras,
   gravarAjuste,
   textoPrevia,
+  textoLugaresPendentes,
   textoRecusaAjuste,
   textoTirarSemFoto,
   tituloDaCamera,
@@ -115,7 +116,19 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     return Response.json({ erro: textoRecusaAjuste({ motivo: "banco" }) });
   }
   // A hora mudou, então o lugar das fotos do motor muda junto, na mesma ação.
-  await aplicarRetag(db, retiro.id);
+  // Isto não cabe no batch de cima: o re-tag lê as horas novas para recalcular.
+  // Falhando aqui, a hora já está gravada e o lugar não: a tela diz o que ficou
+  // pendente, em vez de um "Pronto" com destinos que não aconteceram.
+  try {
+    await aplicarRetag(db, retiro.id);
+  } catch {
+    // `horasGravadas` diz à tela que a ação terminou mesmo sem "Pronto": a
+    // prévia sai do endereço e não volta recalculada contra este aviso.
+    return Response.json({
+      erro: textoLugaresPendentes(nome, previa.novoAjuste === 0),
+      horasGravadas: true,
+    });
+  }
 
   return Response.json({
     ok: true,

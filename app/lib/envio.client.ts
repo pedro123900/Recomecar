@@ -9,6 +9,7 @@ import type { RecusaLugar } from "./lugar";
 import { CACHE_IMUTAVEL, disposicaoAnexo } from "./midia";
 import {
   desfechoSemDestino,
+  pedidoDeAssinatura,
   textoEnviado,
   textoFalha,
   textoRecusaLugar,
@@ -120,13 +121,7 @@ export async function enviarArquivo(
   }
 
   // 2. Assinatura deste arquivo, com a escolha de lugar conferida no servidor.
-  const assinado = await acao({
-    intent: "assinar",
-    nome: arquivo.name,
-    mime,
-    tamanho: arquivo.size,
-    escolha: item.escolha,
-  });
+  const assinado = await acao(pedidoDeAssinatura(item));
   if (!assinado) return falhou({ tipo: "servidor" });
   if (typeof assinado.recusa === "string") {
     return {

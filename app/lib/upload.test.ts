@@ -25,6 +25,7 @@ import {
   textoFalha,
   textoFimDoLote,
   textoLugarNoCartao,
+  pedidoDeAssinatura,
   recusaDoLimiteNoEnvio,
   textoRecusaLimite,
   textoRecusaLugar,
@@ -514,6 +515,7 @@ describe("loteQueSobrou: o que fica na tela depois de uma rodada", () => {
     const sobrou = loteQueSobrou(
       fila,
       new Map([[2, { texto: "Não enviado: a conexão caiu.", lugarRecusado: false }]]),
+      new Set([1, 2, 3, 4]),
     );
     expect(sobrou).toEqual([
       { id: 2, escolha: { momentoId: 7 }, falha: "Não enviado: a conexão caiu." },
@@ -527,12 +529,28 @@ describe("loteQueSobrou: o que fica na tela depois de uma rodada", () => {
         [1, { texto: "Não enviado: Momento C não está mais no cronograma.", lugarRecusado: true }],
         [4, { texto: "Não enviado: a conexão caiu.", lugarRecusado: false }],
       ]),
+      new Set([1, 2, 3, 4]),
     );
     expect(sobrou.map((i) => [i.id, i.escolha])).toEqual([
       [1, null],
       [4, { momentoId: 6 }],
     ]);
     expect(sobrou[0].falha).toBe("Não enviado: Momento C não está mais no cronograma.");
+  });
+
+  // Achado do CodeRabbit no PR #17: a foto barrada pelo limite da data de
+  // captura não entra na fila do envio, e some do lote se a limpeza olhar só a
+  // fila. A decisão do Pedro é que ela fica no lote, sem precisar ser escolhida
+  // de novo, até ter lugar à mão.
+  test("dada uma foto barrada pelo limite ao lado de uma permitida, quando a permitida é enviada, a barrada continua no lote e sem motivo de falha", () => {
+    const sobrou = loteQueSobrou(fila, new Map(), new Set([1, 2, 4]));
+    expect(sobrou).toEqual([{ id: 3, escolha: null, falha: null }]);
+  });
+
+  test("dado um lote só de fotos barradas, quando nada é enviado, o lote inteiro continua", () => {
+    expect(loteQueSobrou(fila, new Map(), new Set()).map((i) => i.id)).toEqual([
+      1, 2, 3, 4,
+    ]);
   });
 });
 
@@ -765,6 +783,26 @@ describe("limite da data de captura no servidor", () => {
 
   test("dado um vídeo, que entra sempre sem data, o limite não se aplica", () => {
     expect(recusaDoLimiteNoEnvio("VID.MP4", "video", DA_CAMERA, AJUSTES, false)).toBeNull();
+  });
+
+  // Achado do CodeRabbit no PR #17: a trava do servidor só vale se o pedido de
+  // assinatura levar o que ela confere. Este teste amarra as duas pontas, em vez
+  // de chamar o helper com um corpo montado à mão.
+  test("dado o pedido de assinatura que o navegador monta, o servidor tem o que precisa para recusar a foto fora do limite", () => {
+    const pedido = pedidoDeAssinatura({
+      arquivo: { name: "IMG_0001.JPG", size: 2_000_000 },
+      mime: "image/jpeg",
+      exif: {
+        capturadaEm: "1970-01-01 00:30:00",
+        marca: "CamTeste",
+        modelo: "Alfa",
+        serial: null,
+      },
+      escolha: null,
+    });
+    expect(
+      recusaDoLimiteNoEnvio(pedido.nome, "foto", pedido, AJUSTES, false),
+    ).toContain("não entra");
   });
 
   test("dada uma foto sem data, o limite não se aplica", () => {

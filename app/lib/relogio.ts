@@ -705,23 +705,25 @@ export function tituloDaCamera(camera: {
 // conferência do Pedro, 20/12/2026).
 //
 // Esse caminho tem dois trechos, e o resultado tem que aparecer nos dois:
-// `respostaNova` é o render em que a resposta da gravação chega, antes de a tela
-// pedir a limpeza, e `mesmaNavegacaoDaGravacao` é o que vem depois, enquanto a
-// tela ainda estiver na entrada de histórico em que gravou. Comparar endereço
-// não serve: reabrir a MESMA prévia depois de gravar dá o mesmo endereço, e o
+// `mesmaNavegacaoDoEnvio` é o trecho em que a tela ainda está na prévia de onde
+// saiu a confirmação, e `mesmaNavegacaoDaGravacao`, o que vem depois, enquanto
+// ela estiver na entrada de histórico em que gravou. Comparar endereço não
+// serve: reabrir a MESMA prévia depois de gravar dá o mesmo endereço, e o
 // resultado velho reapareceria ao lado da prévia nova (achados do Codex e do
-// Gemini, 20/12/2026). `dispensado` guarda o resultado que já saiu da tela por
-// causa de uma prévia, para ele não voltar quando a prévia é cancelada.
+// Gemini, 20/12/2026). Pela chave do envio, a prévia que a pessoa abriu antes
+// de a resposta chegar também não recebe o resultado (CodeRabbit, PR #17).
+// `dispensado` guarda o resultado que já saiu da tela por causa de uma prévia,
+// para ele não voltar quando a prévia é cancelada.
 export function mostrarResultado(estado: {
   temResultado: boolean;
   dispensado: boolean;
   previaAberta: boolean;
-  respostaNova: boolean;
+  mesmaNavegacaoDoEnvio: boolean;
   mesmaNavegacaoDaGravacao: boolean;
 }): boolean {
   if (!estado.temResultado || estado.dispensado) return false;
   if (!estado.previaAberta) return true;
-  return estado.respostaNova || estado.mesmaNavegacaoDaGravacao;
+  return estado.mesmaNavegacaoDoEnvio || estado.mesmaNavegacaoDaGravacao;
 }
 
 // O que a tela faz quando a resposta da gravação chega: marcar a resposta como
@@ -738,12 +740,16 @@ export function passosDaResposta(estado: {
   respostaJaVista: boolean;
   previaAberta: boolean;
   temEnderecoLimpo: boolean;
+  mesmaNavegacaoDoEnvio: boolean;
 }): { marcarVista: boolean; limparEndereco: boolean } {
   if (!estado.gravado || estado.respostaJaVista)
     return { marcarVista: false, limparEndereco: false };
   return {
     marcarVista: true,
-    limparEndereco: estado.previaAberta && estado.temEnderecoLimpo,
+    // só a prévia de onde saiu a confirmação é limpa: a que a pessoa abriu
+    // depois, com valores digitados, fica como está (CodeRabbit, PR #17)
+    limparEndereco:
+      estado.previaAberta && estado.temEnderecoLimpo && estado.mesmaNavegacaoDoEnvio,
   };
 }
 
@@ -788,8 +794,12 @@ export function linhaDaCamera(camera: {
   primeira: string | null;
   ultima: string | null;
 }): string {
-  if (camera.fotos === 0 || camera.primeira === null || camera.ultima === null) {
-    return "Nenhuma foto nesta edição.";
+  if (camera.fotos === 0) return "Nenhuma foto nesta edição.";
+  // Contagem sem extremos: as fotos estão na câmera, mas nenhuma tem hora no
+  // site, porque a hora corrigida não coube no limite (achado do CodeRabbit no
+  // PR #17: dizer "nenhuma foto" seria falso).
+  if (camera.primeira === null || camera.ultima === null) {
+    return `${fotos(camera.fotos)}, nenhuma com data no site: a hora corrigida não coube no limite da data de captura.`;
   }
   const intervalo =
     camera.primeira === camera.ultima
@@ -1022,6 +1032,38 @@ export type RecusaAjuste =
   | { motivo: "fora-do-limite"; minutos: number; lidaEm: string; cairiaEm: string }
   | { motivo: "previa-velha" }
   | { motivo: "banco" };
+
+// As horas e os lugares não cabem no mesmo commit do banco: o re-tag precisa ler
+// as horas novas para recalcular, e é a única fonte do cálculo. Se ele falhar
+// depois da gravação, a hora está nova e o lugar continua o antigo: a tela diz
+// isso, em vez de um "Pronto" que mentiria sobre os destinos, e aponta a saída,
+// que é tirar o ajuste e fazer de novo, porque tirar roda o re-tag outra vez
+// (achado do CodeRabbit no PR #17).
+export function textoLugaresPendentes(camera: string, tirou: boolean): string {
+  // Tirado o ajuste, não há ajuste a tirar: o link some da tela e `?acao=tirar`
+  // recusa. O caminho que sobra é fazer o ajuste de novo, que recalcula ao
+  // gravar, e tirar outra vez (achado do Gemini, 20/12/2026).
+  const oQueAconteceu = tirou
+    ? `As horas de ${camera} voltaram à hora do arquivo`
+    : `As horas de ${camera} foram ajustadas`;
+  const saida = tirou
+    ? "Faça o ajuste de novo e tire outra vez."
+    : "Tire o ajuste e faça de novo.";
+  return `${oQueAconteceu}, mas os lugares das fotos não mudaram: o site não conseguiu recalcular agora. ${saida}`;
+}
+
+// Quando a tela pode tratar a ação como terminada e limpar a prévia do endereço.
+// Vale também com o re-tag falhado: as horas entraram, e deixar a prévia no
+// endereço faria o loader recalculá-la sobre o banco já mudado e mostrar um
+// "Nada foi ajustado" logo abaixo do aviso de lugares pendentes (achado do
+// Gemini, 20/12/2026).
+export function gravacaoTerminada(resposta: {
+  ocioso: boolean;
+  ok?: boolean;
+  horasGravadas?: boolean;
+}): boolean {
+  return resposta.ocioso && (resposta.ok === true || resposta.horasGravadas === true);
+}
 
 const NADA = "Nada foi ajustado.";
 
