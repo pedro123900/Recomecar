@@ -5,6 +5,7 @@ import {
   useFetcher,
   useLocation,
   useNavigate,
+  useNavigation,
   useSearchParams,
 } from "react-router";
 import type { Route } from "./+types/relogio";
@@ -247,6 +248,7 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
   // prévia nova: ela muda a cada navegação, inclusive quando o endereço se
   // repete, que é o caso de reabrir a mesma prévia depois de gravar.
   const { key: chaveDaNavegacao } = useLocation();
+  const navegacao = useNavigation();
   const chaveDaGravacao = useRef<string | null>(null);
   // a navegação em que a confirmação saiu: só a prévia dela é limpa, e só nela o
   // resultado convive com prévia no endereço
@@ -266,6 +268,7 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
     previaAberta: temPrevia,
     temEnderecoLimpo: enderecoLimpo !== null,
     mesmaNavegacaoDoEnvio,
+    navegacaoPendente: navegacao.state !== "idle",
   });
   useEffect(() => {
     if (passos.marcarVista) {
@@ -286,6 +289,7 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
     resposta,
     navigate,
     chaveDaNavegacao,
+    navegacao.state,
   ]);
   // O resultado que já saiu da tela por causa de uma prévia fica dispensado, e
   // não volta quando essa prévia é cancelada. Fora de prévia, a chave da

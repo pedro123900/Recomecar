@@ -251,6 +251,31 @@ export function horasDoRegistro(
   };
 }
 
+// A exigência de lugar à mão conferida de novo, agora no registro: entre assinar
+// e gravar, inclusive durante os PUTs, o ajuste da câmera pode ter mudado e
+// jogado a hora da foto para fora do limite. Sem esta conferência ela entraria
+// em Geral, sem a escolha que a decisão do Pedro exige (achado do CodeRabbit no
+// PR #17). Foto sem data no arquivo não entra aqui: essa vai para Geral por
+// regra, não por limite.
+export function limiteImpedeRegistro(estado: {
+  tipo: "foto" | "video";
+  temLugarEscolhido: boolean;
+  horas: { arquivo: string | null; corrigida: string | null };
+}): boolean {
+  return (
+    estado.tipo === "foto" &&
+    !estado.temLugarEscolhido &&
+    estado.horas.arquivo !== null &&
+    estado.horas.corrigida === null
+  );
+}
+
+// A frase vai no cartão do arquivo, que já mostra o nome dele: aqui basta a
+// câmera, o que aconteceu e o próximo passo.
+export function textoRecusaLimiteNoRegistro(camera: string): string {
+  return `A foto não entra: o ajuste de ${camera} mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
+}
+
 // Para onde o arquivo vai (cartão, antes do envio) ou foi (status, depois).
 export type Destino =
   | { tipo: "momento"; nome: string; dia: string | null; manual: boolean }
@@ -417,6 +442,10 @@ export function desfechoSemDestino(
   if (ehDestino(destino)) {
     return { ok: true, texto: textoEnviado(destino, nomeDoMomentoEscolhido) };
   }
+  // O servidor pode ter recusado o registro com um motivo (o limite da data de
+  // captura, conferido de novo antes do INSERT): esse motivo diz mais do que a
+  // frase de falha genérica, e é o que a pessoa precisa para resolver.
+  if (typeof gravado?.erro === "string") return { ok: false, texto: gravado.erro };
   return {
     ok: false,
     texto: textoFalha(gravado ? { tipo: "banco" } : { tipo: "servidor" }),

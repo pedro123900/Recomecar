@@ -741,7 +741,13 @@ export function passosDaResposta(estado: {
   previaAberta: boolean;
   temEnderecoLimpo: boolean;
   mesmaNavegacaoDoEnvio: boolean;
+  navegacaoPendente: boolean;
 }): { marcarVista: boolean; limparEndereco: boolean } {
+  // Com navegação em curso, nada ainda: a chave de `useLocation` só troca quando
+  // ela termina, e agir agora limparia o endereço pela chave antiga, cancelando
+  // a prévia que está carregando (CodeRabbit, PR #17). Terminada a navegação, o
+  // efeito roda de novo e decide com a chave de agora.
+  if (estado.navegacaoPendente) return { marcarVista: false, limparEndereco: false };
   if (!estado.gravado || estado.respostaJaVista)
     return { marcarVista: false, limparEndereco: false };
   return {

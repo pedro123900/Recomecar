@@ -12,6 +12,8 @@ import {
   avisosDoLote,
   contarMidia,
   desfechoSemDestino,
+  limiteImpedeRegistro,
+  textoRecusaLimiteNoRegistro,
   destinoGravado,
   formatarDuracaoDeVideo,
   formatarTamanho,
@@ -452,6 +454,59 @@ describe("aplicarEscolha: o lugar vai só para o que está selecionado e à vist
   });
 });
 
+// Achado do CodeRabbit no PR #17, terceiro ciclo: a exigência de lugar à mão era
+// conferida só na assinatura. Se o ajuste da câmera mudar entre assinar e
+// gravar, inclusive durante os PUTs, a foto chegaria ao registro com a hora
+// corrigida fora do limite e entraria em Geral, sem a escolha que a decisão do
+// Pedro exige. A conferência se repete antes do INSERT.
+describe("limiteImpedeRegistro", () => {
+  const horas = { arquivo: "1970-01-01 00:30:00", corrigida: null };
+
+  test("dada uma foto que segue o motor e cuja hora corrigida não cabe no limite, o registro é impedido", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "foto", temLugarEscolhido: false, horas }),
+    ).toBe(true);
+  });
+
+  test("dada a mesma foto com lugar escolhido à mão, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "foto", temLugarEscolhido: true, horas }),
+    ).toBe(false);
+  });
+
+  test("dada uma foto sem data no arquivo, que vai para Geral, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({
+        tipo: "foto",
+        temLugarEscolhido: false,
+        horas: { arquivo: null, corrigida: null },
+      }),
+    ).toBe(false);
+  });
+
+  test("dado um vídeo, que entra sempre sem data, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "video", temLugarEscolhido: false, horas }),
+    ).toBe(false);
+  });
+
+  test("dada uma foto dentro do limite, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({
+        tipo: "foto",
+        temLugarEscolhido: false,
+        horas: { arquivo: "2099-09-26 10:00:00", corrigida: "2099-09-26 22:00:00" },
+      }),
+    ).toBe(false);
+  });
+
+  test("a recusa diz qual câmera mudou e manda escolher o lugar à mão", () => {
+    expect(textoRecusaLimiteNoRegistro("MarcaTeste ModeloTeste")).toBe(
+      "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    );
+  });
+});
+
 describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () => {
   const NO_MOMENTO = { tipo: "momento", nome: "Momento A", dia: "Dia 2", manual: true };
 
@@ -473,6 +528,20 @@ describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () =
       ok: true,
       texto:
         "Enviado: Dia 2, sem momento, à mão. Momento A saiu do cronograma durante o envio.",
+    });
+  });
+
+  test("o gravar recusou com um motivo e nada ficou no banco: o cartão mostra o motivo do servidor", () => {
+    expect(
+      desfechoSemDestino(
+        { erro: "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente." },
+        { ok: true },
+        null,
+      ),
+    ).toEqual({
+      ok: false,
+      texto:
+        "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
     });
   });
 

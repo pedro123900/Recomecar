@@ -871,6 +871,7 @@ describe("passosDaResposta", () => {
         previaAberta: false,
         temEnderecoLimpo: true,
         mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: false });
   });
@@ -883,6 +884,7 @@ describe("passosDaResposta", () => {
         previaAberta: true,
         temEnderecoLimpo: true,
         mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: true });
   });
@@ -897,6 +899,7 @@ describe("passosDaResposta", () => {
         previaAberta: true,
         temEnderecoLimpo: true,
         mesmaNavegacaoDoEnvio: false,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: false });
   });
@@ -909,8 +912,27 @@ describe("passosDaResposta", () => {
         previaAberta: true,
         temEnderecoLimpo: false,
         mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: true, limparEndereco: false });
+  });
+
+  // Achado do CodeRabbit no PR #17, terceiro ciclo: a chave de `useLocation` só
+  // troca quando a navegação termina. Agindo com a navegação em curso, a tela
+  // limparia o endereço pela chave antiga e cancelaria a prévia que está
+  // carregando. Com a navegação parada, o efeito roda de novo e decide com a
+  // chave de agora.
+  it("dada uma navegação ainda em curso, nada acontece até ela terminar", () => {
+    expect(
+      passosDaResposta({
+        gravado: true,
+        respostaJaVista: false,
+        previaAberta: true,
+        temEnderecoLimpo: true,
+        mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: true,
+      }),
+    ).toEqual({ marcarVista: false, limparEndereco: false });
   });
 
   it("dada a resposta já vista, nada acontece de novo", () => {
@@ -921,6 +943,7 @@ describe("passosDaResposta", () => {
         previaAberta: true,
         temEnderecoLimpo: true,
         mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: false, limparEndereco: false });
   });
@@ -933,6 +956,7 @@ describe("passosDaResposta", () => {
         previaAberta: true,
         temEnderecoLimpo: true,
         mesmaNavegacaoDoEnvio: true,
+        navegacaoPendente: false,
       }),
     ).toEqual({ marcarVista: false, limparEndereco: false });
   });

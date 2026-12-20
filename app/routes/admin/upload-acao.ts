@@ -17,15 +17,17 @@ import { conferirEscolha, lugarDoRegistro, resolverLugar } from "~/lib/lugar";
 import type { EventoDia, JanelaMomento } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
-import { ajusteDaFoto } from "~/lib/relogio";
+import { ajusteDaFoto, tituloDaCamera } from "~/lib/relogio";
 import { lerAjustes } from "~/lib/relogio.server";
 import { ulid } from "~/lib/ulid";
 import {
   destinoGravado,
   horasDoRegistro,
   lerDadosDaFoto,
+  limiteImpedeRegistro,
   recusaDoLimiteNoEnvio,
   recusaPorTamanho,
+  textoRecusaLimiteNoRegistro,
 } from "~/lib/upload";
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -201,6 +203,28 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         dados.serial,
       );
       const horas = horasDoRegistro(dados.capturadaEm, minutos);
+      // A exigência de lugar à mão conferida de novo: o ajuste da câmera pode
+      // ter mudado entre assinar e gravar, inclusive durante os PUTs, e a foto
+      // entraria em Geral sem a escolha que a regra exige. Recusando aqui, o
+      // navegador apaga do R2 o que este arquivo subiu e o cartão diz por quê
+      // (achado do CodeRabbit no PR #17).
+      if (
+        limiteImpedeRegistro({
+          tipo: bilhete.tipo,
+          temLugarEscolhido: bilhete.lugar !== null,
+          horas,
+        })
+      ) {
+        return Response.json({
+          erro: textoRecusaLimiteNoRegistro(
+            tituloDaCamera({
+              marca: dados.marca ?? "",
+              modelo: dados.modelo ?? "",
+              serial: dados.serial,
+            }),
+          ),
+        });
+      }
       const lugar = resolverLugar(
         bilhete.lugar,
         horas.corrigida,

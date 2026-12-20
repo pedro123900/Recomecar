@@ -22,6 +22,7 @@ import {
   type GrupoDeCamera,
 } from "./relogio";
 import { contarForaDeCamera, montarPrevia } from "./relogio.server";
+import { SQL_RETAG } from "./retag.server";
 import { horasDoRegistro } from "./upload";
 
 function bancoDeTeste(): DatabaseSync {
@@ -698,5 +699,56 @@ describe("montarPrevia: nomes dos destinos", () => {
     if (!r.ok || r.semFoto) throw new Error("a prévia tinha que sair");
     expect(r.previa.entraNaPreparacao).toEqual([{ eventoId, fotos: 1 }]);
     expect(r.nomes.eventos[eventoId]).toBe("Evento Alfa");
+  });
+});
+
+// Achado do CodeRabbit no PR #17, terceiro ciclo: o re-tag lê as fotos de uma
+// edição e grava depois, por id. O SQLite reusa o id da última linha apagada,
+// então, entre a leitura e a escrita, o id lido pode ter passado a uma foto
+// nova, até de outra edição. A edição na condição limita o alcance.
+describe("SQL_RETAG: até onde a escrita do re-tag alcança", () => {
+  it("dada uma foto de outra edição com o id que o re-tag calculou, a escrita não a alcança", () => {
+    const db = bancoDeTeste();
+    plantarRetiro(db, 1, "99-recomecar");
+    plantarRetiro(db, 2, "98-recomecar");
+    const daOutra = plantarFoto(db, {
+      retiroId: 2,
+      capturada: "2099-09-26 10:00:00",
+      marca: "MarcaTeste",
+      modelo: "ModeloTeste",
+    });
+    const momento = plantarMomento(db, {
+      retiroId: 1,
+      nome: "Momento Alfa",
+      dia: "2099-09-26",
+      inicio: "2099-09-26 09:00:00",
+      fim: "2099-09-26 12:00:00",
+    });
+    // a escrita sai do re-tag da edição 1, com o id que agora é da edição 2
+    const fora = db.prepare(SQL_RETAG).run(momento, null, daOutra, 1);
+    expect(fora.changes).toBe(0);
+    const linha = db
+      .prepare("SELECT momento_id FROM fotos WHERE id = ?")
+      .get(daOutra) as { momento_id: number | null };
+    expect(linha.momento_id).toBeNull();
+  });
+
+  it("dada uma foto da própria edição, a escrita alcança", () => {
+    const db = bancoDeTeste();
+    plantarRetiro(db, 1, "99-recomecar");
+    const propria = plantarFoto(db, {
+      retiroId: 1,
+      capturada: "2099-09-26 10:00:00",
+      marca: "MarcaTeste",
+      modelo: "ModeloTeste",
+    });
+    const momento = plantarMomento(db, {
+      retiroId: 1,
+      nome: "Momento Alfa",
+      dia: "2099-09-26",
+      inicio: "2099-09-26 09:00:00",
+      fim: "2099-09-26 12:00:00",
+    });
+    expect(db.prepare(SQL_RETAG).run(momento, null, propria, 1).changes).toBe(1);
   });
 });
