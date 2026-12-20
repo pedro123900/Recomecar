@@ -5,6 +5,12 @@
 import { chavesDerivadas } from "./chaves-r2";
 import type { FaixaDia } from "./faixas";
 import { urlMidia } from "./midia";
+import {
+  ehTurno,
+  recorteDoTurno,
+  turnosDoDia,
+  type Turno,
+} from "./turnos";
 
 const DIAS_SEMANA = [
   "domingo",
@@ -196,6 +202,7 @@ export function diasDoRetiro(retiro: {
 // tempo, com ordem manual — excludente com tudo, inclusive com o evento.
 export interface FiltrosGrade {
   dia?: OrdinalDia;
+  turno?: Turno;
   momento?: number | "geral";
   musica?: string;
   evento?: number;
@@ -207,6 +214,7 @@ export interface FiltrosGrade {
 export function analisarFiltros(
   brutos: {
     dia?: string;
+    turno?: string;
     momento?: string;
     musica?: string;
     evento?: string;
@@ -223,6 +231,15 @@ export function analisarFiltros(
   const filtros: FiltrosGrade = {};
   if (brutos.dia && dias.some((d) => d.ordinal === brutos.dia)) {
     filtros.dia = brutos.dia as OrdinalDia;
+    // turno só vale junto do dia, e só um turno que o dia tem (o dia 1 é todo
+    // Noite: manhã e tarde nele são descartadas como valor inválido)
+    if (
+      brutos.turno &&
+      ehTurno(brutos.turno) &&
+      turnosDoDia(filtros.dia).includes(brutos.turno)
+    ) {
+      filtros.turno = brutos.turno;
+    }
   }
   if (brutos.momento === "geral") {
     filtros.momento = "geral";
@@ -262,6 +279,25 @@ export function condicoesGrade(
       binds.push(data, filtros.dia);
     }
   }
+  if (filtros.dia && filtros.turno) {
+    // Turno é do momento (foto sem momento não tem turno): m.dia = ? já exige
+    // momento, e o recorte de m.inicio sai de turnos.ts, a mesma fonte do
+    // agrupamento da pasta do dia.
+    const data = dias.find((d) => d.ordinal === filtros.dia)!.data;
+    const recorte = recorteDoTurno(filtros.dia, data, filtros.turno);
+    if (recorte) {
+      partes.push("m.dia = ?");
+      binds.push(data);
+      if (recorte.de) {
+        partes.push("m.inicio >= ?");
+        binds.push(recorte.de);
+      }
+      if (recorte.ate) {
+        partes.push("m.inicio < ?");
+        binds.push(recorte.ate);
+      }
+    }
+  }
   if (filtros.momento === "geral") {
     partes.push("f.momento_id IS NULL AND f.evento_id IS NULL");
   } else if (typeof filtros.momento === "number") {
@@ -277,6 +313,50 @@ export function condicoesGrade(
     binds.push(filtros.evento);
   }
   return { sql: partes.join(" AND "), binds };
+}
+
+// Mudanças na query ao clicar num chip da grade: toda troca volta à página 1
+// e fecha o lightbox. Evento (Preparação) e álbum (curadoria) são excludentes
+// com tudo, inclusive entre si: ligar um desliga todos os outros. O turno
+// depende do dia: mexer no dia tira o turno; trocar o momento o mantém (os
+// dois se combinam).
+export function mudancasDoFiltro(
+  chave: string,
+  valor: string | null,
+): Record<string, string | null> {
+  if (chave === "evento" || chave === "album") {
+    return {
+      evento: null,
+      album: null,
+      [chave]: valor,
+      dia: null,
+      turno: null,
+      momento: null,
+      musica: null,
+      pagina: null,
+      foto: null,
+    };
+  }
+  return {
+    [chave]: valor,
+    ...(chave === "dia" ? { turno: null } : {}),
+    evento: null,
+    album: null,
+    pagina: null,
+    foto: null,
+  };
+}
+
+// Chips do grupo Turno: só com um dia ligado; os turnos do dia que têm foto e,
+// sempre, o turno ativo (para poder ser tirado), na ordem Manhã, Tarde, Noite.
+// Só turnos que o dia tem: no dia 1, só Noite.
+export function turnosDosChips(
+  dia: OrdinalDia | undefined,
+  comFoto: Turno[],
+  ativo: Turno | undefined,
+): Turno[] {
+  if (!dia) return [];
+  return turnosDoDia(dia).filter((t) => comFoto.includes(t) || t === ativo);
 }
 
 export const FOTOS_POR_PAGINA = 120;
