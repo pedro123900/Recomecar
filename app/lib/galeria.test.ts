@@ -7,8 +7,10 @@ import {
   dataPorExtensoPtBr,
   diasDoRetiro,
   itemGaleria,
+  mudancasDoFiltro,
   paginar,
   textoAlternativo,
+  turnosDosChips,
   type LinhaFotoGaleria,
 } from "./galeria";
 
@@ -467,5 +469,150 @@ describe("blocosLinhaDoTempo", () => {
 
   test("momento sem contagem registrada conta como zero", () => {
     expect(blocosLinhaDoTempo(momentos, {})).toEqual([]);
+  });
+});
+
+// Turnos nas pastas (decisão do Pedro em 17/12/2026): ?turno= só vale junto
+// de ?dia=, com um turno que o dia tem; o recorte sai de turnos.ts.
+describe("filtro de turno", () => {
+  const dias = diasDoRetiro(RETIRO_DIAS);
+  const faixas = [
+    { data: "2099-09-26", inicio: "2099-09-26 08:00:00", fim: "2099-09-27 08:00:00" },
+  ];
+
+  test("dado ?dia=dia-2&turno=manha, então os filtros trazem dia e turno", () => {
+    expect(analisarFiltros({ dia: "dia-2", turno: "manha" }, dias)).toEqual({
+      dia: "dia-2",
+      turno: "manha",
+    });
+  });
+
+  test("dado ?turno=noite sem dia, então os filtros ficam vazios", () => {
+    expect(analisarFiltros({ turno: "noite" }, dias)).toEqual({});
+  });
+
+  test("dado ?dia=dia-2&turno=madrugada, então só o dia fica", () => {
+    expect(analisarFiltros({ dia: "dia-2", turno: "madrugada" }, dias)).toEqual({
+      dia: "dia-2",
+    });
+  });
+
+  test("dado ?dia=dia-1 com manhã ou tarde, então só o dia fica; com noite, o turno fica", () => {
+    expect(analisarFiltros({ dia: "dia-1", turno: "manha" }, dias)).toEqual({ dia: "dia-1" });
+    expect(analisarFiltros({ dia: "dia-1", turno: "tarde" }, dias)).toEqual({ dia: "dia-1" });
+    expect(analisarFiltros({ dia: "dia-1", turno: "noite" }, dias)).toEqual({
+      dia: "dia-1",
+      turno: "noite",
+    });
+  });
+
+  test("dado ?dia=pre&turno=manha num retiro sem pré-retiro, então os filtros ficam vazios", () => {
+    const semPre = diasDoRetiro({ ...RETIRO_DIAS, data_pre: null });
+    expect(analisarFiltros({ dia: "pre", turno: "manha" }, semPre)).toEqual({});
+  });
+
+  test("dado evento ou álbum com dia e turno, então só o evento ou o álbum fica", () => {
+    expect(
+      analisarFiltros({ evento: "5", dia: "dia-2", turno: "noite" }, dias),
+    ).toEqual({ evento: 5 });
+    expect(
+      analisarFiltros({ album: "7", dia: "dia-2", turno: "noite" }, dias),
+    ).toEqual({ album: 7 });
+  });
+
+  test("dado o dia 2 com o turno manhã, então a condição exige momento do dia que começa antes de 12:00", () => {
+    const cond = condicoesGrade({ dia: "dia-2", turno: "manha" }, faixas, dias);
+    expect(cond.sql.endsWith(" AND m.dia = ? AND m.inicio < ?")).toBe(true);
+    expect(cond.binds.slice(-2)).toEqual(["2099-09-26", "2099-09-26 12:00:00"]);
+  });
+
+  test("dado o dia 2 com a tarde, então de 12:00 até antes de 18:00; com a noite, de 18:00 sem teto", () => {
+    const tarde = condicoesGrade({ dia: "dia-2", turno: "tarde" }, faixas, dias);
+    expect(tarde.sql.endsWith(" AND m.dia = ? AND m.inicio >= ? AND m.inicio < ?")).toBe(true);
+    expect(tarde.binds.slice(-3)).toEqual([
+      "2099-09-26",
+      "2099-09-26 12:00:00",
+      "2099-09-26 18:00:00",
+    ]);
+    const noite = condicoesGrade({ dia: "dia-2", turno: "noite" }, faixas, dias);
+    expect(noite.sql.endsWith(" AND m.dia = ? AND m.inicio >= ?")).toBe(true);
+    expect(noite.binds.slice(-2)).toEqual(["2099-09-26", "2099-09-26 18:00:00"]);
+  });
+
+  test("dado o dia 1 com a noite, então a condição exige momento do dia, sem corte de hora", () => {
+    const cond = condicoesGrade({ dia: "dia-1", turno: "noite" }, [], dias);
+    expect(cond.sql).toBe(
+      "(m.dia = ? OR (f.momento_id IS NULL AND f.dia_manual = ?)) AND m.dia = ?",
+    );
+    expect(cond.binds).toEqual(["2099-09-25", "dia-1", "2099-09-25"]);
+  });
+
+  test("dados turno e momento, então os dois entram com AND", () => {
+    const cond = condicoesGrade(
+      { dia: "dia-2", turno: "manha", momento: 14 },
+      faixas,
+      dias,
+    );
+    expect(cond.sql.endsWith(" AND m.dia = ? AND m.inicio < ? AND f.momento_id = ?")).toBe(true);
+    expect(cond.binds.at(-1)).toBe(14);
+  });
+
+  test("dado um filtro com turno e sem dia, então o turno é ignorado", () => {
+    expect(condicoesGrade({ turno: "noite" }, faixas, dias)).toEqual({
+      sql: "",
+      binds: [],
+    });
+  });
+});
+
+describe("mudancasDoFiltro (URL dos chips)", () => {
+  test("ligar, tirar ou trocar o dia tira o turno", () => {
+    expect(mudancasDoFiltro("dia", "dia-2").turno).toBeNull();
+    expect(mudancasDoFiltro("dia", null).turno).toBeNull();
+  });
+
+  test("ligar evento ou álbum tira o turno", () => {
+    expect(mudancasDoFiltro("evento", "5").turno).toBeNull();
+    expect(mudancasDoFiltro("album", "7").turno).toBeNull();
+  });
+
+  test("trocar o turno mantém o dia; trocar o momento mantém o turno", () => {
+    const turno = mudancasDoFiltro("turno", "tarde");
+    expect(turno.turno).toBe("tarde");
+    expect("dia" in turno).toBe(false);
+    expect("turno" in mudancasDoFiltro("momento", "14")).toBe(false);
+  });
+
+  test("toda troca volta à página 1 e fecha o lightbox", () => {
+    for (const chave of ["dia", "turno", "momento", "musica", "evento", "album"]) {
+      const m = mudancasDoFiltro(chave, "x");
+      expect(m.pagina).toBeNull();
+      expect(m.foto).toBeNull();
+    }
+  });
+});
+
+describe("turnosDosChips", () => {
+  test("sem dia, nenhum chip", () => {
+    expect(turnosDosChips(undefined, ["manha"], undefined)).toEqual([]);
+  });
+
+  test("dado o dia 2 com fotos de manhã e de noite, então Manhã e Noite", () => {
+    expect(turnosDosChips("dia-2", ["manha", "noite"], undefined)).toEqual([
+      "manha",
+      "noite",
+    ]);
+  });
+
+  test("dado o dia 1, então só Noite, mesmo que manhã ou tarde cheguem na lista", () => {
+    expect(turnosDosChips("dia-1", ["manha", "noite"], "tarde")).toEqual(["noite"]);
+  });
+
+  test("dado ?turno=tarde ativo sem foto na tarde, então Manhã, Tarde e Noite, em ordem", () => {
+    expect(turnosDosChips("dia-2", ["manha", "noite"], "tarde")).toEqual([
+      "manha",
+      "tarde",
+      "noite",
+    ]);
   });
 });

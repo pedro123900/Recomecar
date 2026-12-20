@@ -9,9 +9,11 @@ import { faixasDosDias, type FaixaDia } from "./faixas";
 import {
   diasDoRetiro,
   itemGaleria,
+  type DiaDoRetiro,
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "./galeria";
+import { agruparPorTurno, type GrupoDoTurno } from "./turnos";
 import type { Retiro } from "./tipos";
 
 // Exclusividade (Bloco C, decisão fechada): foto em álbum exclusivo sai de
@@ -194,4 +196,18 @@ export async function momentosDoDiaComFotos(
     .bind(retiro.id, dia)
     .all<{ id: number; nome: string; inicio: string; total: number }>();
   return results;
+}
+
+// Turnos da pasta do dia (e dos chips de turno da grade): os mesmos momentos
+// com foto, agrupados por turnoDoMomento. Sem SQL próprio: a exclusão de
+// álbum exclusivo vem de SQL_MOMENTOS_DO_DIA.
+export async function turnosDoDiaComFotos(
+  db: D1Database,
+  retiro: Retiro,
+  dia: DiaDoRetiro,
+): Promise<
+  GrupoDoTurno<{ id: number; nome: string; inicio: string; total: number }>[]
+> {
+  const momentos = await momentosDoDiaComFotos(db, retiro, dia.data);
+  return agruparPorTurno(dia.ordinal, dia.data, momentos);
 }

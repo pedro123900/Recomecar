@@ -16,7 +16,9 @@ import {
   condicoesGrade,
   diasDoRetiro,
   itemGaleria,
+  mudancasDoFiltro,
   paginar,
+  turnosDosChips,
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "~/lib/galeria";
@@ -30,7 +32,9 @@ import {
   momentosComFotos as consultarMomentosComFotos,
   musicasComFotos,
   temGeral as consultarTemGeral,
+  turnosDoDiaComFotos,
 } from "~/lib/retiro-publico.server";
+import { rotuloDoTurno } from "~/lib/turnos";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -49,6 +53,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   const filtros = analisarFiltros(
     {
       dia: url.searchParams.get("dia") ?? undefined,
+      turno: url.searchParams.get("turno") ?? undefined,
       momento: url.searchParams.get("momento") ?? undefined,
       musica: url.searchParams.get("musica") ?? undefined,
       evento: url.searchParams.get("evento") ?? undefined,
@@ -103,6 +108,11 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   const musicas = await musicasComFotos(env.DB, retiro);
   const temGeral = await consultarTemGeral(env.DB, retiro);
   const albunsPublicos = await albunsComFotos(env.DB, retiro);
+  // chips de turno: só com um dia ligado, os turnos daquele dia com foto
+  const diaLigado = dias.find((d) => d.ordinal === filtros.dia);
+  const turnosComFoto = diaLigado
+    ? (await turnosDoDiaComFotos(env.DB, retiro, diaLigado)).map((g) => g.turno)
+    : [];
 
   // lightbox: foto pedida fora da página atual (URL manual) abre isolada —
   // no contexto do álbum quando o filtro é de álbum
@@ -140,6 +150,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     temGeral,
     musicas,
     albunsPublicos,
+    turnosComFoto,
   };
 }
 
@@ -157,6 +168,7 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     temGeral,
     musicas,
     albunsPublicos,
+    turnosComFoto,
   } = loaderData;
   const [params] = useSearchParams();
   const caminho = `/retiros/${retiro.slug}/fotos`;
@@ -170,15 +182,10 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     const s = q.toString();
     return s ? `${caminho}?${s}` : caminho;
   };
-  // trocar filtro volta à página 1 e fecha o lightbox; evento (Preparação) e
-  // album (curadoria) são excludentes com tudo, inclusive entre si — ligar um
-  // desliga todos os outros
+  // regras de cada troca (página 1, lightbox fechado, excludentes, turno
+  // preso ao dia) em mudancasDoFiltro, testada em galeria.test.ts
   const urlFiltro = (chave: string, valor: string | null) =>
-    url(
-      chave === "evento" || chave === "album"
-        ? { evento: null, album: null, [chave]: valor, dia: null, momento: null, musica: null, pagina: null, foto: null }
-        : { [chave]: valor, evento: null, album: null, pagina: null, foto: null },
-    );
+    url(mudancasDoFiltro(chave, valor));
 
   const chip = (rotulo: string, chave: string, valor: string, ativo: boolean) => ({
     rotulo,
@@ -189,6 +196,12 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     {
       titulo: "Dia",
       chips: dias.map((d) => chip(d.rotulo, "dia", d.ordinal, filtros.dia === d.ordinal)),
+    },
+    {
+      titulo: "Turno",
+      chips: turnosDosChips(filtros.dia, turnosComFoto, filtros.turno).map((t) =>
+        chip(rotuloDoTurno(t), "turno", t, filtros.turno === t),
+      ),
     },
     {
       titulo: "Momento",
