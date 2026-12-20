@@ -6,6 +6,18 @@
 
 import type { DiaDoRetiro } from "./galeria";
 import { rotuloDoOrdinal, type LugarGravado, type RecusaLugar } from "./lugar";
+import { dataHoraBr, milhar } from "./formato";
+import {
+  ANO_MAXIMO,
+  ANO_MINIMO,
+  ajusteDaFoto,
+  anoDe,
+  foraDoLimite,
+  horaCorrigida,
+  textoDiferenca,
+  tituloDaCamera,
+  type AjusteDoBanco,
+} from "./relogio";
 
 const KIB = 1024;
 const MIB = 1024 ** 2;
@@ -15,7 +27,6 @@ const GIB = 1024 ** 3;
 // partes fica fora; arquivo maior é recusado antes de enviar.
 export const LIMITE_PUT_BYTES = 5 * GIB - 5 * MIB;
 
-const milhar = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const virgula = (n: number, casas: number) => n.toFixed(casas).replace(".", ",");
 
 // Arquivo e limite na mesma unidade (1024³, o "GB" do Explorador do Windows)
@@ -48,6 +59,9 @@ export interface ArquivoDoLote {
   semData: boolean;
   recusado: boolean;
   marcado: boolean;
+  // a hora corrigida pelo ajuste da câmera não cabe na data de captura: a foto
+  // fica barrada no automático e entra sem data pelo modo manual
+  foraDoLimite?: boolean;
 }
 
 // Avisos antes de enviar. No automático contam o lote inteiro; no manual, só
@@ -72,6 +86,17 @@ export function avisosDoLote(arquivos: ArquivoDoLote[], manual: boolean): string
       `${milhar(videos)} ${um ? "vídeo" : "vídeos"} sem lugar escolhido ${um ? "vai" : "vão"} para Geral.`,
     );
   }
+  // A foto fora do limite só entra com lugar escolhido à mão: sem lugar ela está
+  // barrada, e o que explica isso é a frase no cartão dela, não um aviso do lote.
+  const limite = arquivos.filter(
+    (a) => !a.recusado && a.foraDoLimite === true && manual && a.marcado,
+  ).length;
+  if (limite > 0) {
+    const um = limite === 1;
+    avisos.push(
+      `${milhar(limite)} ${um ? "foto entra" : "fotos entram"} sem data: com o ajuste da câmera, a hora corrigida fica fora do limite da data de captura. ${um ? "Ela fica" : "Elas ficam"} no lugar escolhido à mão.`,
+    );
+  }
   return avisos;
 }
 
@@ -91,11 +116,164 @@ export function textoResumo(arquivos: ArquivoDoLote[]): string {
   return `${milhar(total)} ${total === 1 ? "arquivo escolhido" : "arquivos escolhidos"}: ${paraEnviar}${fim}.`;
 }
 
-// 'YYYY-MM-DD HH:MM:SS' -> '25/09/2099 20:14'
-export function dataHoraBr(datetime: string): string {
-  const [data, hora] = datetime.split(" ");
-  const [ano, mes, dia] = data.split("-");
-  return `${dia}/${mes}/${ano} ${hora.slice(0, 5)}`;
+// A hora corrigida que não cabe na data de captura ('YYYY-MM-DD HH:MM:SS', de
+// 1970 a 9999), ou nulo quando cabe. Acontece com EXIF nos extremos e câmera
+// ajustada: abaixo de 1970 a conta devolve uma data que o banco aceitaria e que
+// mentiria no site inteiro, e acima de 9999 ela sai com ano de cinco casas, que
+// o CHECK da coluna recusa com o arquivo já no R2.
+export function horaForaDoLimite(
+  lidaEm: string | null,
+  minutos: number | null,
+): string | null {
+  const corrigida = horaCorrigida(lidaEm, minutos ?? 0);
+  if (corrigida === null) return null;
+  return foraDoLimite(corrigida) ? corrigida : null;
+}
+
+// A recusa do envio automático, por arquivo. Traz o fato inteiro (ajuste,
+// câmera, hora lida, hora que daria e o limite) e a saída: escolher o lugar à
+// mão, que é o único caminho dessa foto. A hora que daria sai como a conta a
+// devolveu, porque ano de cinco casas não tem forma brasileira.
+export function textoRecusaLimite(
+  nome: string,
+  camera: string,
+  minutos: number,
+  lidaEm: string,
+  cairiaEm: string,
+): string {
+  const ano = anoDe(cairiaEm);
+  const limite =
+    Number.isInteger(ano) && ano > ANO_MAXIMO
+      ? `depois de ${ANO_MAXIMO}`
+      : `antes de ${ANO_MINIMO}`;
+  return `${nome} não entra: com o ajuste de ${textoDiferenca(minutos)} de ${camera}, a foto de ${dataHoraBr(lidaEm)} cairia em ${dataHoraBr(cairiaEm)}, ${limite}, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
+}
+
+// O pedido de assinatura de um arquivo, montado pelo navegador. Fonte única do
+// formato: o servidor confere este corpo antes de assinar qualquer URL.
+export function pedidoDeAssinatura<E>(item: {
+  arquivo: { name: string; size: number };
+  mime: string;
+  exif: {
+    capturadaEm: string | null;
+    marca: string | null;
+    modelo: string | null;
+    serial: string | null;
+  };
+  escolha: E | null;
+}) {
+  return {
+    intent: "assinar" as const,
+    nome: item.arquivo.name,
+    mime: item.mime,
+    tamanho: item.arquivo.size,
+    escolha: item.escolha,
+    // o que a trava do limite confere no servidor: sem estes campos ela não
+    // teria o que conferir, e a foto seria assinada antes de qualquer recusa
+    capturadaEm: item.exif.capturadaEm,
+    marca: item.exif.marca,
+    modelo: item.exif.modelo,
+    serial: item.exif.serial,
+  };
+}
+
+// A recusa que o servidor devolve antes de assinar qualquer URL, pelos mesmos
+// dados que o cartão usou. Vale só para foto que segue o motor: com lugar
+// escolhido à mão ela entra, porque o lugar não depende da data.
+export function recusaDoLimiteNoEnvio(
+  nome: string,
+  tipo: "foto" | "video",
+  // bruto como veio do navegador: a conferência é a mesma de lerDadosDaFoto, e
+  // valor fora do formato conta como ausente
+  bruto: {
+    capturadaEm?: unknown;
+    marca?: unknown;
+    modelo?: unknown;
+    serial?: unknown;
+  },
+  ajustes: AjusteDoBanco[],
+  temLugarEscolhido: boolean,
+): string | null {
+  if (tipo !== "foto" || temLugarEscolhido) return null;
+  const lidaEm =
+    typeof bruto.capturadaEm === "string" && DATA_DO_BANCO.test(bruto.capturadaEm)
+      ? bruto.capturadaEm
+      : null;
+  if (lidaEm === null) return null;
+  const marca = textoOuNulo(bruto.marca);
+  const modelo = textoOuNulo(bruto.modelo);
+  const serial = textoOuNulo(bruto.serial);
+  const minutos = ajusteDaFoto(ajustes, marca, modelo, serial);
+  if (minutos === null || minutos === 0) return null;
+  const cairiaEm = horaForaDoLimite(lidaEm, minutos);
+  if (cairiaEm === null) return null;
+  return textoRecusaLimite(
+    nome,
+    tituloDaCamera({ marca: marca ?? "", modelo: modelo ?? "", serial }),
+    minutos,
+    lidaEm,
+    cairiaEm,
+  );
+}
+
+// A data no cartão do arquivo. Com a câmera ajustada, o cartão mostra as duas
+// horas: a lida do arquivo e a corrigida, que é a que decide o lugar. Sem isso,
+// a pessoa veria "Pela data: Vigília" sem entender de onde saiu, porque a hora
+// do arquivo não cai nessa janela.
+export function textoDataDoCartao(
+  lidaEm: string | null,
+  minutos: number | null,
+): string {
+  if (lidaEm === null) return "Sem data";
+  const corrigida = horaCorrigida(lidaEm, minutos ?? 0);
+  if (corrigida === null || corrigida === lidaEm) return dataHoraBr(lidaEm);
+  if (foraDoLimite(corrigida)) {
+    return `${dataHoraBr(lidaEm)}, sem data: a hora corrigida fica fora do limite`;
+  }
+  return `${dataHoraBr(lidaEm)}, corrigida para ${dataHoraBr(corrigida)}`;
+}
+
+// As duas horas que vão para o banco: capturada_em_arquivo guarda o que veio do
+// arquivo e nunca muda; capturada_em guarda a corrigida pelo ajuste da câmera,
+// que é a hora que o site inteiro usa. Foto que sobe depois de um ajuste já
+// entra corrigida, e o lugar dela sai da corrigida.
+export function horasDoRegistro(
+  lidaEm: string | null,
+  minutos: number | null,
+): { arquivo: string | null; corrigida: string | null } {
+  const corrigida = horaCorrigida(lidaEm, minutos ?? 0);
+  return {
+    arquivo: lidaEm,
+    // fora do limite, a foto entra sem data: a hora corrigida ou mentiria
+    // (abaixo de 1970 o banco aceita) ou derrubaria o INSERT (acima de 9999 o
+    // CHECK recusa), com o arquivo já no R2
+    corrigida: corrigida !== null && foraDoLimite(corrigida) ? null : corrigida,
+  };
+}
+
+// A exigência de lugar à mão conferida de novo, agora no registro: entre assinar
+// e gravar, inclusive durante os PUTs, o ajuste da câmera pode ter mudado e
+// jogado a hora da foto para fora do limite. Sem esta conferência ela entraria
+// em Geral, sem a escolha que a decisão do Pedro exige (achado do CodeRabbit no
+// PR #17). Foto sem data no arquivo não entra aqui: essa vai para Geral por
+// regra, não por limite.
+export function limiteImpedeRegistro(estado: {
+  tipo: "foto" | "video";
+  temLugarEscolhido: boolean;
+  horas: { arquivo: string | null; corrigida: string | null };
+}): boolean {
+  return (
+    estado.tipo === "foto" &&
+    !estado.temLugarEscolhido &&
+    estado.horas.arquivo !== null &&
+    estado.horas.corrigida === null
+  );
+}
+
+// A frase vai no cartão do arquivo, que já mostra o nome dele: aqui basta a
+// câmera, o que aconteceu e o próximo passo.
+export function textoRecusaLimiteNoRegistro(camera: string): string {
+  return `A foto não entra: o ajuste de ${camera} mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
 }
 
 // Para onde o arquivo vai (cartão, antes do envio) ou foi (status, depois).
@@ -264,6 +442,10 @@ export function desfechoSemDestino(
   if (ehDestino(destino)) {
     return { ok: true, texto: textoEnviado(destino, nomeDoMomentoEscolhido) };
   }
+  // O servidor pode ter recusado o registro com um motivo (o limite da data de
+  // captura, conferido de novo antes do INSERT): esse motivo diz mais do que a
+  // frase de falha genérica, e é o que a pessoa precisa para resolver.
+  if (typeof gravado?.erro === "string") return { ok: false, texto: gravado.erro };
   return {
     ok: false,
     texto: textoFalha(gravado ? { tipo: "banco" } : { tipo: "servidor" }),
@@ -384,12 +566,19 @@ export interface FalhaDoArquivo {
 // falharam, cada um com o motivo e com a marca que tinha. Lugar que o servidor
 // recusou sai do arquivo: ele volta a "sem lugar escolhido", e a tela mostra
 // para onde ele vai se a pessoa enviar de novo sem escolher outro.
+// O arquivo que o envio nem tentou fica no lote como estava: é a foto barrada
+// pelo limite da data de captura, que espera o lugar à mão (achado do CodeRabbit
+// no PR #17).
 export function loteQueSobrou<
   E,
   T extends { id: number; escolha: E | null; falha: string | null },
->(fila: T[], falhas: ReadonlyMap<number, FalhaDoArquivo>): T[] {
-  return fila
-    .filter((i) => falhas.has(i.id))
+>(
+  lote: T[],
+  falhas: ReadonlyMap<number, FalhaDoArquivo>,
+  tentados: ReadonlySet<number>,
+): T[] {
+  return lote
+    .filter((i) => falhas.has(i.id) || !tentados.has(i.id))
     .map((i) => {
       const falha = falhas.get(i.id);
       return {

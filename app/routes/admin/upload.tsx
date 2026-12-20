@@ -20,6 +20,8 @@ import {
   itemGaleria,
   paginar,
 } from "~/lib/galeria";
+import type { AjusteDoBanco } from "~/lib/relogio";
+import { lerAjustes } from "~/lib/relogio.server";
 import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
 import type { Retiro } from "~/lib/tipos";
 
@@ -53,6 +55,9 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   )
     .bind(retiro.id)
     .all<EventoDoUpload>();
+  // ajustes de relógio da edição: o cartão calcula o lugar pela hora corrigida,
+  // com os mesmos dados que o servidor usa no gravar
+  const ajustes: AjusteDoBanco[] = await lerAjustes(env.DB, retiro.id);
 
   // grade do apagar: o acervo inteiro da edição (consulta e prova em
   // acervo-admin.server.ts)
@@ -91,6 +96,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     dias,
     momentos,
     eventos,
+    ajustes,
     acervo,
     total,
     pag,
@@ -108,7 +114,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 // rota com componente devolveria o HTML do documento num POST puro.
 
 export default function AdminUpload({ loaderData }: Route.ComponentProps) {
-  const { retiro, dias, momentos, eventos, acervo, total, pag, filtros } =
+  const { retiro, dias, momentos, eventos, ajustes, acervo, total, pag, filtros } =
     loaderData;
   const revalidador = useRevalidator();
   const acao = `/admin/retiros/${retiro.slug}/upload/acao`;
@@ -126,6 +132,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
         dias={dias}
         momentos={momentos}
         eventos={eventos}
+        ajustes={ajustes}
         aoEnviar={recarregar}
       />
       <GradeApagar

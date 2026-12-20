@@ -16,20 +16,24 @@ import {
   mensagemTipoNaoSuportado,
   tipoDoArquivo,
 } from "~/lib/tipo-arquivo";
+import { ajusteDaFoto, type AjusteDoBanco } from "~/lib/relogio";
 import {
   aplicarEscolha,
   avisosDoLote,
   criarNumerador,
-  dataHoraBr,
   destinoGravado,
   formatarDuracaoDeVideo,
   formatarTamanho,
   loteQueSobrou,
   recusaPorTamanho,
+  recusaDoLimiteNoEnvio,
   rotuloDoEnviar,
   separarRepetidos,
   somarAoLote,
   textoFimDoLote,
+  horaForaDoLimite,
+  horasDoRegistro,
+  textoDataDoCartao,
   textoLugarNoCartao,
   textoRepetido,
   textoResumo,
@@ -181,6 +185,8 @@ const Cartao = memo(function Cartao({
   item,
   selecionado,
   lugar,
+  data,
+  limite,
   duracao,
   aoAlternar,
   aoVideo,
@@ -189,6 +195,11 @@ const Cartao = memo(function Cartao({
   item: Item;
   selecionado: boolean;
   lugar: string;
+  // a recusa pelo limite da data de captura, quando a foto está barrada
+  limite: string | null;
+  // a data que a tela mostra: a lida do arquivo e, com a câmera ajustada, a
+  // corrigida junto (textoDataDoCartao, em upload.ts)
+  data: string;
   duracao: number | null;
   aoAlternar: (id: number, comShift: boolean) => void;
   aoVideo: (id: number, video: PipelineVideo) => void;
@@ -199,9 +210,7 @@ const Cartao = memo(function Cartao({
     ? ["Vídeo", formatarTamanho(item.arquivo.size), duracaoTexto]
         .filter(Boolean)
         .join(" · ")
-    : item.exif.capturadaEm
-      ? dataHoraBr(item.exif.capturadaEm)
-      : "Sem data";
+    : data;
   return (
     <li style={{ width: "9rem" }}>
       <label style={{ display: "block", minHeight: "44px" }}>
@@ -218,6 +227,12 @@ const Cartao = memo(function Cartao({
         <small>{detalhe}</small>
         <br />
         <small>{lugar}</small>
+        {limite !== null && (
+          <>
+            <br />
+            <small role="status">{limite}</small>
+          </>
+        )}
       </label>
       <button
         type="button"
@@ -248,12 +263,16 @@ export function EnvioUpload({
   dias,
   momentos,
   eventos,
+  ajustes,
   aoEnviar,
 }: {
   enderecoDaAcao: string;
   dias: DiaDoRetiro[];
   momentos: MomentoDoUpload[];
   eventos: EventoDoUpload[];
+  // ajustes de relógio da edição: a hora de uma foto de câmera ajustada é
+  // corrigida ANTES do motor, aqui e no servidor, com a mesma função
+  ajustes: AjusteDoBanco[];
   // chamado quando pelo menos um arquivo entrou no acervo
   aoEnviar: () => void;
 }) {
@@ -290,31 +309,72 @@ export function EnvioUpload({
   // Lugar de cada arquivo, antes do envio: a escolha à mão (se o modo está
   // ligado) ou a prévia do motor, pelas mesmas funções que o servidor usa.
   const lugares = useMemo(() => {
-    const textos: Record<number, string> = {};
+    const textos: Record<
+      number,
+      { lugar: string; data: string; limite: string | null }
+    > = {};
     for (const item of pendentes) {
       const conferida = manual
         ? conferirEscolha(item.escolha, momentos, dias)
         : null;
       const lugarManual = conferida?.ok ? conferida.lugar : null;
+      // a mesma conta do servidor: ajuste da câmera primeiro, motor depois
+      const minutos = ajusteDaFoto(
+        ajustes,
+        item.exif.marca,
+        item.exif.modelo,
+        item.exif.serial,
+      );
+      const horas = horasDoRegistro(item.exif.capturadaEm, minutos);
       const gravado = resolverLugar(
         lugarManual,
-        item.exif.capturadaEm,
+        horas.corrigida,
         momentos,
         eventos,
       );
-      textos[item.id] = textoLugarNoCartao(
-        destinoGravado(
-          gravado,
-          item.ehVideo ? "video" : "foto",
-          item.exif.capturadaEm,
-          momentos,
-          eventos,
-          dias,
+      textos[item.id] = {
+        lugar: textoLugarNoCartao(
+          destinoGravado(
+            gravado,
+            item.ehVideo ? "video" : "foto",
+            horas.corrigida,
+            momentos,
+            eventos,
+            dias,
+          ),
         ),
-      );
+        data: textoDataDoCartao(item.exif.capturadaEm, minutos),
+        // A foto cuja hora corrigida não cabe na data de captura fica no lote,
+        // com a frase no cartão, e é barrada só enquanto não tiver lugar
+        // escolhido à mão (decisão do Pedro, 20/12/2026).
+        limite: recusaDoLimiteNoEnvio(
+          item.arquivo.name,
+          item.ehVideo ? "video" : "foto",
+          item.exif,
+          ajustes,
+          lugarManual !== null,
+        ),
+      };
     }
     return textos;
-  }, [pendentes, manual, momentos, eventos, dias]);
+  }, [pendentes, manual, momentos, eventos, dias, ajustes]);
+
+  // O que o botão envia: o barrado pelo limite da data de captura continua no
+  // lote, com a frase no cartão, e entra assim que tiver lugar escolhido à mão.
+  const aEnviar = useMemo(
+    () => pendentes.filter((i) => lugares[i.id]?.limite == null),
+    [pendentes, lugares],
+  );
+  // A frase de cada foto barrada pelo limite. Vai numa lista própria, e não só
+  // no cartão, porque os cartões só aparecem com "Organizar manualmente"
+  // ligado: sem ela, o botão diria "Enviar 0 arquivos" sem explicar por quê.
+  const barrados = useMemo(
+    () =>
+      pendentes
+        .map((i) => lugares[i.id]?.limite ?? null)
+        .filter((t): t is string => t !== null),
+    [pendentes, lugares],
+  );
 
   const doLote = useMemo(
     () =>
@@ -323,8 +383,13 @@ export function EnvioUpload({
         semData: i.exif.capturadaEm === null,
         recusado: i.recusa !== null,
         marcado: i.escolha !== null,
+        foraDoLimite:
+          horaForaDoLimite(
+            i.exif.capturadaEm,
+            ajusteDaFoto(ajustes, i.exif.marca, i.exif.modelo, i.exif.serial),
+          ) !== null,
       })),
-    [itens],
+    [itens, ajustes],
   );
   const avisos = useMemo(() => avisosDoLote(doLote, manual), [doLote, manual]);
 
@@ -387,7 +452,7 @@ export function EnvioUpload({
   }, []);
 
   async function enviar() {
-    const fila = pendentes;
+    const fila = aEnviar;
     const nomes = new Map(momentos.map((m) => [m.id, m.nome]));
     setFase("enviando");
     setFim(null);
@@ -423,22 +488,26 @@ export function EnvioUpload({
       }
     }
     setFim(textoFimDoLote(enviados, falhas.size));
-    // Depois do envio o lote recomeça: fica só o que falhou (upload.ts), para
-    // enviar de novo. O que entrou e o que foi recusado na leitura saem.
-    setItens(loteQueSobrou(fila, falhas));
+    // Depois do envio o lote recomeça: ficam o que falhou e o que o envio nem
+    // tentou (upload.ts), que é a foto barrada pelo limite da data de captura,
+    // à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
+    const tentados = new Set(fila.map((i) => i.id));
+    const sobrou = loteQueSobrou(pendentes, falhas, tentados);
+    setItens(sobrou);
     setSelecao(new Set());
     // o que sobrou aparece inteiro: um filtro de antes do envio esconderia o
     // cartão do arquivo que falhou, com o motivo
     setMostrar("todos");
     ultimoClicado.current = null;
+    const ficaram = new Set(sobrou.map((i) => i.id));
     setDuracoes((d) =>
-      Object.fromEntries(Object.entries(d).filter(([id]) => falhas.has(Number(id)))),
+      Object.fromEntries(Object.entries(d).filter(([id]) => ficaram.has(Number(id)))),
     );
     for (const id of [...videos.current.keys()]) {
-      if (!falhas.has(id)) videos.current.delete(id);
+      if (!ficaram.has(id)) videos.current.delete(id);
     }
     setDeNovo(falhas.size > 0);
-    setFase(falhas.size > 0 ? "parado" : "vazio");
+    setFase(sobrou.length > 0 ? "parado" : "vazio");
     // Recarrega o acervo e o cronograma da tela: entrou arquivo, ou o servidor
     // recusou um lugar, e o seletor precisa mostrar os momentos de agora.
     if (enviados > 0 || lugarRecusado) aoEnviar();
@@ -565,6 +634,16 @@ export function EnvioUpload({
             <ul aria-label="Arquivos recusados">
               {recusados.map((i) => (
                 <li key={i.id}>{i.recusa}</li>
+              ))}
+            </ul>
+          )}
+          {/* Com "Organizar manualmente" ligado a frase já está no cartão de
+              cada foto: a lista só existe para o automático, que não tem
+              cartão nenhum. */}
+          {!manual && barrados.length > 0 && (
+            <ul aria-label="Arquivos sem lugar pelo limite da data">
+              {barrados.map((texto) => (
+                <li key={texto}>{texto}</li>
               ))}
             </ul>
           )}
@@ -699,7 +778,9 @@ export function EnvioUpload({
                         key={item.id}
                         item={item}
                         selecionado={selecao.has(item.id)}
-                        lugar={lugares[item.id] ?? ""}
+                        lugar={lugares[item.id]?.lugar ?? ""}
+                        data={lugares[item.id]?.data ?? "Sem data"}
+                        limite={lugares[item.id]?.limite ?? null}
                         duracao={duracoes[item.id] ?? null}
                         aoAlternar={alternar}
                         aoVideo={guardarVideo}
@@ -716,7 +797,7 @@ export function EnvioUpload({
                   disabled={fase === "lendo"}
                   onClick={() => void enviar()}
                 >
-                  {rotuloDoEnviar(pendentes.length, deNovo)}
+                  {rotuloDoEnviar(aEnviar.length, deNovo)}
                 </button>
               </p>
             </>

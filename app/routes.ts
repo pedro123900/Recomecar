@@ -21,6 +21,8 @@ export default [
     "admin/retiros/:edicao/albuns/:album/acao",
     "routes/admin/albuns-acao.ts",
   ),
+  route("admin/retiros/:edicao/relogio", "routes/admin/relogio.tsx"),
+  route("admin/retiros/:edicao/relogio/acao", "routes/admin/relogio-acao.ts"),
   route("admin/retiros/:edicao/upload", "routes/admin/upload.tsx"),
   route("admin/retiros/:edicao/upload/acao", "routes/admin/upload-acao.ts"),
   route("admin/biblioteca", "routes/admin/biblioteca.tsx"),

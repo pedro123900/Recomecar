@@ -2546,3 +2546,85 @@ describe("exclusão de momento com foto colocada à mão", () => {
     expect(decidirExclusao(p, assinaturaDaExclusao(p), aMao(1, 0))).toBe("recusar");
   });
 });
+
+// Decisão do Pedro em 19/12/2026: desfazer a criação de um momento que já
+// recebeu foto à mão tirava o momento sem a confirmação que o "Excluir" mostra.
+// Passa a ser recusado, apontando o "Excluir".
+describe("planejarDesfazer: criação de momento que já tem foto à mão", () => {
+  const aMao = (fotos: number, videos: number) => ({
+    fotos,
+    videos,
+    dias: ["Dia 1"],
+  });
+  const depoisDaInsercao = () =>
+    inserir(diaGravado(), {
+      nome: "Momento B",
+      horaInicio: "10:05",
+      horaFim: "10:50",
+    });
+
+  test("3 fotos à mão no momento criado: nada é desfeito, e a recusa manda usar Excluir", () => {
+    const { banco, desfazer } = depoisDaInsercao();
+    expect(planejarDesfazer(banco, DIAS, desfazer, aMao(3, 0))).toEqual({
+      ok: false,
+      tipo: "desfazer",
+      erro:
+        "Nada foi desfeito. Momento B já tem 3 fotos colocadas à mão. " +
+        "Para tirar Momento B, use Excluir, que mostra o que acontece com elas.",
+    });
+  });
+
+  test("1 foto à mão: a frase fica no singular e termina em com ela", () => {
+    const { banco, desfazer } = depoisDaInsercao();
+    const plano = planejarDesfazer(banco, DIAS, desfazer, aMao(1, 0));
+    expect(plano.ok).toBe(false);
+    if (plano.ok) return;
+    expect(plano.erro).toBe(
+      "Nada foi desfeito. Momento B já tem 1 foto colocada à mão. " +
+        "Para tirar Momento B, use Excluir, que mostra o que acontece com ela.",
+    );
+  });
+
+  test("1 vídeo à mão: a frase fala de vídeo e termina em com ele", () => {
+    const { banco, desfazer } = depoisDaInsercao();
+    const plano = planejarDesfazer(banco, DIAS, desfazer, aMao(0, 1));
+    expect(plano.ok).toBe(false);
+    if (plano.ok) return;
+    expect(plano.erro).toBe(
+      "Nada foi desfeito. Momento B já tem 1 vídeo colocado à mão. " +
+        "Para tirar Momento B, use Excluir, que mostra o que acontece com ele.",
+    );
+  });
+
+  test("2 fotos e 1 vídeo à mão: a frase junta os dois e termina em com eles", () => {
+    const { banco, desfazer } = depoisDaInsercao();
+    const plano = planejarDesfazer(banco, DIAS, desfazer, aMao(2, 1));
+    expect(plano.ok).toBe(false);
+    if (plano.ok) return;
+    expect(plano.erro).toBe(
+      "Nada foi desfeito. Momento B já tem 2 fotos e 1 vídeo colocados à mão. " +
+        "Para tirar Momento B, use Excluir, que mostra o que acontece com eles.",
+    );
+  });
+
+  test("momento criado sem foto à mão: o desfazer grava normalmente", () => {
+    const { banco, desfazer } = depoisDaInsercao();
+    expect(planejarDesfazer(banco, DIAS, desfazer, null).ok).toBe(true);
+    expect(planejarDesfazer(banco, DIAS, desfazer, aMao(0, 0)).ok).toBe(true);
+  });
+
+  test("edição de momento com foto à mão: a recusa não se aplica, e o desfazer grava", () => {
+    const { banco, desfazer } = editar(
+      diaGravado(),
+      { id: 2, horaInicio: "10:40", horaFim: "11:10" },
+      "Momento C",
+      "Música C",
+    );
+    expect(planejarDesfazer(banco, DIAS, desfazer, aMao(3, 0)).ok).toBe(true);
+  });
+
+  test("exclusão de momento que tinha foto à mão: a recusa não se aplica, e o desfazer grava", () => {
+    const { banco, desfazer } = excluir(diaGravado(), 2);
+    expect(planejarDesfazer(banco, DIAS, desfazer, aMao(3, 0)).ok).toBe(true);
+  });
+});

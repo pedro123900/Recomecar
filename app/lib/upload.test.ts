@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { dataHoraBr } from "./formato";
 import { diasDoRetiro } from "./galeria";
 import {
   aplicarEscolha,
@@ -10,23 +11,31 @@ import {
   LIMITE_PUT_BYTES,
   avisosDoLote,
   contarMidia,
-  dataHoraBr,
   desfechoSemDestino,
+  limiteImpedeRegistro,
+  textoRecusaLimiteNoRegistro,
   destinoGravado,
   formatarDuracaoDeVideo,
   formatarTamanho,
+  horasDoRegistro,
   lerDadosDaFoto,
   loteQueSobrou,
   recusaPorTamanho,
   rotuloDoEnviar,
+  textoDataDoCartao,
   textoEnviado,
   textoFalha,
   textoFimDoLote,
   textoLugarNoCartao,
+  pedidoDeAssinatura,
+  recusaDoLimiteNoEnvio,
+  textoRecusaLimite,
   textoRecusaLugar,
   textoResumo,
+  horaForaDoLimite,
   type ArquivoDoLote,
 } from "./upload";
+import type { AjusteDoBanco } from "./relogio";
 
 const foto = (semData: boolean, marcado = false): ArquivoDoLote => ({
   tipo: "foto",
@@ -39,6 +48,13 @@ const video = (marcado = false): ArquivoDoLote => ({
   semData: true,
   recusado: false,
   marcado,
+});
+const foraDoLimite = (marcado: boolean): ArquivoDoLote => ({
+  tipo: "foto",
+  semData: false,
+  recusado: false,
+  marcado,
+  foraDoLimite: true,
 });
 const repetir = (n: number, a: ArquivoDoLote) => Array.from({ length: n }, () => a);
 
@@ -438,6 +454,59 @@ describe("aplicarEscolha: o lugar vai só para o que está selecionado e à vist
   });
 });
 
+// Achado do CodeRabbit no PR #17, terceiro ciclo: a exigência de lugar à mão era
+// conferida só na assinatura. Se o ajuste da câmera mudar entre assinar e
+// gravar, inclusive durante os PUTs, a foto chegaria ao registro com a hora
+// corrigida fora do limite e entraria em Geral, sem a escolha que a decisão do
+// Pedro exige. A conferência se repete antes do INSERT.
+describe("limiteImpedeRegistro", () => {
+  const horas = { arquivo: "1970-01-01 00:30:00", corrigida: null };
+
+  test("dada uma foto que segue o motor e cuja hora corrigida não cabe no limite, o registro é impedido", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "foto", temLugarEscolhido: false, horas }),
+    ).toBe(true);
+  });
+
+  test("dada a mesma foto com lugar escolhido à mão, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "foto", temLugarEscolhido: true, horas }),
+    ).toBe(false);
+  });
+
+  test("dada uma foto sem data no arquivo, que vai para Geral, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({
+        tipo: "foto",
+        temLugarEscolhido: false,
+        horas: { arquivo: null, corrigida: null },
+      }),
+    ).toBe(false);
+  });
+
+  test("dado um vídeo, que entra sempre sem data, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({ tipo: "video", temLugarEscolhido: false, horas }),
+    ).toBe(false);
+  });
+
+  test("dada uma foto dentro do limite, o registro passa", () => {
+    expect(
+      limiteImpedeRegistro({
+        tipo: "foto",
+        temLugarEscolhido: false,
+        horas: { arquivo: "2099-09-26 10:00:00", corrigida: "2099-09-26 22:00:00" },
+      }),
+    ).toBe(false);
+  });
+
+  test("a recusa diz qual câmera mudou e manda escolher o lugar à mão", () => {
+    expect(textoRecusaLimiteNoRegistro("MarcaTeste ModeloTeste")).toBe(
+      "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    );
+  });
+});
+
 describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () => {
   const NO_MOMENTO = { tipo: "momento", nome: "Momento A", dia: "Dia 2", manual: true };
 
@@ -459,6 +528,20 @@ describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () =
       ok: true,
       texto:
         "Enviado: Dia 2, sem momento, à mão. Momento A saiu do cronograma durante o envio.",
+    });
+  });
+
+  test("o gravar recusou com um motivo e nada ficou no banco: o cartão mostra o motivo do servidor", () => {
+    expect(
+      desfechoSemDestino(
+        { erro: "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente." },
+        { ok: true },
+        null,
+      ),
+    ).toEqual({
+      ok: false,
+      texto:
+        "A foto não entra: o ajuste de MarcaTeste ModeloTeste mudou durante o envio, e a hora dela ficaria fora do limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
     });
   });
 
@@ -501,6 +584,7 @@ describe("loteQueSobrou: o que fica na tela depois de uma rodada", () => {
     const sobrou = loteQueSobrou(
       fila,
       new Map([[2, { texto: "Não enviado: a conexão caiu.", lugarRecusado: false }]]),
+      new Set([1, 2, 3, 4]),
     );
     expect(sobrou).toEqual([
       { id: 2, escolha: { momentoId: 7 }, falha: "Não enviado: a conexão caiu." },
@@ -514,12 +598,28 @@ describe("loteQueSobrou: o que fica na tela depois de uma rodada", () => {
         [1, { texto: "Não enviado: Momento C não está mais no cronograma.", lugarRecusado: true }],
         [4, { texto: "Não enviado: a conexão caiu.", lugarRecusado: false }],
       ]),
+      new Set([1, 2, 3, 4]),
     );
     expect(sobrou.map((i) => [i.id, i.escolha])).toEqual([
       [1, null],
       [4, { momentoId: 6 }],
     ]);
     expect(sobrou[0].falha).toBe("Não enviado: Momento C não está mais no cronograma.");
+  });
+
+  // Achado do CodeRabbit no PR #17: a foto barrada pelo limite da data de
+  // captura não entra na fila do envio, e some do lote se a limpeza olhar só a
+  // fila. A decisão do Pedro é que ela fica no lote, sem precisar ser escolhida
+  // de novo, até ter lugar à mão.
+  test("dada uma foto barrada pelo limite ao lado de uma permitida, quando a permitida é enviada, a barrada continua no lote e sem motivo de falha", () => {
+    const sobrou = loteQueSobrou(fila, new Map(), new Set([1, 2, 4]));
+    expect(sobrou).toEqual([{ id: 3, escolha: null, falha: null }]);
+  });
+
+  test("dado um lote só de fotos barradas, quando nada é enviado, o lote inteiro continua", () => {
+    expect(loteQueSobrou(fila, new Map(), new Set()).map((i) => i.id)).toEqual([
+      1, 2, 3, 4,
+    ]);
   });
 });
 
@@ -595,5 +695,202 @@ describe("tirarDoLote: o botão de cada cartão", () => {
 
   test("tirar um arquivo que não está no lote não muda nada", () => {
     expect(tirarDoLote(lote, 99)).toEqual(lote);
+  });
+});
+
+describe("textoDataDoCartao", () => {
+  test("dada uma foto de câmera sem ajuste, o texto é só a hora lida do arquivo", () => {
+    expect(textoDataDoCartao("2099-09-27 09:54:37", null)).toBe("27/09/2099 09:54");
+  });
+
+  test("dada uma foto de câmera com ajuste de 12 h para trás, o texto traz a hora lida e a corrigida", () => {
+    expect(textoDataDoCartao("2099-09-27 09:54:37", -720)).toBe(
+      "27/09/2099 09:54, corrigida para 26/09/2099 21:54",
+    );
+  });
+
+  test("dada uma foto sem data de câmera ajustada, o texto continua Sem data", () => {
+    expect(textoDataDoCartao(null, -720)).toBe("Sem data");
+  });
+
+  test("dado um ajuste de zero minutos, o texto é só a hora lida", () => {
+    expect(textoDataDoCartao("2099-09-27 09:54:37", 0)).toBe("27/09/2099 09:54");
+  });
+});
+
+describe("horasDoRegistro", () => {
+  test("dada uma câmera com ajuste de 12 h para trás, a hora do arquivo fica guardada e a corrigida vai para capturada_em", () => {
+    expect(horasDoRegistro("2099-09-27 09:54:37", -720)).toEqual({
+      arquivo: "2099-09-27 09:54:37",
+      corrigida: "2099-09-26 21:54:37",
+    });
+  });
+
+  test("dada uma câmera sem ajuste, as duas horas são a mesma", () => {
+    expect(horasDoRegistro("2099-09-27 09:54:37", null)).toEqual({
+      arquivo: "2099-09-27 09:54:37",
+      corrigida: "2099-09-27 09:54:37",
+    });
+  });
+
+  test("dado um arquivo sem data, as duas horas são nulas", () => {
+    expect(horasDoRegistro(null, -720)).toEqual({ arquivo: null, corrigida: null });
+  });
+});
+
+describe("limite da data de captura no upload", () => {
+  test("dada uma foto de 01/01/1970 00:30 numa câmera 12 h adiantada, a hora corrigida fica fora do limite", () => {
+    expect(horaForaDoLimite("1970-01-01 00:30:00", -720)).toBe("1969-12-31 12:30:00");
+  });
+
+  test("dada a mesma câmera e uma foto do retiro, a hora corrigida fica dentro do limite", () => {
+    expect(horaForaDoLimite("2099-09-27 09:54:37", -720)).toBeNull();
+  });
+
+  test("dada uma foto sem data, não há hora corrigida a conferir", () => {
+    expect(horaForaDoLimite(null, -720)).toBeNull();
+  });
+
+  test("dada uma câmera sem ajuste, o limite não recusa foto nenhuma", () => {
+    expect(horaForaDoLimite("1970-01-01 00:30:00", null)).toBeNull();
+    expect(horaForaDoLimite("1970-01-01 00:30:00", 0)).toBeNull();
+  });
+
+  test("dada uma foto de 31/12/9999 23:30 numa câmera 12 h atrasada, a hora corrigida passa do limite de cima", () => {
+    expect(horaForaDoLimite("9999-12-31 23:30:00", 720)).toBe("+010000-01-01 11:30");
+  });
+
+  test("a recusa do envio automático traz o ajuste, a câmera, a hora lida, a hora que daria, o limite e a saída pelo modo manual", () => {
+    expect(
+      textoRecusaLimite("IMG_0001.JPG", "CamTeste Alfa", -720, "1970-01-01 00:30:00", "1969-12-31 12:30:00"),
+    ).toBe(
+      "IMG_0001.JPG não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    );
+  });
+
+  test("passando do limite de cima, a recusa diz depois de 9999 e mostra a data como ela saiu", () => {
+    expect(
+      textoRecusaLimite("IMG_2.JPG", "CamTeste Beta", 720, "9999-12-31 23:30:00", "+010000-01-01 11:30"),
+    ).toBe(
+      "IMG_2.JPG não entra: com o ajuste de 12 h para a frente de CamTeste Beta, a foto de 31/12/9999 23:30 cairia em +010000-01-01 11:30, depois de 9999, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    );
+  });
+
+  test("dada uma foto fora do limite, o cartão diz a hora lida e que ela entra sem data", () => {
+    expect(textoDataDoCartao("1970-01-01 00:30:00", -720)).toBe(
+      "01/01/1970 00:30, sem data: a hora corrigida fica fora do limite",
+    );
+  });
+
+  test("dada uma foto fora do limite com lugar escolhido, o lote avisa que ela entra sem data", () => {
+    expect(avisosDoLote([foraDoLimite(true)], true)).toEqual([
+      "1 foto entra sem data: com o ajuste da câmera, a hora corrigida fica fora do limite da data de captura. Ela fica no lugar escolhido à mão.",
+    ]);
+  });
+
+  test("dadas três fotos fora do limite com lugar escolhido, o aviso vai no plural", () => {
+    expect(avisosDoLote(repetir(3, foraDoLimite(true)), true)).toEqual([
+      "3 fotos entram sem data: com o ajuste da câmera, a hora corrigida fica fora do limite da data de captura. Elas ficam no lugar escolhido à mão.",
+    ]);
+  });
+
+  test("dada uma foto fora do limite ainda sem lugar, o lote não avisa: ela está barrada, com a frase no cartão", () => {
+    expect(avisosDoLote([foraDoLimite(false)], true)).toEqual([]);
+    expect(avisosDoLote([foraDoLimite(false)], false)).toEqual([]);
+  });
+
+  test("dada uma foto fora do limite com lugar escolhido antes, desligar Organizar manualmente tira o aviso: a escolha não vale mais", () => {
+    expect(avisosDoLote([foraDoLimite(true)], false)).toEqual([]);
+  });
+});
+
+describe("limite da data de captura no servidor", () => {
+  const AJUSTES: AjusteDoBanco[] = [
+    {
+      aparelho_marca: "CamTeste",
+      aparelho_modelo: "Alfa",
+      aparelho_serial: null,
+      minutos: -720,
+      origem: "foto",
+      referencia_lida: "2099-09-27 09:54:37",
+      referencia_certa: "2099-09-26 21:54:00",
+      criado_em: "2099-12-19 19:00:00",
+    },
+  ];
+  const DA_CAMERA = {
+    capturadaEm: "1970-01-01 00:30:00",
+    marca: "CamTeste",
+    modelo: "Alfa",
+    serial: null,
+  };
+
+  test("dada uma foto fora do limite sem lugar escolhido, o servidor recusa antes de assinar as URLs", () => {
+    expect(recusaDoLimiteNoEnvio("IMG_0001.JPG", "foto", DA_CAMERA, AJUSTES, false)).toBe(
+      "IMG_0001.JPG não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    );
+  });
+
+  test("dada a mesma foto com lugar escolhido à mão, o servidor deixa passar", () => {
+    expect(recusaDoLimiteNoEnvio("IMG_0001.JPG", "foto", DA_CAMERA, AJUSTES, true)).toBeNull();
+  });
+
+  test("dada uma foto do retiro na mesma câmera, o servidor deixa passar", () => {
+    expect(
+      recusaDoLimiteNoEnvio(
+        "IMG_2.JPG",
+        "foto",
+        { ...DA_CAMERA, capturadaEm: "2099-09-27 09:54:37" },
+        AJUSTES,
+        false,
+      ),
+    ).toBeNull();
+  });
+
+  test("dada uma câmera sem ajuste guardado, o servidor deixa passar", () => {
+    expect(recusaDoLimiteNoEnvio("IMG_3.JPG", "foto", DA_CAMERA, [], false)).toBeNull();
+  });
+
+  test("dado um vídeo, que entra sempre sem data, o limite não se aplica", () => {
+    expect(recusaDoLimiteNoEnvio("VID.MP4", "video", DA_CAMERA, AJUSTES, false)).toBeNull();
+  });
+
+  // Achado do CodeRabbit no PR #17: a trava do servidor só vale se o pedido de
+  // assinatura levar o que ela confere. Este teste amarra as duas pontas, em vez
+  // de chamar o helper com um corpo montado à mão.
+  test("dado o pedido de assinatura que o navegador monta, o servidor tem o que precisa para recusar a foto fora do limite", () => {
+    const pedido = pedidoDeAssinatura({
+      arquivo: { name: "IMG_0001.JPG", size: 2_000_000 },
+      mime: "image/jpeg",
+      exif: {
+        capturadaEm: "1970-01-01 00:30:00",
+        marca: "CamTeste",
+        modelo: "Alfa",
+        serial: null,
+      },
+      escolha: null,
+    });
+    expect(
+      recusaDoLimiteNoEnvio(pedido.nome, "foto", pedido, AJUSTES, false),
+    ).toContain("não entra");
+  });
+
+  test("dada uma foto sem data, o limite não se aplica", () => {
+    expect(
+      recusaDoLimiteNoEnvio("IMG_4.JPG", "foto", { ...DA_CAMERA, capturadaEm: null }, AJUSTES, false),
+    ).toBeNull();
+  });
+
+  test("dada a foto fora do limite gravada pelo modo manual, o registro guarda a hora do arquivo e data nula", () => {
+    expect(horasDoRegistro("1970-01-01 00:30:00", -720)).toEqual({
+      arquivo: "1970-01-01 00:30:00",
+      corrigida: null,
+    });
+  });
+
+  test("dada uma foto do retiro, o registro guarda a hora do arquivo e a corrigida", () => {
+    expect(horasDoRegistro("2099-09-27 09:54:37", -720)).toEqual({
+      arquivo: "2099-09-27 09:54:37",
+      corrigida: "2099-09-26 21:54:37",
+    });
   });
 });

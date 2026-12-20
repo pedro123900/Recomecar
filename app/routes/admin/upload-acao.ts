@@ -17,11 +17,17 @@ import { conferirEscolha, lugarDoRegistro, resolverLugar } from "~/lib/lugar";
 import type { EventoDia, JanelaMomento } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
+import { ajusteDaFoto, tituloDaCamera } from "~/lib/relogio";
+import { lerAjustes } from "~/lib/relogio.server";
 import { ulid } from "~/lib/ulid";
 import {
   destinoGravado,
+  horasDoRegistro,
   lerDadosDaFoto,
+  limiteImpedeRegistro,
+  recusaDoLimiteNoEnvio,
   recusaPorTamanho,
+  textoRecusaLimiteNoRegistro,
 } from "~/lib/upload";
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -77,6 +83,19 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
 
     const tipo = mime.startsWith("video/") ? "video" : "foto";
+    // O limite da data de captura, antes de qualquer PUT: a foto cuja hora
+    // corrigida pelo ajuste da câmera não cabe em capturada_em só entra com
+    // lugar escolhido à mão (decisão do Pedro, 20/12/2026). A conferência é a
+    // mesma do cartão, com os ajustes lidos do banco.
+    const recusaLimite = recusaDoLimiteNoEnvio(
+      nome,
+      tipo,
+      corpo,
+      await lerAjustes(env.DB, retiro.id),
+      lugar !== null,
+    );
+    if (recusaLimite) return Response.json({ erro: recusaLimite });
+
     const chave = chaveOriginal(prefixoR2(), retiro.slug, ulid(), ext);
     return Response.json({
       bilhete: await selarBilhete(segredo, {
@@ -173,9 +192,42 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (!dados) return Response.json({ falha: "banco" });
     try {
       const cronograma = await lerCronograma();
+      // Foto de câmera já ajustada entra corrigida: capturada_em_arquivo guarda
+      // o que veio do arquivo, capturada_em guarda a corrigida, e é dela que o
+      // lugar pela data sai. O cartão na tela faz a mesma conta, com os mesmos
+      // ajustes que o loader manda, para os dois dizerem o mesmo.
+      const minutos = ajusteDaFoto(
+        await lerAjustes(env.DB, retiro.id),
+        dados.marca,
+        dados.modelo,
+        dados.serial,
+      );
+      const horas = horasDoRegistro(dados.capturadaEm, minutos);
+      // A exigência de lugar à mão conferida de novo: o ajuste da câmera pode
+      // ter mudado entre assinar e gravar, inclusive durante os PUTs, e a foto
+      // entraria em Geral sem a escolha que a regra exige. Recusando aqui, o
+      // navegador apaga do R2 o que este arquivo subiu e o cartão diz por quê
+      // (achado do CodeRabbit no PR #17).
+      if (
+        limiteImpedeRegistro({
+          tipo: bilhete.tipo,
+          temLugarEscolhido: bilhete.lugar !== null,
+          horas,
+        })
+      ) {
+        return Response.json({
+          erro: textoRecusaLimiteNoRegistro(
+            tituloDaCamera({
+              marca: dados.marca ?? "",
+              modelo: dados.modelo ?? "",
+              serial: dados.serial,
+            }),
+          ),
+        });
+      }
       const lugar = resolverLugar(
         bilhete.lugar,
-        dados.capturadaEm,
+        horas.corrigida,
         cronograma.momentos,
         cronograma.eventos,
       );
@@ -185,9 +237,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       // dia_manual, como na exclusão pelo construtor.
       const gravada = await env.DB.prepare(
         `INSERT INTO fotos (retiro_id, arquivo_r2, tipo, capturada_em,
-           momento_id, evento_id, largura, altura, duracao, aparelho_marca,
-           aparelho_modelo, aparelho_serial, manual, dia_manual)
-         VALUES (?, ?, ?, ?,
+           capturada_em_arquivo, momento_id, evento_id, largura, altura, duracao,
+           aparelho_marca, aparelho_modelo, aparelho_serial, manual, dia_manual)
+         VALUES (?, ?, ?, ?, ?,
            (SELECT id FROM momentos WHERE id = ? AND retiro_id = ?),
            ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING momento_id, evento_id, manual, dia_manual`,
@@ -196,7 +248,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           retiro.id,
           bilhete.chave,
           bilhete.tipo,
-          dados.capturadaEm,
+          horas.corrigida,
+          horas.arquivo,
           lugar.momentoId,
           retiro.id,
           lugar.eventoId,
@@ -217,7 +270,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         }>();
       if (!gravada) return Response.json({ falha: "banco" });
       return Response.json({
-        destino: destinoDoRegistro(gravada, dados.capturadaEm, cronograma),
+        destino: destinoDoRegistro(gravada, horas.corrigida, cronograma),
       });
     } catch {
       return Response.json({ falha: "banco" });
