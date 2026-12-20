@@ -390,7 +390,9 @@ export type FalhaEnvio =
   | { tipo: "banco" }
   | { tipo: "servidor" }
   | { tipo: "video" }
-  | { tipo: "foto" };
+  | { tipo: "foto" }
+  // erro que nenhuma etapa do envio previu: o lote segue nos outros arquivos
+  | { tipo: "pagina" };
 
 const DE_NOVO = "O arquivo fica no lote para enviar de novo";
 const SE_VOLTAR = "se o erro voltar, avise quem cuida do painel da Cloudflare";
@@ -407,6 +409,8 @@ export function textoFalha(falha: FalhaEnvio): string {
       return "Não enviado: o site não respondeu. Confira a internet: o arquivo fica no lote para enviar de novo.";
     case "video":
       return "Não enviado: o navegador não conseguiu abrir este vídeo. Converta para MP4 e escolha o arquivo de novo.";
+    case "pagina":
+      return `Não enviado: o envio deste arquivo parou por um erro na página. ${DE_NOVO}; se o erro voltar, recarregue a página.`;
     case "foto":
       return "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.";
   }
@@ -755,4 +759,22 @@ export function mostrarFalhasNaTela(tela: {
   return (
     !tela.modalAberto && tela.fim !== null && !tela.manual && tela.falhas.length > 0
   );
+}
+
+/**
+ * O envio de um arquivo nunca derruba o lote: erro que nenhuma etapa do envio
+ * previu vira falha deste arquivo, e o laço segue nos outros. Sem isto o lote
+ * não publica fim, o modal fica travado sem botão nem Esc, e os arquivos que
+ * faltavam somem do lote sem terem sido tentados, porque o fim do envio conta
+ * a fila inteira como tentada.
+ */
+export async function semDerrubarOLote<R>(
+  enviar: () => Promise<R>,
+  seExplodir: R,
+): Promise<R> {
+  try {
+    return await enviar();
+  } catch {
+    return seExplodir;
+  }
 }

@@ -3,6 +3,7 @@ import { dataHoraBr } from "./formato";
 import { diasDoRetiro } from "./galeria";
 import {
   aplicarEscolha,
+  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
   textoRepetido,
@@ -321,6 +322,9 @@ describe("erros do envio: o que houve e o próximo passo", () => {
     );
     expect(textoFalha({ tipo: "foto" })).toBe(
       "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.",
+    );
+    expect(textoFalha({ tipo: "pagina" })).toBe(
+      "Não enviado: o envio deste arquivo parou por um erro na página. O arquivo fica no lote para enviar de novo; se o erro voltar, recarregue a página.",
     );
   });
 
@@ -1082,5 +1086,47 @@ describe("estado do envio, arquivo a arquivo", () => {
     const uma = terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: a." });
     const duas = terminarArquivo(uma, { id: 8, nome: "C.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: b." });
     expect(duas.falhas.map((f) => f.nome)).toEqual(["B.jpg", "C.jpg"]);
+  });
+});
+
+describe("o erro de um arquivo não derruba o lote", () => {
+  type Resultado = { ok: boolean; texto: string };
+  const falha: Resultado = { ok: false, texto: "Não enviado: erro na página." };
+
+  test("dado um envio que termina, então vem o resultado dele", async () => {
+    const r = await semDerrubarOLote(
+      async (): Promise<Resultado> => ({ ok: true, texto: "Enviado: Geral." }),
+      falha,
+    );
+    expect(r).toEqual({ ok: true, texto: "Enviado: Geral." });
+  });
+
+  test("dado um envio que lança, então vem a falha, sem recusar a promessa", async () => {
+    const r = await semDerrubarOLote(async (): Promise<Resultado> => {
+      throw new TypeError("erro que ninguém previu");
+    }, falha);
+    expect(r).toEqual(falha);
+  });
+
+  test("dado um lote em que o do meio lança, então os seguintes são enviados e o lote termina", async () => {
+    const lote = ["A.jpg", "B.jpg", "C.jpg"];
+    const tentados: string[] = [];
+    let enviados = 0;
+    const falhas: string[] = [];
+    for (const nome of lote) {
+      const r = await semDerrubarOLote(async (): Promise<Resultado> => {
+        tentados.push(nome);
+        if (nome === "B.jpg") throw new Error("erro que ninguém previu");
+        return { ok: true, texto: "Enviado: Geral." };
+      }, falha);
+      if (r.ok) enviados++;
+      else falhas.push(nome);
+    }
+    expect(tentados).toEqual(["A.jpg", "B.jpg", "C.jpg"]);
+    expect(enviados).toBe(2);
+    expect(falhas).toEqual(["B.jpg"]);
+    expect(textoFimDoLote(enviados, falhas.length)).toBe(
+      "3 arquivos: 2 enviados, 1 não enviado.",
+    );
   });
 });

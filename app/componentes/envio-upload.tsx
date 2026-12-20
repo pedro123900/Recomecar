@@ -33,8 +33,10 @@ import {
   recusaPorTamanho,
   recusaDoLimiteNoEnvio,
   rotuloDoEnviar,
+  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
+  textoFalha,
   textoFimDoLote,
   horaForaDoLimite,
   horasDoRegistro,
@@ -506,28 +508,34 @@ export function EnvioUpload({
             },
       );
       const escolha = manual ? item.escolha : null;
-      const resultado = await enviarArquivo(
-        {
-          arquivo: item.arquivo,
-          mime: item.mime,
-          ehVideo: item.ehVideo,
-          exif: item.exif,
-          escolha,
-          nomeDoMomento:
-            escolha && "momentoId" in escolha
-              ? (nomes.get(escolha.momentoId) ?? null)
-              : null,
-          video: videos.current.get(item.id),
-        },
-        enderecoDaAcao,
-        (texto, andamento) => {
-          atualizarLinha(item.id, texto);
-          setEnvio((e) =>
-            e === null || e.atual === null
-              ? e
-              : { ...e, atual: { ...e.atual, ...andamento } },
-          );
-        },
+      // erro que nenhuma etapa do envio previu vira falha deste arquivo, e o
+      // laço segue nos outros (upload.ts, semDerrubarOLote)
+      const resultado = await semDerrubarOLote(
+        () =>
+          enviarArquivo(
+            {
+              arquivo: item.arquivo,
+              mime: item.mime,
+              ehVideo: item.ehVideo,
+              exif: item.exif,
+              escolha,
+              nomeDoMomento:
+                escolha && "momentoId" in escolha
+                  ? (nomes.get(escolha.momentoId) ?? null)
+                  : null,
+              video: videos.current.get(item.id),
+            },
+            enderecoDaAcao,
+            (texto, andamento) => {
+              atualizarLinha(item.id, texto);
+              setEnvio((e) =>
+                e === null || e.atual === null
+                  ? e
+                  : { ...e, atual: { ...e.atual, ...andamento } },
+              );
+            },
+          ),
+        { ok: false, texto: textoFalha({ tipo: "pagina" }) },
       );
       atualizarLinha(item.id, resultado.texto);
       if (resultado.ok) enviados++;
