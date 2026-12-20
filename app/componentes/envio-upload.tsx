@@ -289,6 +289,10 @@ export function EnvioUpload({
   // nomes dos arquivos escolhidos de novo que já estavam no lote
   const [repetidos, setRepetidos] = useState<string[]>([]);
   const entrada = useRef<HTMLInputElement>(null);
+  const escolher = useRef<HTMLButtonElement>(null);
+  // fechado o modal, o foco volta para "Escolher arquivos": o botão que abriu
+  // o modal sai da tela durante o envio, e o <dialog> largaria o foco no corpo
+  const voltarFoco = useRef(false);
   const videos = useRef(new Map<number, PipelineVideo>());
   const ultimoClicado = useRef<number | null>(null);
   // ids que não se repetem, nem de um lote para o seguinte (upload.ts)
@@ -301,6 +305,14 @@ export function EnvioUpload({
     window.addEventListener("beforeunload", avisar);
     return () => window.removeEventListener("beforeunload", avisar);
   }, [fase]);
+
+  // o efeito roda depois de o modal sair do DOM, quando o botão já pode receber
+  // o foco; sem isso o teclado recomeçaria do topo da página
+  useEffect(() => {
+    if (envio || !voltarFoco.current) return;
+    voltarFoco.current = false;
+    escolher.current?.focus();
+  }, [envio]);
 
   const pendentes = useMemo(() => itens.filter((i) => !i.recusa), [itens]);
   const recusados = useMemo(() => itens.filter((i) => i.recusa), [itens]);
@@ -644,6 +656,7 @@ export function EnvioUpload({
         />
         <button
           type="button"
+          ref={escolher}
           disabled={ocupado}
           onClick={() => entrada.current?.click()}
         >
@@ -863,6 +876,7 @@ export function EnvioUpload({
           envio={envio}
           linhas={linhas}
           aoFechar={() => {
+            voltarFoco.current = true;
             setEnvio(null);
             // a lista arquivo por arquivo não volta para a tela
             setLinhas([]);
