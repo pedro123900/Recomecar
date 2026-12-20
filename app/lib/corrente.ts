@@ -875,20 +875,69 @@ function travaDoQueVolta(
   return fato === null ? null : `Nada foi desfeito. ${fato}`;
 }
 
+// Desfazer a criação de um momento que já recebeu foto à mão tirava o momento
+// sem a confirmação que o "Excluir" mostra (Pedro, 19/12/2026). A frase diz
+// quantas são e manda para o "Excluir", que conta o que acontece com elas.
+// Devolve null quando não há foto à mão, e a concordância segue a de
+// linhaFotosAMao.
+export function recusaDesfazerComFotosAMao(
+  nomeDoMomento: string,
+  aMao: FotosAMao | null,
+): string | null {
+  if (!aMao) return null;
+  const { fotos, videos } = aMao;
+  if (fotos + videos === 0) return null;
+  const asFotos = `${fotos} ${fotos === 1 ? "foto" : "fotos"}`;
+  const osVideos = `${videos} ${videos === 1 ? "vídeo" : "vídeos"}`;
+  let quem: string;
+  let colocados: string;
+  let comElas: string;
+  if (videos === 0) {
+    quem = asFotos;
+    colocados = fotos === 1 ? "colocada" : "colocadas";
+    comElas = fotos === 1 ? "ela" : "elas";
+  } else if (fotos === 0) {
+    quem = osVideos;
+    colocados = videos === 1 ? "colocado" : "colocados";
+    comElas = videos === 1 ? "ele" : "eles";
+  } else {
+    quem = `${asFotos} e ${osVideos}`;
+    colocados = "colocados";
+    comElas = "eles";
+  }
+  return (
+    `Nada foi desfeito. ${nomeDoMomento} já tem ${quem} ${colocados} à mão. ` +
+    `Para tirar ${nomeDoMomento}, use Excluir, que mostra o que acontece com ${comElas}.`
+  );
+}
+
 // O que gravar para desfazer. Recusa se o dia lógico de agora não for
 // exatamente o que a ação deixou (desfazer por cima de outra mudança
 // espalharia horários velhos pelo dia), se o `antes` não for o de uma ação de
-// verdade ou se o que volta não passar pelas travas do formulário.
+// verdade, se o que volta não passar pelas travas do formulário ou se a ação a
+// desfazer for a criação de um momento que já recebeu foto à mão.
+//
+// `aMao` é só do momento que a ação criou: na edição não há momento a tirar, e
+// na exclusão as fotos à mão já saíram para o dia.
 export function planejarDesfazer(
   momentos: MomentoGravado[],
   dias: string[],
   desfazer: Desfazer | null,
+  aMao: FotosAMao | null = null,
 ): PlanoDesfazer {
   const recusa = recusar("desfazer", ERRO_DESFAZER);
   if (desfazer === null || !dias.includes(desfazer.dia)) return recusa;
   const { tipo, id, dia, antes, depois } = desfazer;
   if (!mesmosRetratos(retratar(momentos, dia), depois)) return recusa;
   if (!antesLevaAoDepois(desfazer, dias)) return recusa;
+
+  // Só a criação tira um momento ao ser desfeita; conferido depois do estado do
+  // dia, para a frase nunca nomear um momento que já não está mais lá.
+  if (tipo === "insercao") {
+    const criado = depois.find((x) => x.id === id);
+    const comFotos = recusaDesfazerComFotosAMao(criado?.nome ?? "", aMao);
+    if (comFotos !== null) return recusar("desfazer", comFotos);
+  }
 
   const volta = antes.find((x) => x.id === id);
   const inserir =

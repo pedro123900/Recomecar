@@ -167,7 +167,19 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (intent === "desfazer") {
       const texto = form.get("desfazer");
       const lido = lerDesfazer(typeof texto === "string" ? texto : null);
-      const plano = planejarDesfazer(momentos, listarDiasLogicos(retiro), lido);
+      // Desfazer a criação de um momento que já recebeu foto à mão é recusado,
+      // apontando o "Excluir" (Pedro, 19/12/2026): a mesma contagem que a
+      // confirmação de exclusão usa.
+      const aMaoDoCriado =
+        lido !== null && lido.tipo === "insercao"
+          ? ((await carregarFotosAMao(db, retiro.id))[lido.id] ?? null)
+          : null;
+      const plano = planejarDesfazer(
+        momentos,
+        listarDiasLogicos(retiro),
+        lido,
+        aMaoDoCriado,
+      );
       if (!plano.ok) return recusada(plano);
       // planejarDesfazer já recusa o desfazer nulo; aqui é só para o tipo
       if (lido === null) return recusada({ erro: ERRO_DESFAZER, tipo: "desfazer" });
