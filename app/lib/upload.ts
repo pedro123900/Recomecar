@@ -410,7 +410,7 @@ export function textoFalha(falha: FalhaEnvio): string {
     case "video":
       return "Não enviado: o navegador não conseguiu abrir este vídeo. Converta para MP4 e escolha o arquivo de novo.";
     case "pagina":
-      return `Não enviado: o envio deste arquivo parou por um erro na página. ${DE_NOVO}; se o erro voltar, recarregue a página.`;
+      return `Não enviado: o envio deste arquivo parou por um erro na página. ${DE_NOVO}; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.`;
     case "foto":
       return "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.";
   }

@@ -324,7 +324,7 @@ describe("erros do envio: o que houve e o próximo passo", () => {
       "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.",
     );
     expect(textoFalha({ tipo: "pagina" })).toBe(
-      "Não enviado: o envio deste arquivo parou por um erro na página. O arquivo fica no lote para enviar de novo; se o erro voltar, recarregue a página.",
+      "Não enviado: o envio deste arquivo parou por um erro na página. O arquivo fica no lote para enviar de novo; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.",
     );
   });
 
