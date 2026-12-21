@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PipelineVideo } from "~/lib/derivadas.client";
 import { enviarArquivo, type EscolhaLugar } from "~/lib/envio.client";
+import { ListaDeFalhas, ModalEnvio } from "~/componentes/modal-envio";
 import { lerExif, type MetadadosExif } from "~/lib/exif";
 import { horaDe } from "~/lib/corrente";
 import { dataPorExtensoPtBr, type DiaDoRetiro } from "~/lib/galeria";
@@ -20,7 +21,11 @@ import { ajusteDaFoto, type AjusteDoBanco } from "~/lib/relogio";
 import {
   aplicarEscolha,
   avisosDoLote,
+  bytesDoLote,
   criarNumerador,
+  mostrarFalhasNaTela,
+  terminarArquivo,
+  type EstadoDoEnvio,
   destinoGravado,
   formatarDuracaoDeVideo,
   formatarTamanho,
@@ -28,8 +33,10 @@ import {
   recusaPorTamanho,
   recusaDoLimiteNoEnvio,
   rotuloDoEnviar,
+  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
+  textoFalha,
   textoFimDoLote,
   horaForaDoLimite,
   horasDoRegistro,
@@ -250,14 +257,6 @@ const Cartao = memo(function Cartao({
   );
 });
 
-const Linha = memo(function Linha({ nome, texto }: { nome: string; texto: string }) {
-  return (
-    <li>
-      <span style={{ overflowWrap: "anywhere" }}>{nome}</span>: {texto}
-    </li>
-  );
-});
-
 export function EnvioUpload({
   enderecoDaAcao,
   dias,
@@ -285,11 +284,17 @@ export function EnvioUpload({
   const [mostrar, setMostrar] = useState<Mostrar>("todos");
   const [linhas, setLinhas] = useState<{ id: number; nome: string; texto: string }[]>([]);
   const [fim, setFim] = useState<string | null>(null);
+  // o modal do lote: enquanto não é nulo, ele está aberto
+  const [envio, setEnvio] = useState<EstadoDoEnvio | null>(null);
   const [deNovo, setDeNovo] = useState(false);
   const [duracoes, setDuracoes] = useState<Record<number, number>>({});
   // nomes dos arquivos escolhidos de novo que já estavam no lote
   const [repetidos, setRepetidos] = useState<string[]>([]);
   const entrada = useRef<HTMLInputElement>(null);
+  const escolher = useRef<HTMLButtonElement>(null);
+  // fechado o modal, o foco volta para "Escolher arquivos": o botão que abriu
+  // o modal sai da tela durante o envio, e o <dialog> largaria o foco no corpo
+  const voltarFoco = useRef(false);
   const videos = useRef(new Map<number, PipelineVideo>());
   const ultimoClicado = useRef<number | null>(null);
   // ids que não se repetem, nem de um lote para o seguinte (upload.ts)
@@ -302,6 +307,14 @@ export function EnvioUpload({
     window.addEventListener("beforeunload", avisar);
     return () => window.removeEventListener("beforeunload", avisar);
   }, [fase]);
+
+  // o efeito roda depois de o modal sair do DOM, quando o botão já pode receber
+  // o foco; sem isso o teclado recomeçaria do topo da página
+  useEffect(() => {
+    if (envio || !voltarFoco.current) return;
+    voltarFoco.current = false;
+    escolher.current?.focus();
+  }, [envio]);
 
   const pendentes = useMemo(() => itens.filter((i) => !i.recusa), [itens]);
   const recusados = useMemo(() => itens.filter((i) => i.recusa), [itens]);
@@ -374,6 +387,16 @@ export function EnvioUpload({
         .map((i) => lugares[i.id]?.limite ?? null)
         .filter((t): t is string => t !== null),
     [pendentes, lugares],
+  );
+
+  // O que falhou fica na tela depois do modal: no automático, nesta lista;
+  // no manual, na frase do cartão de cada arquivo (decisão do Pedro, 20/12).
+  const falhasNaTela = useMemo(
+    () =>
+      itens
+        .filter((i) => i.falha !== null)
+        .map((i) => ({ id: i.id, nome: i.arquivo.name, texto: i.falha as string })),
+    [itens],
   );
 
   const doLote = useMemo(
@@ -458,26 +481,61 @@ export function EnvioUpload({
     setFim(null);
     setRepetidos([]);
     setLinhas(fila.map((i) => ({ id: i.id, nome: i.arquivo.name, texto: "Na fila" })));
+    setEnvio({
+      total: fila.length,
+      totalBytes: bytesDoLote(fila.map((i) => i.arquivo)),
+      terminados: 0,
+      feitosBytes: 0,
+      atual: null,
+      falhas: [],
+      fim: null,
+    });
     let enviados = 0;
     const falhas = new Map<number, FalhaDoArquivo>();
     let lugarRecusado = false;
     for (const item of fila) {
+      setEnvio((e) =>
+        e === null
+          ? e
+          : {
+              ...e,
+              atual: {
+                nome: item.arquivo.name,
+                bytes: item.arquivo.size,
+                fase: "preparando",
+                fracao: 0,
+              },
+            },
+      );
       const escolha = manual ? item.escolha : null;
-      const resultado = await enviarArquivo(
-        {
-          arquivo: item.arquivo,
-          mime: item.mime,
-          ehVideo: item.ehVideo,
-          exif: item.exif,
-          escolha,
-          nomeDoMomento:
-            escolha && "momentoId" in escolha
-              ? (nomes.get(escolha.momentoId) ?? null)
-              : null,
-          video: videos.current.get(item.id),
-        },
-        enderecoDaAcao,
-        (texto) => atualizarLinha(item.id, texto),
+      // erro que nenhuma etapa do envio previu vira falha deste arquivo, e o
+      // laço segue nos outros (upload.ts, semDerrubarOLote)
+      const resultado = await semDerrubarOLote(
+        () =>
+          enviarArquivo(
+            {
+              arquivo: item.arquivo,
+              mime: item.mime,
+              ehVideo: item.ehVideo,
+              exif: item.exif,
+              escolha,
+              nomeDoMomento:
+                escolha && "momentoId" in escolha
+                  ? (nomes.get(escolha.momentoId) ?? null)
+                  : null,
+              video: videos.current.get(item.id),
+            },
+            enderecoDaAcao,
+            (texto, andamento) => {
+              atualizarLinha(item.id, texto);
+              setEnvio((e) =>
+                e === null || e.atual === null
+                  ? e
+                  : { ...e, atual: { ...e.atual, ...andamento } },
+              );
+            },
+          ),
+        { ok: false, texto: textoFalha({ tipo: "pagina" }) },
       );
       atualizarLinha(item.id, resultado.texto);
       if (resultado.ok) enviados++;
@@ -486,8 +544,22 @@ export function EnvioUpload({
         falhas.set(item.id, { texto: resultado.texto, lugarRecusado: recusado });
         if (recusado) lugarRecusado = true;
       }
+      // O arquivo que falha anda o tamanho dele do mesmo jeito: a barra conta
+      // o que já foi processado, não o que entrou no acervo (upload.ts).
+      setEnvio((e) =>
+        e === null
+          ? e
+          : terminarArquivo(
+              e,
+              { id: item.id, nome: item.arquivo.name, bytes: item.arquivo.size },
+              resultado,
+            ),
+      );
     }
-    setFim(textoFimDoLote(enviados, falhas.size));
+    const resumo = textoFimDoLote(enviados, falhas.size);
+    setFim(resumo);
+    // o modal só pode ser fechado a partir daqui
+    setEnvio((e) => (e === null ? e : { ...e, fim: resumo }));
     // Depois do envio o lote recomeça: ficam o que falhou e o que o envio nem
     // tentou (upload.ts), que é a foto barrada pelo limite da data de captura,
     // à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
@@ -592,6 +664,7 @@ export function EnvioUpload({
         />
         <button
           type="button"
+          ref={escolher}
           disabled={ocupado}
           onClick={() => entrada.current?.click()}
         >
@@ -611,14 +684,16 @@ export function EnvioUpload({
         </p>
       )}
 
-      {fim && <p role="status">{fim}</p>}
-      {linhas.length > 0 && (
-        <ul aria-label="Andamento do envio">
-          {linhas.map((l) => (
-            <Linha key={l.id} nome={l.nome} texto={l.texto} />
-          ))}
-        </ul>
-      )}
+      {/* A frase do fim e as falhas são do modal enquanto ele está aberto:
+          na tela elas entram quando ele fecha, e não as duas coisas ao mesmo
+          tempo (regra 3 da forma aprovada). */}
+      {!envio && fim && <p role="status">{fim}</p>}
+      {mostrarFalhasNaTela({
+        modalAberto: envio !== null,
+        fim,
+        manual,
+        falhas: falhasNaTela,
+      }) && <ListaDeFalhas falhas={falhasNaTela} />}
 
       {loteNaTela && (
         <>
@@ -794,7 +869,7 @@ export function EnvioUpload({
               <p>
                 <button
                   type="button"
-                  disabled={fase === "lendo"}
+                  disabled={fase === "lendo" || aEnviar.length === 0}
                   onClick={() => void enviar()}
                 >
                   {rotuloDoEnviar(aEnviar.length, deNovo)}
@@ -803,6 +878,18 @@ export function EnvioUpload({
             </>
           )}
         </>
+      )}
+      {envio && (
+        <ModalEnvio
+          envio={envio}
+          linhas={linhas}
+          aoFechar={() => {
+            voltarFoco.current = true;
+            setEnvio(null);
+            // a lista arquivo por arquivo não volta para a tela
+            setLinhas([]);
+          }}
+        />
       )}
     </section>
   );

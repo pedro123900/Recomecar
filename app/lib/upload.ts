@@ -390,23 +390,27 @@ export type FalhaEnvio =
   | { tipo: "banco" }
   | { tipo: "servidor" }
   | { tipo: "video" }
-  | { tipo: "foto" };
+  | { tipo: "foto" }
+  // erro que nenhuma etapa do envio previu: o lote segue nos outros arquivos
+  | { tipo: "pagina" };
 
-const DE_NOVO = "Tente de novo pelo botão no fim da lista";
+const DE_NOVO = "O arquivo fica no lote para enviar de novo";
 const SE_VOLTAR = "se o erro voltar, avise quem cuida do painel da Cloudflare";
 
 export function textoFalha(falha: FalhaEnvio): string {
   switch (falha.tipo) {
     case "put":
       return falha.status === null
-        ? "Não enviado: a conexão caiu durante o envio. Confira a internet e tente de novo pelo botão no fim da lista."
+        ? "Não enviado: a conexão caiu durante o envio. Confira a internet: o arquivo fica no lote para enviar de novo."
         : `Não enviado: o envio parou com erro ${falha.status}. ${DE_NOVO}; ${SE_VOLTAR}.`;
     case "banco":
       return `Não enviado: o banco recusou o registro. ${DE_NOVO}; ${SE_VOLTAR}.`;
     case "servidor":
-      return "Não enviado: o site não respondeu. Confira a internet e tente de novo pelo botão no fim da lista.";
+      return "Não enviado: o site não respondeu. Confira a internet: o arquivo fica no lote para enviar de novo.";
     case "video":
       return "Não enviado: o navegador não conseguiu abrir este vídeo. Converta para MP4 e escolha o arquivo de novo.";
+    case "pagina":
+      return `Não enviado: o envio deste arquivo parou por um erro na página. ${DE_NOVO}; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.`;
     case "foto":
       return "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.";
   }
@@ -632,4 +636,145 @@ export function somarAoLote<T>(lote: T[], novos: T[]): T[] {
 
 export function tirarDoLote<T extends { id: number }>(itens: T[], id: number): T[] {
   return itens.filter((i) => i.id !== id);
+}
+
+// --- Andamento do envio (modal do lote) ---------------------------------
+//
+// A barra anda pelo TAMANHO dos arquivos, nunca pela quantidade: um vídeo de
+// 300 MB não pode deixar a barra parada enquanto a contagem anda. O que conta
+// é o original de cada arquivo da fila; "Preparando" e as derivadas não movem
+// a barra, e o arquivo que falha anda o tamanho dele do mesmo jeito.
+
+export function bytesDoLote(arquivos: { size: number }[]): number {
+  return arquivos.reduce((soma, a) => soma + a.size, 0);
+}
+
+// `atual` é o arquivo em envio: o tamanho dele e a fração já enviada do
+// original (0 enquanto prepara). O máximo nunca é 0, porque <progress max="0">
+// é inválido e o navegador desenha a barra como indeterminada.
+export function progressoDoEnvio(
+  totalBytes: number,
+  feitosBytes: number,
+  atual: { bytes: number; fracao: number } | null,
+): { valor: number; maximo: number } {
+  const fracao = atual ? Math.min(Math.max(atual.fracao, 0), 1) : 0;
+  const bruto = feitosBytes + (atual ? atual.bytes * fracao : 0);
+  return {
+    valor: Math.min(Math.max(bruto, 0), totalBytes),
+    maximo: Math.max(totalBytes, 1),
+  };
+}
+
+export function tituloDoEnvio(total: number): string {
+  return `Enviando ${milhar(total)} ${total === 1 ? "arquivo" : "arquivos"}`;
+}
+
+export function contagemDoEnvio(terminados: number, total: number): string {
+  return `${milhar(terminados)} de ${milhar(total)} ${total === 1 ? "arquivo" : "arquivos"}`;
+}
+
+// A linha do arquivo da vez. Sem porcentagem: a barra já mostra o andamento do
+// lote, e esta linha existe para dizer QUAL arquivo segura a fila enquanto o
+// navegador prepara as derivadas, quando a barra não anda.
+export function textoDoArquivoDaVez(
+  nome: string,
+  fase: "preparando" | "enviando",
+): string {
+  return `${fase === "preparando" ? "Preparando" : "Enviando"}: ${nome}`;
+}
+
+// O motivo da falha sob o título "Não enviados": o começo da frase repetiria o
+// título (DESIGN.md, "Copy e microtexto"), então sai. No cartão do modo manual
+// não há título nenhum, e lá a frase continua inteira.
+const PREFIXO_NAO_ENVIADO = "Não enviado: ";
+
+export function motivoNaLista(texto: string): string {
+  if (!texto.startsWith(PREFIXO_NAO_ENVIADO)) return texto;
+  const resto = texto.slice(PREFIXO_NAO_ENVIADO.length);
+  return resto.charAt(0).toUpperCase() + resto.slice(1);
+}
+
+// Fechar a aba no meio do envio perde o resto do lote: o navegador já pergunta
+// (beforeunload), e o modal diz o fato antes de a pessoa tentar.
+export const AVISO_FECHAR_ABA = "Fechar esta aba interrompe o envio.";
+
+// O estado do lote enquanto o modal está aberto. Mora aqui, e não no
+// componente, porque as transições são conta pura: a tela só guarda e mostra.
+export interface ArquivoDaVez {
+  nome: string;
+  bytes: number;
+  fase: "preparando" | "enviando";
+  fracao: number;
+}
+
+export interface FalhaNoModal {
+  id: number;
+  nome: string;
+  texto: string;
+}
+
+export interface EstadoDoEnvio {
+  // arquivos e bytes do lote inteiro, fixos desde o clique no botão
+  total: number;
+  totalBytes: number;
+  // dos arquivos que já terminaram, enviados ou não
+  terminados: number;
+  feitosBytes: number;
+  atual: ArquivoDaVez | null;
+  falhas: FalhaNoModal[];
+  // a frase de fim do lote; enquanto é nula, o envio anda e o modal não fecha
+  fim: string | null;
+}
+
+// Arquivo que terminou, enviado ou não: a contagem e os bytes andam, e o
+// arquivo sai da vez. Tirar de `atual` é o que impede o tamanho dele de contar
+// duas vezes na barra, uma em `feitosBytes` e outra na fração do arquivo da
+// vez (achado do Gemini na revisão desta tarefa).
+export function terminarArquivo(
+  estado: EstadoDoEnvio,
+  arquivo: { id: number; nome: string; bytes: number },
+  resultado: { ok: boolean; texto: string },
+): EstadoDoEnvio {
+  return {
+    ...estado,
+    terminados: estado.terminados + 1,
+    feitosBytes: estado.feitosBytes + arquivo.bytes,
+    atual: null,
+    falhas: resultado.ok
+      ? estado.falhas
+      : [...estado.falhas, { id: arquivo.id, nome: arquivo.nome, texto: resultado.texto }],
+  };
+}
+
+// A lista "Não enviados" na tela é o par da frase do fim: as duas aparecem
+// quando o modal fecha e saem juntas quando um lote novo é montado, porque aí
+// o que falhou volta a ser arquivo à espera de envio, não resultado. No modo
+// manual a lista não entra: o motivo fica no cartão de cada arquivo.
+export function mostrarFalhasNaTela(tela: {
+  modalAberto: boolean;
+  fim: string | null;
+  manual: boolean;
+  falhas: unknown[];
+}): boolean {
+  return (
+    !tela.modalAberto && tela.fim !== null && !tela.manual && tela.falhas.length > 0
+  );
+}
+
+/**
+ * O envio de um arquivo nunca derruba o lote: erro que nenhuma etapa do envio
+ * previu vira falha deste arquivo, e o laço segue nos outros. Sem isto o lote
+ * não publica fim, o modal fica travado sem botão nem Esc, e os arquivos que
+ * faltavam somem do lote sem terem sido tentados, porque o fim do envio conta
+ * a fila inteira como tentada.
+ */
+export async function semDerrubarOLote<R>(
+  enviar: () => Promise<R>,
+  seExplodir: R,
+): Promise<R> {
+  try {
+    return await enviar();
+  } catch {
+    return seExplodir;
+  }
 }

@@ -3,14 +3,24 @@ import { dataHoraBr } from "./formato";
 import { diasDoRetiro } from "./galeria";
 import {
   aplicarEscolha,
+  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
   textoRepetido,
+  terminarArquivo,
   tirarDoLote,
+  type EstadoDoEnvio,
   criarNumerador,
   LIMITE_PUT_BYTES,
   avisosDoLote,
+  bytesDoLote,
+  progressoDoEnvio,
+  contagemDoEnvio,
   contarMidia,
+  mostrarFalhasNaTela,
+  motivoNaLista,
+  textoDoArquivoDaVez,
+  tituloDoEnvio,
   desfechoSemDestino,
   limiteImpedeRegistro,
   textoRecusaLimiteNoRegistro,
@@ -296,22 +306,25 @@ describe("erros do envio: o que houve e o próximo passo", () => {
 
   test("falhas do envio terminam com o próximo passo", () => {
     expect(textoFalha({ tipo: "put", status: 403 })).toBe(
-      "Não enviado: o envio parou com erro 403. Tente de novo pelo botão no fim da lista; se o erro voltar, avise quem cuida do painel da Cloudflare.",
+      "Não enviado: o envio parou com erro 403. O arquivo fica no lote para enviar de novo; se o erro voltar, avise quem cuida do painel da Cloudflare.",
     );
     expect(textoFalha({ tipo: "put", status: null })).toBe(
-      "Não enviado: a conexão caiu durante o envio. Confira a internet e tente de novo pelo botão no fim da lista.",
+      "Não enviado: a conexão caiu durante o envio. Confira a internet: o arquivo fica no lote para enviar de novo.",
     );
     expect(textoFalha({ tipo: "banco" })).toBe(
-      "Não enviado: o banco recusou o registro. Tente de novo pelo botão no fim da lista; se o erro voltar, avise quem cuida do painel da Cloudflare.",
+      "Não enviado: o banco recusou o registro. O arquivo fica no lote para enviar de novo; se o erro voltar, avise quem cuida do painel da Cloudflare.",
     );
     expect(textoFalha({ tipo: "servidor" })).toBe(
-      "Não enviado: o site não respondeu. Confira a internet e tente de novo pelo botão no fim da lista.",
+      "Não enviado: o site não respondeu. Confira a internet: o arquivo fica no lote para enviar de novo.",
     );
     expect(textoFalha({ tipo: "video" })).toBe(
       "Não enviado: o navegador não conseguiu abrir este vídeo. Converta para MP4 e escolha o arquivo de novo.",
     );
     expect(textoFalha({ tipo: "foto" })).toBe(
       "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.",
+    );
+    expect(textoFalha({ tipo: "pagina" })).toBe(
+      "Não enviado: o envio deste arquivo parou por um erro na página. O arquivo fica no lote para enviar de novo; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.",
     );
   });
 
@@ -555,13 +568,13 @@ describe("desfechoSemDestino: o gravar não disse para onde o arquivo foi", () =
     expect(desfechoSemDestino(null, { ok: true }, null)).toEqual({
       ok: false,
       texto:
-        "Não enviado: o site não respondeu. Confira a internet e tente de novo pelo botão no fim da lista.",
+        "Não enviado: o site não respondeu. Confira a internet: o arquivo fica no lote para enviar de novo.",
     });
   });
 
   test("o banco recusou e não há registro: não enviado, o banco recusou", () => {
     expect(desfechoSemDestino({ falha: "banco" }, { ok: true }, null).texto).toBe(
-      "Não enviado: o banco recusou o registro. Tente de novo pelo botão no fim da lista; se o erro voltar, avise quem cuida do painel da Cloudflare.",
+      "Não enviado: o banco recusou o registro. O arquivo fica no lote para enviar de novo; se o erro voltar, avise quem cuida do painel da Cloudflare.",
     );
   });
 
@@ -892,5 +905,228 @@ describe("limite da data de captura no servidor", () => {
       arquivo: "2099-09-27 09:54:37",
       corrigida: "2099-09-26 21:54:37",
     });
+  });
+});
+
+describe("progresso do lote no modal de envio", () => {
+  test("dado três arquivos de 1.000, 2.000 e 3.000 bytes, quando se soma o lote, então o total é 6.000", () => {
+    expect(bytesDoLote([{ size: 1000 }, { size: 2000 }, { size: 3000 }])).toBe(6000);
+  });
+
+  test("dado um lote vazio, quando se soma, então o total é 0", () => {
+    expect(bytesDoLote([])).toBe(0);
+  });
+
+  test("dado o lote no começo, quando nada terminou e nenhum arquivo está em envio, então o valor é 0 e o máximo é o total", () => {
+    expect(progressoDoEnvio(6000, 0, null)).toEqual({ valor: 0, maximo: 6000 });
+  });
+
+  test("dado 300 bytes terminados e um arquivo de 100 bytes com metade enviada, quando se calcula o progresso, então o valor é 350", () => {
+    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: 0.5 })).toEqual({
+      valor: 350,
+      maximo: 6000,
+    });
+  });
+
+  test("dado um arquivo em Preparando, quando a fração é 0, então o valor conta só os bytes dos arquivos terminados", () => {
+    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: 0 }).valor).toBe(300);
+  });
+
+  test("dado o navegador informando fração acima de 1, quando se calcula, então o valor para no total do lote", () => {
+    expect(progressoDoEnvio(400, 300, { bytes: 100, fracao: 1.4 }).valor).toBe(400);
+  });
+
+  test("dado fração negativa, quando se calcula, então o valor conta só os terminados", () => {
+    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: -0.2 }).valor).toBe(300);
+  });
+
+  test("dado o lote inteiro terminado, quando se calcula, então o valor é igual ao máximo", () => {
+    const { valor, maximo } = progressoDoEnvio(6000, 6000, null);
+    expect(valor).toBe(maximo);
+  });
+
+  test("dado um lote em que todo arquivo tem 0 byte, quando se calcula, então o máximo é 1 e o valor é 0", () => {
+    expect(progressoDoEnvio(0, 0, { bytes: 0, fracao: 1 })).toEqual({ valor: 0, maximo: 1 });
+  });
+});
+
+describe("textos do modal de envio", () => {
+  test("dado 24 arquivos terminados de 40, quando se monta a contagem, então ela é 24 de 40 arquivos", () => {
+    expect(contagemDoEnvio(24, 40)).toBe("24 de 40 arquivos");
+  });
+
+  test("dado 1 de 1, quando se monta a contagem, então ela é 1 de 1 arquivo", () => {
+    expect(contagemDoEnvio(1, 1)).toBe("1 de 1 arquivo");
+  });
+
+  test("dado 1.200 de 1.500, quando se monta a contagem, então os números saem com separador de milhar", () => {
+    expect(contagemDoEnvio(1200, 1500)).toBe("1.200 de 1.500 arquivos");
+  });
+
+  test("dado 40 arquivos na fila, quando se monta o título, então ele é Enviando 40 arquivos", () => {
+    expect(tituloDoEnvio(40)).toBe("Enviando 40 arquivos");
+  });
+
+  test("dado 1 arquivo na fila, quando se monta o título, então ele é Enviando 1 arquivo", () => {
+    expect(tituloDoEnvio(1)).toBe("Enviando 1 arquivo");
+  });
+
+  test("dado o arquivo na fase de preparar, quando se monta a linha do arquivo da vez, então ela é Preparando: IMG_0001.JPG", () => {
+    expect(textoDoArquivoDaVez("IMG_0001.JPG", "preparando")).toBe("Preparando: IMG_0001.JPG");
+  });
+
+  test("dado o arquivo na fase de enviar, quando se monta a linha, então ela é Enviando: IMG_0001.JPG", () => {
+    expect(textoDoArquivoDaVez("IMG_0001.JPG", "enviando")).toBe("Enviando: IMG_0001.JPG");
+  });
+
+  test("dado o motivo de uma falha, quando ele vai para a lista Não enviados, então o começo Não enviado: sai", () => {
+    expect(motivoNaLista("Não enviado: o site não respondeu. Confira a internet.")).toBe(
+      "O site não respondeu. Confira a internet.",
+    );
+  });
+
+  test("dado um motivo que não começa com Não enviado:, quando ele vai para a lista, então o texto fica inteiro", () => {
+    expect(motivoNaLista("O momento escolhido saiu do cronograma.")).toBe(
+      "O momento escolhido saiu do cronograma.",
+    );
+  });
+});
+
+describe("o que a tela mostra do envio anterior", () => {
+  const falha = { id: 1, nome: "SINT_0002.jpg", texto: "Não enviado: a conexão caiu." };
+
+  test("dado o modal aberto, quando o lote ainda está em envio, então a tela não mostra as falhas (elas estão no modal)", () => {
+    expect(
+      mostrarFalhasNaTela({ modalAberto: true, fim: null, manual: false, falhas: [falha] }),
+    ).toBe(false);
+  });
+
+  test("dado o modal fechado no automático, quando o lote terminou com falha, então a tela mostra as falhas", () => {
+    expect(
+      mostrarFalhasNaTela({
+        modalAberto: false,
+        fim: "3 arquivos: 2 enviados, 1 não enviado.",
+        manual: false,
+        falhas: [falha],
+      }),
+    ).toBe(true);
+  });
+
+  test("dado o modo manual, quando o lote terminou com falha, então a tela não mostra a lista (o motivo fica no cartão)", () => {
+    expect(
+      mostrarFalhasNaTela({
+        modalAberto: false,
+        fim: "3 arquivos: 2 enviados, 1 não enviado.",
+        manual: true,
+        falhas: [falha],
+      }),
+    ).toBe(false);
+  });
+
+  test("dado um lote novo montado depois de um envio com falha, quando a frase do fim sai da tela, então a lista das falhas sai junto", () => {
+    expect(
+      mostrarFalhasNaTela({ modalAberto: false, fim: null, manual: false, falhas: [falha] }),
+    ).toBe(false);
+  });
+
+  test("dado o lote terminado sem falha nenhuma, então a tela não mostra lista vazia", () => {
+    expect(
+      mostrarFalhasNaTela({
+        modalAberto: false,
+        fim: "3 arquivos enviados.",
+        manual: false,
+        falhas: [],
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("estado do envio, arquivo a arquivo", () => {
+  const inicio: EstadoDoEnvio = {
+    total: 3,
+    totalBytes: 100,
+    terminados: 1,
+    feitosBytes: 10,
+    atual: { nome: "B.jpg", bytes: 10, fase: "enviando", fracao: 1 },
+    falhas: [],
+    fim: null,
+  };
+
+  test("dado um arquivo que terminou enviado, quando ele sai da vez, então a contagem e os bytes andam e o arquivo da vez fica vazio", () => {
+    expect(
+      terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: true, texto: "Enviado: Geral." }),
+    ).toEqual({
+      ...inicio,
+      terminados: 2,
+      feitosBytes: 20,
+      atual: null,
+      falhas: [],
+    });
+  });
+
+  test("dado o arquivo que terminou, quando a barra é calculada logo depois, então o tamanho dele não conta duas vezes", () => {
+    const depois = terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: true, texto: "Enviado: Geral." });
+    expect(progressoDoEnvio(depois.totalBytes, depois.feitosBytes, depois.atual).valor).toBe(20);
+  });
+
+  test("dado um arquivo que falhou, então ele anda o tamanho dele e entra na lista de falhas com o motivo", () => {
+    const depois = terminarArquivo(
+      inicio,
+      { id: 7, nome: "B.jpg", bytes: 10 },
+      { ok: false, texto: "Não enviado: a conexão caiu." },
+    );
+    expect(depois.feitosBytes).toBe(20);
+    expect(depois.terminados).toBe(2);
+    expect(depois.falhas).toEqual([
+      { id: 7, nome: "B.jpg", texto: "Não enviado: a conexão caiu." },
+    ]);
+  });
+
+  test("dado um segundo arquivo que falha, então a falha nova entra depois da que já estava", () => {
+    const uma = terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: a." });
+    const duas = terminarArquivo(uma, { id: 8, nome: "C.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: b." });
+    expect(duas.falhas.map((f) => f.nome)).toEqual(["B.jpg", "C.jpg"]);
+  });
+});
+
+describe("o erro de um arquivo não derruba o lote", () => {
+  type Resultado = { ok: boolean; texto: string };
+  const falha: Resultado = { ok: false, texto: "Não enviado: erro na página." };
+
+  test("dado um envio que termina, então vem o resultado dele", async () => {
+    const r = await semDerrubarOLote(
+      async (): Promise<Resultado> => ({ ok: true, texto: "Enviado: Geral." }),
+      falha,
+    );
+    expect(r).toEqual({ ok: true, texto: "Enviado: Geral." });
+  });
+
+  test("dado um envio que lança, então vem a falha, sem recusar a promessa", async () => {
+    const r = await semDerrubarOLote(async (): Promise<Resultado> => {
+      throw new TypeError("erro que ninguém previu");
+    }, falha);
+    expect(r).toEqual(falha);
+  });
+
+  test("dado um lote em que o do meio lança, então os seguintes são enviados e o lote termina", async () => {
+    const lote = ["A.jpg", "B.jpg", "C.jpg"];
+    const tentados: string[] = [];
+    let enviados = 0;
+    const falhas: string[] = [];
+    for (const nome of lote) {
+      const r = await semDerrubarOLote(async (): Promise<Resultado> => {
+        tentados.push(nome);
+        if (nome === "B.jpg") throw new Error("erro que ninguém previu");
+        return { ok: true, texto: "Enviado: Geral." };
+      }, falha);
+      if (r.ok) enviados++;
+      else falhas.push(nome);
+    }
+    expect(tentados).toEqual(["A.jpg", "B.jpg", "C.jpg"]);
+    expect(enviados).toBe(2);
+    expect(falhas).toEqual(["B.jpg"]);
+    expect(textoFimDoLote(enviados, falhas.length)).toBe(
+      "3 arquivos: 2 enviados, 1 não enviado.",
+    );
   });
 });
