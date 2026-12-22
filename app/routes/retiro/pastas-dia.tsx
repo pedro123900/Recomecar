@@ -70,7 +70,7 @@ export default function PastasDia({ loaderData }: Route.ComponentProps) {
             {grupo.momentos.map((momento) => (
               <li key={momento.id}>
                 <Link
-                  to={`${base}/fotos?momento=${momento.id}`}
+                  to={`${base}/fotos?dia=${dia.ordinal}&momento=${momento.id}`}
                   className="block border p-4 underline"
                 >
                   <span className="font-bold">{momento.nome}</span> ·{" "}

@@ -1,17 +1,29 @@
 import { describe, expect, test } from "vitest";
 import {
+  aberturaPelaGrade,
+  acaoDeFechar,
+  alvoDoFocoAoFechar,
   amostraEstavel,
+  criarTravaDoVoltar,
   analisarFiltros,
   blocosLinhaDoTempo,
   condicoesGrade,
   dataPorExtensoPtBr,
   diasDoRetiro,
   itemGaleria,
+  estadoAoAbrirFoto,
+  momentosDosChips,
+  mostrarGeral,
   mudancasDoFiltro,
+  ordinalDoDia,
+  novaMarcaDeAba,
   paginar,
+  precisaContarGeral,
   textoAlternativo,
   turnosDosChips,
+  urlDaGrade,
   type LinhaFotoGaleria,
+  type MomentoDoFiltro,
 } from "./galeria";
 
 describe("dataPorExtensoPtBr", () => {
@@ -614,5 +626,414 @@ describe("turnosDosChips", () => {
       "tarde",
       "noite",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Momento preso ao dia e ao turno (decisão do Pedro em 21/12/2026): cada
+// momento é de um dia só, então momento de outro dia na URL não tem foto
+// nenhuma. Momentos sintéticos, em 2099.
+
+const MOMENTOS: MomentoDoFiltro[] = [
+  { id: 11, nome: "Chegada", dia: "2099-09-19", inicio: "2099-09-19 09:00:00" },
+  { id: 21, nome: "Abertura", dia: "2099-09-25", inicio: "2099-09-25 20:00:00" },
+  { id: 31, nome: "Manhã do dia 2", dia: "2099-09-26", inicio: "2099-09-26 09:00:00" },
+  { id: 32, nome: "Noite do dia 2", dia: "2099-09-26", inicio: "2099-09-26 19:00:00" },
+  { id: 41, nome: "Envio", dia: "2099-09-27", inicio: "2099-09-27 10:00:00" },
+  { id: 99, nome: "Momento solto", dia: "2099-10-10", inicio: "2099-10-10 10:00:00" },
+];
+
+describe("analisarFiltros: o momento depende do dia", () => {
+  const dias = diasDoRetiro(RETIRO_DIAS);
+
+  test("dado o dia 2 e um momento do dia 2, então os dois valem", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "31" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+      momento: 31,
+    });
+  });
+
+  test("dado o dia 2 e um momento do dia 3, então o dia vale e o momento é descartado", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "41" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+    });
+  });
+
+  test("dado um momento sem dia na URL, então o dia sai do próprio momento", () => {
+    expect(analisarFiltros({ momento: "31" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+      momento: 31,
+    });
+    expect(analisarFiltros({ momento: "11" }, dias, MOMENTOS)).toEqual({
+      dia: "pre",
+      momento: 11,
+    });
+  });
+
+  test("dado um momento que não existe na edição, então nem momento nem dia entram", () => {
+    expect(analisarFiltros({ momento: "4242" }, dias, MOMENTOS)).toEqual({});
+  });
+
+  test("dado ?momento=geral sem dia, então vale geral sem dia nenhum", () => {
+    expect(analisarFiltros({ momento: "geral" }, dias, MOMENTOS)).toEqual({
+      momento: "geral",
+    });
+  });
+
+  test("dado o dia 2 com geral, então os dois valem", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "geral" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+      momento: "geral",
+    });
+  });
+
+  test("dado um momento cujo dia não é dia lógico nenhum, então ele vale sem dia", () => {
+    expect(analisarFiltros({ momento: "99" }, dias, MOMENTOS)).toEqual({
+      momento: 99,
+    });
+  });
+
+  test("dado o dia 2 e um momento solto, então o dia vale e o momento é descartado", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "99" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+    });
+  });
+
+  test("dado o turno da noite e um momento da manhã do mesmo dia, então o momento é descartado", () => {
+    expect(
+      analisarFiltros({ dia: "dia-2", turno: "noite", momento: "31" }, dias, MOMENTOS),
+    ).toEqual({ dia: "dia-2", turno: "noite" });
+  });
+
+  test("dado o turno da noite e um momento da noite do mesmo dia, então os três valem", () => {
+    expect(
+      analisarFiltros({ dia: "dia-2", turno: "noite", momento: "32" }, dias, MOMENTOS),
+    ).toEqual({ dia: "dia-2", turno: "noite", momento: 32 });
+  });
+
+  test("dado um turno ligado e geral, então geral é descartado: foto sem momento não tem turno", () => {
+    expect(
+      analisarFiltros({ dia: "dia-2", turno: "manha", momento: "geral" }, dias, MOMENTOS),
+    ).toEqual({ dia: "dia-2", turno: "manha" });
+  });
+
+  test("dado o dia 1, que é todo noite, então o momento dele vale com o turno da noite", () => {
+    expect(
+      analisarFiltros({ dia: "dia-1", turno: "noite", momento: "21" }, dias, MOMENTOS),
+    ).toEqual({ dia: "dia-1", turno: "noite", momento: 21 });
+  });
+
+  test("dado nenhum momento informado (grade do apagar, no admin), então dia e momento valem como antes", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "41" }, dias)).toEqual({
+      dia: "dia-2",
+      momento: 41,
+    });
+  });
+});
+
+describe("mudancasDoFiltro: o momento cai junto com o dia e com o turno", () => {
+  test("dado um momento ligado, quando ligo outro dia, então o momento é limpo", () => {
+    expect(mudancasDoFiltro("dia", "dia-3", { turno: "manha" }).momento).toBeNull();
+  });
+
+  test("dado um momento ligado, quando desligo o dia, então o momento é limpo", () => {
+    expect(mudancasDoFiltro("dia", null, { turno: "manha" }).momento).toBeNull();
+  });
+
+  test("dado um momento da manhã, quando ligo a tarde, então o momento é limpo", () => {
+    expect(mudancasDoFiltro("turno", "tarde", { turno: "manha" }).momento).toBeNull();
+  });
+
+  test("dado um momento da manhã, quando ligo a manhã, então o momento fica", () => {
+    expect("momento" in mudancasDoFiltro("turno", "manha", { turno: "manha" })).toBe(
+      false,
+    );
+  });
+
+  test("dado geral ligado, que não tem turno, quando ligo qualquer turno, então ele é limpo", () => {
+    expect(mudancasDoFiltro("turno", "noite", { turno: null }).momento).toBeNull();
+  });
+
+  test("dado um momento ligado, quando desligo o turno, então o momento fica", () => {
+    expect("momento" in mudancasDoFiltro("turno", null, { turno: "manha" })).toBe(false);
+  });
+
+  test("dado nenhum momento ligado, quando ligo um turno, então a mudança nem cita o momento", () => {
+    expect("momento" in mudancasDoFiltro("turno", "tarde")).toBe(false);
+  });
+
+  test("desligar o momento mantém o dia e o turno", () => {
+    const m = mudancasDoFiltro("momento", null, { turno: "manha" });
+    expect("dia" in m).toBe(false);
+    expect("turno" in m).toBe(false);
+  });
+});
+
+describe("momentosDosChips", () => {
+  const dias = diasDoRetiro(RETIRO_DIAS);
+  const dia2 = dias.find((d) => d.ordinal === "dia-2")!;
+  const comFoto = [11, 21, 31, 32, 41];
+
+  test("sem dia, nenhum chip de momento: sem dia só o Geral é caminho", () => {
+    expect(momentosDosChips(MOMENTOS, undefined, undefined, comFoto, undefined)).toEqual(
+      [],
+    );
+  });
+
+  test("dado o dia 2, então só os momentos do dia 2 com foto, em ordem de início", () => {
+    expect(momentosDosChips(MOMENTOS, dia2, undefined, comFoto, undefined)).toEqual([
+      { id: 31, nome: "Manhã do dia 2" },
+      { id: 32, nome: "Noite do dia 2" },
+    ]);
+  });
+
+  test("dado um momento do dia sem foto, então ele não aparece", () => {
+    expect(
+      momentosDosChips(MOMENTOS, dia2, undefined, [31], undefined).map((m) => m.id),
+    ).toEqual([31]);
+  });
+
+  test("dado um momento sem foto que está ligado, então ele aparece, para poder ser desligado", () => {
+    expect(momentosDosChips(MOMENTOS, dia2, undefined, [31], 32).map((m) => m.id)).toEqual(
+      [31, 32],
+    );
+  });
+
+  test("dado o turno da manhã, então só os momentos da manhã daquele dia", () => {
+    expect(momentosDosChips(MOMENTOS, dia2, "manha", comFoto, undefined)).toEqual([
+      { id: 31, nome: "Manhã do dia 2" },
+    ]);
+  });
+
+  test("dado um momento solto ligado, sem dia nenhum, então o chip dele aparece para ser desligado", () => {
+    expect(momentosDosChips(MOMENTOS, undefined, undefined, comFoto, 99)).toEqual([
+      { id: 99, nome: "Momento solto" },
+    ]);
+  });
+
+  test("dado geral ligado, então ele não vira chip de momento", () => {
+    expect(
+      momentosDosChips(MOMENTOS, dia2, undefined, comFoto, "geral").map((m) => m.id),
+    ).toEqual([31, 32]);
+  });
+});
+
+describe("mostrarGeral", () => {
+  test("sem dia, aparece quando a edição tem foto em Geral", () => {
+    expect(mostrarGeral(undefined, undefined, true, false, undefined)).toBe(true);
+    expect(mostrarGeral(undefined, undefined, false, false, undefined)).toBe(false);
+  });
+
+  test("com dia, aparece só quando aquele dia tem foto em Geral", () => {
+    expect(mostrarGeral("dia-2", undefined, true, true, undefined)).toBe(true);
+    expect(mostrarGeral("dia-2", undefined, true, false, undefined)).toBe(false);
+  });
+
+  test("com um turno ligado, nunca aparece: foto sem momento não tem turno", () => {
+    expect(mostrarGeral("dia-2", "manha", true, true, undefined)).toBe(false);
+  });
+
+  test("dado geral ligado, aparece de todo jeito, para poder ser desligado", () => {
+    expect(mostrarGeral("dia-2", undefined, false, false, "geral")).toBe(true);
+  });
+
+  test("a resposta só depende de contagem quando não há turno ligado nem geral ligado", () => {
+    expect(precisaContarGeral(undefined, undefined)).toBe(true);
+    expect(precisaContarGeral("manha", undefined)).toBe(false);
+    expect(precisaContarGeral(undefined, "geral")).toBe(false);
+    expect(precisaContarGeral(undefined, 31)).toBe(true);
+  });
+});
+
+describe("acaoDeFechar (o voltar do navegador)", () => {
+  test("dado o estado de uma foto aberta pela grade nesta aba, então fechar desfaz o passo", () => {
+    const marca = novaMarcaDeAba();
+    expect(acaoDeFechar(estadoAoAbrirFoto(marca), marca)).toBe("voltar");
+  });
+
+  test("dado estado nenhum (endereço direto, capa ou linha do tempo), então fechar troca no lugar", () => {
+    const marca = novaMarcaDeAba();
+    expect(acaoDeFechar(null, marca)).toBe("substituir");
+    expect(acaoDeFechar(undefined, marca)).toBe("substituir");
+  });
+
+  test("dado o estado de outra carga da página (recarregamento ou aba duplicada), então troca no lugar", () => {
+    expect(acaoDeFechar(estadoAoAbrirFoto(novaMarcaDeAba()), novaMarcaDeAba())).toBe(
+      "substituir",
+    );
+  });
+
+  test("dado estado de outro formato, então troca no lugar: fechar nunca leva para fora do site", () => {
+    const marca = novaMarcaDeAba();
+    expect(acaoDeFechar("qualquer coisa", marca)).toBe("substituir");
+    expect(acaoDeFechar({ outraCoisa: marca }, marca)).toBe("substituir");
+  });
+
+  test("cada carga da página tem a sua marca", () => {
+    expect(novaMarcaDeAba()).not.toBe(novaMarcaDeAba());
+  });
+
+  test("dada marca vazia, que é o que o servidor tem, então troca no lugar", () => {
+    // o servidor não sorteia marca (o Worker proíbe sortear no escopo global),
+    // e marca vazia nunca pode casar com marca vazia e virar um voltar
+    expect(acaoDeFechar(estadoAoAbrirFoto(""), "")).toBe("substituir");
+  });
+});
+
+describe("ordinalDoDia", () => {
+  const dias = diasDoRetiro(RETIRO_DIAS);
+
+  test("dada a data de um dia lógico, então o ordinal dele", () => {
+    expect(ordinalDoDia(dias, "2099-09-26")).toBe("dia-2");
+    expect(ordinalDoDia(dias, "2099-09-19")).toBe("pre");
+  });
+
+  test("dada uma data que não é dia lógico nenhum, então indefinido", () => {
+    expect(ordinalDoDia(dias, "2099-10-10")).toBeUndefined();
+  });
+});
+
+// A URL dos chips sai dos filtros JÁ NORMALIZADOS, não da query crua: senão o
+// que a grade descartou (momento de outro turno) ou completou (o dia que veio
+// do momento) continua na query e reaparece no clique seguinte.
+describe("urlDaGrade", () => {
+  const CAMINHO = "/retiros/99-recomecar/fotos";
+
+  test("dado o dia completado a partir do momento, quando ligo o turno dele, então a URL leva o dia junto", () => {
+    expect(
+      urlDaGrade(
+        CAMINHO,
+        { dia: "dia-2", momento: 31 },
+        {},
+        mudancasDoFiltro("turno", "manha", { turno: "manha" }),
+      ),
+    ).toBe(`${CAMINHO}?dia=dia-2&turno=manha&momento=31`);
+  });
+
+  test("dado um momento descartado por ser de outro turno, quando desligo o turno, então ele não ressuscita", () => {
+    expect(
+      urlDaGrade(CAMINHO, { dia: "dia-2", turno: "manha" }, {}, mudancasDoFiltro("turno", null)),
+    ).toBe(`${CAMINHO}?dia=dia-2`);
+  });
+
+  test("dado o filtro de álbum, que é excludente com tudo, então a URL leva só ele", () => {
+    expect(urlDaGrade(CAMINHO, { album: 7 }, {}, {})).toBe(`${CAMINHO}?album=7`);
+  });
+
+  test("página e foto são preservadas, e a mudança manda nelas", () => {
+    expect(urlDaGrade(CAMINHO, { dia: "dia-2" }, { pagina: "3", foto: "12" }, {})).toBe(
+      `${CAMINHO}?dia=dia-2&pagina=3&foto=12`,
+    );
+    expect(
+      urlDaGrade(CAMINHO, { dia: "dia-2" }, { pagina: "3", foto: "12" }, { foto: null }),
+    ).toBe(`${CAMINHO}?dia=dia-2&pagina=3`);
+  });
+
+  test("sem filtro nenhum, então a URL é só o caminho", () => {
+    expect(urlDaGrade(CAMINHO, {}, {}, {})).toBe(CAMINHO);
+  });
+
+  test("geral e música entram como estão nos filtros", () => {
+    expect(
+      urlDaGrade(CAMINHO, { dia: "dia-2", momento: "geral", musica: "Canção Aurora" }, {}, {}),
+    ).toBe(`${CAMINHO}?dia=dia-2&momento=geral&musica=Can%C3%A7%C3%A3o+Aurora`);
+  });
+});
+
+describe("aberturaPelaGrade (abrir outra foto com uma já aberta)", () => {
+  test("dado nenhuma foto aberta, quando a pessoa abre uma pela grade, então é passo novo com a marca da aba", () => {
+    const marca = novaMarcaDeAba();
+    const abertura = aberturaPelaGrade(false, null, marca);
+    expect(abertura.substituir).toBe(false);
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("voltar");
+  });
+
+  test("dada uma foto aberta pela grade, quando o teclado alcança outra miniatura e a abre, então troca no lugar e leva a marca adiante", () => {
+    const marca = novaMarcaDeAba();
+    const estadoAtual = estadoAoAbrirFoto(marca);
+    const abertura = aberturaPelaGrade(true, estadoAtual, marca);
+    expect(abertura.substituir).toBe(true);
+    // fechar a segunda foto continua desfazendo um passo só, e cai na grade
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("voltar");
+  });
+
+  test("dada uma foto aberta por endereço direto, quando outra é aberta pela grade, então troca no lugar sem ganhar a marca", () => {
+    const marca = novaMarcaDeAba();
+    const abertura = aberturaPelaGrade(true, null, marca);
+    expect(abertura.substituir).toBe(true);
+    // sem marca, fechar troca no lugar e nunca manda para fora do site
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("substituir");
+  });
+});
+
+describe("criarTravaDoVoltar (Fechar ativado duas vezes)", () => {
+  test("dado um voltar já pedido, quando Esc e Fechar disparam de novo antes de a rota mudar, então só um voltar acontece", () => {
+    const trava = criarTravaDoVoltar();
+    let voltas = 0;
+    trava.voltar(() => voltas++);
+    trava.voltar(() => voltas++);
+    trava.voltar(() => voltas++);
+    expect(voltas).toBe(1);
+  });
+
+  test("dado que a rota mudou, quando a trava é solta, então o próximo Fechar volta de novo", () => {
+    const trava = criarTravaDoVoltar();
+    let voltas = 0;
+    trava.voltar(() => voltas++);
+    trava.soltar();
+    trava.voltar(() => voltas++);
+    expect(voltas).toBe(2);
+  });
+
+  test("dadas duas travas, quando uma está presa, então a outra não é afetada", () => {
+    const a = criarTravaDoVoltar();
+    const b = criarTravaDoVoltar();
+    let voltas = 0;
+    a.voltar(() => voltas++);
+    b.voltar(() => voltas++);
+    expect(voltas).toBe(2);
+  });
+});
+
+describe("criarTravaDoVoltar: trocar de foto durante o voltar pendente", () => {
+  test("dado um voltar pendente, quando seta, Próxima, Anterior ou swipe pedem troca, então a troca não acontece", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.voltar(() => feito.push("voltar"));
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["voltar"]);
+    expect(trava.presa()).toBe(true);
+  });
+
+  test("dado nenhum voltar pendente, quando a troca é pedida, então ela acontece e não prende a trava", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.trocar(() => feito.push("troca"));
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["troca", "troca"]);
+    expect(trava.presa()).toBe(false);
+  });
+
+  test("dado que a rota mudou depois do voltar, quando a trava é solta, então a troca volta a acontecer", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.voltar(() => feito.push("voltar"));
+    trava.soltar();
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["voltar", "troca"]);
+  });
+});
+
+describe("alvoDoFocoAoFechar (para onde o foco vai quando a foto fecha)", () => {
+  test("dada a foto fechada com a miniatura na página, então o foco vai para a miniatura dela", () => {
+    expect(alvoDoFocoAoFechar(152, [151, 152, 153])).toBe(152);
+  });
+
+  test("dada a foto fechada fora da página, então o foco vai para o começo da grade", () => {
+    expect(alvoDoFocoAoFechar(900, [151, 152, 153])).toBe(151);
+  });
+
+  test("dada a grade vazia, então não há para onde levar o foco", () => {
+    expect(alvoDoFocoAoFechar(152, [])).toBeNull();
   });
 });

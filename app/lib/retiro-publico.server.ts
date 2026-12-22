@@ -7,11 +7,14 @@
 
 import { faixasDosDias, type FaixaDia } from "./faixas";
 import {
+  condicoesGrade,
   diasDoRetiro,
   itemGaleria,
   type DiaDoRetiro,
   type ItemGaleria,
   type LinhaFotoGaleria,
+  type MomentoDoFiltro,
+  type OrdinalDia,
 } from "./galeria";
 import { agruparPorTurno, type GrupoDoTurno } from "./turnos";
 import type { Retiro } from "./tipos";
@@ -38,17 +41,63 @@ export async function carregarRetiroPublicado(
   return retiro;
 }
 
+// Cronograma inteiro da edição, estrutural: serve as faixas dos dias (a
+// herança de dia da foto Geral começa no primeiro momento do dia, tenha ele
+// foto ou não). Não fala de fotos de propósito, e por isso NUNCA vai para o
+// navegador: a grade usa só as datas dele.
+export const SQL_MOMENTOS_DO_RETIRO = `SELECT id, nome, dia, inicio FROM momentos
+  WHERE retiro_id = ? ORDER BY inicio, id`;
+
+// Momentos com pelo menos uma foto pública (fora de álbum exclusivo): os únicos
+// que a grade conhece para conferir o ?momento= da URL, completar o dia e
+// montar os chips (decisão do Pedro em 21/12/2026, no PR #20). Momento sem foto
+// pública não existe para fora, nem o nome: numa edição publicada antes do
+// retiro, o cronograma inteiro revelaria as surpresas.
+export const SQL_MOMENTOS_COM_FOTO_PUBLICA = `SELECT m.id, m.nome, m.dia, m.inicio
+   FROM momentos m
+  WHERE m.retiro_id = ?
+    AND EXISTS (SELECT 1 FROM fotos f
+                 WHERE f.momento_id = m.id AND ${SEM_ALBUM_EXCLUSIVO})
+  ORDER BY m.inicio, m.id`;
+
+export async function momentosComFotoPublica(
+  db: D1Database,
+  retiro: Retiro,
+): Promise<MomentoDoFiltro[]> {
+  const { results } = await db
+    .prepare(SQL_MOMENTOS_COM_FOTO_PUBLICA)
+    .bind(retiro.id)
+    .all<MomentoDoFiltro>();
+  return results;
+}
+
+export async function momentosDoRetiro(
+  db: D1Database,
+  retiro: Retiro,
+): Promise<MomentoDoFiltro[]> {
+  const { results } = await db
+    .prepare(SQL_MOMENTOS_DO_RETIRO)
+    .bind(retiro.id)
+    .all<MomentoDoFiltro>();
+  return results;
+}
+
 export async function faixasDoRetiro(
   db: D1Database,
   retiro: Retiro,
 ): Promise<FaixaDia[]> {
-  const { results } = await db
-    .prepare("SELECT dia, inicio FROM momentos WHERE retiro_id = ?")
-    .bind(retiro.id)
-    .all<{ dia: string; inicio: string }>();
+  return faixasDoCronograma(retiro, await momentosDoRetiro(db, retiro));
+}
+
+// As faixas a partir de um cronograma já lido: a grade lê o cronograma uma vez
+// só e serve as duas coisas com ele.
+export function faixasDoCronograma(
+  retiro: Retiro,
+  momentos: { dia: string; inicio: string }[],
+): FaixaDia[] {
   return faixasDosDias(
     diasDoRetiro(retiro).map((d) => d.data),
-    results,
+    momentos,
   );
 }
 
@@ -136,21 +185,6 @@ export async function idsPorMomento(
 // ---------------------------------------------------------------------------
 // Dados dos chips e das pastas — só o que existe no acervo público.
 
-export const SQL_MOMENTOS_COM_FOTOS = `SELECT m.id, m.nome
-   FROM momentos m JOIN fotos f ON f.momento_id = m.id AND ${SEM_ALBUM_EXCLUSIVO}
-  WHERE m.retiro_id = ? GROUP BY m.id ORDER BY m.inicio`;
-
-export async function momentosComFotos(
-  db: D1Database,
-  retiro: Retiro,
-): Promise<{ id: number; nome: string }[]> {
-  const { results } = await db
-    .prepare(SQL_MOMENTOS_COM_FOTOS)
-    .bind(retiro.id)
-    .all<{ id: number; nome: string }>();
-  return results;
-}
-
 // Geral = fora dos DOIS sistemas temporais (foto de evento não conta)
 export const SQL_TEM_GERAL = `SELECT COUNT(*) AS total FROM fotos f
   WHERE f.retiro_id = ? AND f.momento_id IS NULL AND f.evento_id IS NULL
@@ -160,6 +194,39 @@ export async function temGeral(db: D1Database, retiro: Retiro): Promise<boolean>
   const linha = await db
     .prepare(SQL_TEM_GERAL)
     .bind(retiro.id)
+    .first<{ total: number }>();
+  return (linha?.total ?? 0) > 0;
+}
+
+// "Geral" de um dia: as fotos fora de momento e de evento que aquele dia
+// mostra, que são a Geral herdada pela faixa e a colocada à mão só no dia. Sai
+// da MESMA condicoesGrade da grade com ?dia= e ?momento=geral, então o chip
+// nunca aparece sem foto nem some com foto. A exclusão de álbum exclusivo vem
+// do DE_FOTOS.
+export function consultaGeralDoDia(
+  retiroId: number,
+  dia: OrdinalDia,
+  faixas: FaixaDia[],
+  dias: DiaDoRetiro[],
+): { sql: string; binds: (string | number)[] } {
+  const cond = condicoesGrade({ dia, momento: "geral" }, faixas, dias);
+  return {
+    sql: `SELECT COUNT(*) AS total ${DE_FOTOS} AND ${cond.sql}`,
+    binds: [retiroId, ...cond.binds],
+  };
+}
+
+export async function temGeralDoDia(
+  db: D1Database,
+  retiro: Retiro,
+  dia: OrdinalDia,
+  faixas: FaixaDia[],
+  dias: DiaDoRetiro[],
+): Promise<boolean> {
+  const consulta = consultaGeralDoDia(retiro.id, dia, faixas, dias);
+  const linha = await db
+    .prepare(consulta.sql)
+    .bind(...consulta.binds)
     .first<{ total: number }>();
   return (linha?.total ?? 0) > 0;
 }

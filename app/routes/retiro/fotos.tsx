@@ -1,4 +1,5 @@
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 import type { Route } from "./+types/fotos";
 import { ChipsFiltros, type GrupoDeChips } from "~/componentes/chips-filtros";
 import { GradeFotos } from "~/componentes/grade-fotos";
@@ -12,13 +13,21 @@ import {
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   FOTOS_POR_PAGINA,
+  aberturaPelaGrade,
+  acaoDeFechar,
+  alvoDoFocoAoFechar,
   analisarFiltros,
   condicoesGrade,
   diasDoRetiro,
   itemGaleria,
+  momentosDosChips,
+  mostrarGeral,
   mudancasDoFiltro,
+  novaMarcaDeAba,
   paginar,
+  precisaContarGeral,
   turnosDosChips,
+  urlDaGrade,
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "~/lib/galeria";
@@ -28,13 +37,23 @@ import {
   ORDEM_CRONOLOGICA,
   carregarRetiroPublicado,
   eventosComFotos as consultarEventosComFotos,
-  faixasDoRetiro,
-  momentosComFotos as consultarMomentosComFotos,
+  faixasDoCronograma,
+  momentosComFotoPublica,
+  momentosDoDiaComFotos,
+  momentosDoRetiro,
   musicasComFotos,
   temGeral as consultarTemGeral,
-  turnosDoDiaComFotos,
+  temGeralDoDia,
 } from "~/lib/retiro-publico.server";
-import { rotuloDoTurno } from "~/lib/turnos";
+import { agruparPorTurno, rotuloDoTurno, turnoDoMomento, type Turno } from "~/lib/turnos";
+
+// Marca desta carga da página: vai no estado do histórico quando a foto é
+// aberta pela grade, e o Fechar só desfaz o passo quando ela confere. Depois
+// de um recarregamento a marca é outra, então o Fechar troca no lugar.
+// Só no navegador: o Worker proíbe sortear valor no escopo global, e a marca é
+// conceito de aba, que no servidor não existe. Marca vazia sempre troca no
+// lugar (acaoDeFechar), que é o certo para a página servida.
+const MARCA_DA_ABA = typeof window === "undefined" ? "" : novaMarcaDeAba();
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -47,7 +66,12 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
   const dias = diasDoRetiro(retiro);
-  const faixas = await faixasDoRetiro(env.DB, retiro);
+  // o cronograma inteiro serve só as faixas dos dias (datas, nada vai para o
+  // navegador); a conferência do ?momento=, o dia completado e os chips saem só
+  // dos momentos com foto pública: momento sem foto pública cai em silêncio, e
+  // o nome dele não sai na resposta
+  const faixas = faixasDoCronograma(retiro, await momentosDoRetiro(env.DB, retiro));
+  const momentos = await momentosComFotoPublica(env.DB, retiro);
 
   const url = new URL(request.url);
   const filtros = analisarFiltros(
@@ -60,6 +84,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
       album: url.searchParams.get("album") ?? undefined,
     },
     dias,
+    momentos,
   );
 
   const paginaBruta = url.searchParams.get("pagina") ?? undefined;
@@ -103,16 +128,52 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   // dados dos chips: só o que existe no acervo público (helpers centralizados
   // em retiro-publico.server — exclusão de álbum exclusivo embutida; os
   // álbuns vêm do módulo curado, sem o fragmento, de propósito)
-  const momentosComFotos = await consultarMomentosComFotos(env.DB, retiro);
   const eventosComFotos = await consultarEventosComFotos(env.DB, retiro);
   const musicas = await musicasComFotos(env.DB, retiro);
-  const temGeral = await consultarTemGeral(env.DB, retiro);
   const albunsPublicos = await albunsComFotos(env.DB, retiro);
-  // chips de turno: só com um dia ligado, os turnos daquele dia com foto
+  // chips de turno e de momento: só com um dia ligado, e sobre os momentos
+  // daquele dia que têm foto (uma consulta só serve os dois grupos)
   const diaLigado = dias.find((d) => d.ordinal === filtros.dia);
-  const turnosComFoto = diaLigado
-    ? (await turnosDoDiaComFotos(env.DB, retiro, diaLigado)).map((g) => g.turno)
+  const doDiaComFotos = diaLigado
+    ? await momentosDoDiaComFotos(env.DB, retiro, diaLigado.data)
     : [];
+  const turnosComFoto = diaLigado
+    ? agruparPorTurno(diaLigado.ordinal, diaLigado.data, doDiaComFotos).map(
+        (g) => g.turno,
+      )
+    : [];
+  const momentosDoGrupo = momentosDosChips(
+    momentos,
+    diaLigado,
+    filtros.turno,
+    doDiaComFotos.map((m) => m.id),
+    filtros.momento,
+  );
+  // o chip Geral: sem dia é a edição inteira; com dia, só aquele dia. A
+  // contagem só sai quando ela decide a resposta (precisaContarGeral, a mesma
+  // fonte de mostrarGeral): com turno ligado, ou com geral ligado, não decide.
+  const contarGeral = precisaContarGeral(filtros.turno, filtros.momento);
+  const temGeralNoGrupo = mostrarGeral(
+    filtros.dia,
+    filtros.turno,
+    contarGeral && !diaLigado ? await consultarTemGeral(env.DB, retiro) : false,
+    contarGeral && diaLigado
+      ? await temGeralDoDia(env.DB, retiro, diaLigado.ordinal, faixas, dias)
+      : false,
+    filtros.momento,
+  );
+  // turno do momento ligado, para saber se ele sobrevive à troca de turno
+  // (turno null = "Geral", que não tem turno)
+  const momentoLigado = momentos.find((m) => m.id === filtros.momento);
+  const momentoAtivo: { turno: Turno | null } | null =
+    filtros.momento === undefined
+      ? null
+      : {
+          turno:
+            momentoLigado && diaLigado
+              ? turnoDoMomento(diaLigado.ordinal, momentoLigado.dia, momentoLigado.inicio)
+              : null,
+        };
 
   // lightbox: foto pedida fora da página atual (URL manual) abre isolada —
   // no contexto do álbum quando o filtro é de álbum
@@ -145,9 +206,10 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     pag,
     itens,
     fotoIsolada,
-    momentosComFotos,
+    momentosDoGrupo,
     eventosComFotos,
-    temGeral,
+    temGeralNoGrupo,
+    momentoAtivo,
     musicas,
     albunsPublicos,
     turnosComFoto,
@@ -163,29 +225,32 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     pag,
     itens,
     fotoIsolada,
-    momentosComFotos,
+    momentosDoGrupo,
     eventosComFotos,
-    temGeral,
+    temGeralNoGrupo,
+    momentoAtivo,
     musicas,
     albunsPublicos,
     turnosComFoto,
   } = loaderData;
   const [params] = useSearchParams();
+  const { state } = useLocation();
   const caminho = `/retiros/${retiro.slug}/fotos`;
 
-  const url = (mudancas: Record<string, string | null>) => {
-    const q = new URLSearchParams(params);
-    for (const [chave, valor] of Object.entries(mudancas)) {
-      if (valor === null) q.delete(chave);
-      else q.set(chave, valor);
-    }
-    const s = q.toString();
-    return s ? `${caminho}?${s}` : caminho;
-  };
+  // a base é o que a leitura normalizou, não a query crua: filtro descartado
+  // não volta no clique seguinte, e o dia completado a partir do momento
+  // aparece. Página e foto não são filtro, e vêm da query.
+  const url = (mudancas: Record<string, string | null>) =>
+    urlDaGrade(
+      caminho,
+      filtros,
+      { pagina: params.get("pagina"), foto: params.get("foto") },
+      mudancas,
+    );
   // regras de cada troca (página 1, lightbox fechado, excludentes, turno
   // preso ao dia) em mudancasDoFiltro, testada em galeria.test.ts
   const urlFiltro = (chave: string, valor: string | null) =>
-    url(mudancasDoFiltro(chave, valor));
+    url(mudancasDoFiltro(chave, valor, momentoAtivo ?? undefined));
 
   const chip = (rotulo: string, chave: string, valor: string, ativo: boolean) => ({
     rotulo,
@@ -206,10 +271,12 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     {
       titulo: "Momento",
       chips: [
-        ...momentosComFotos.map((m) =>
+        ...momentosDoGrupo.map((m) =>
           chip(m.nome, "momento", String(m.id), filtros.momento === m.id),
         ),
-        ...(temGeral ? [chip("Geral", "momento", "geral", filtros.momento === "geral")] : []),
+        ...(temGeralNoGrupo
+          ? [chip("Geral", "momento", "geral", filtros.momento === "geral")]
+          : []),
       ],
     },
     {
@@ -235,60 +302,97 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
   const aberta = indice >= 0 ? itens[indice] : fotoIsolada;
   const anterior = indice > 0 ? itens[indice - 1] : null;
   const proxima = indice >= 0 && indice < itens.length - 1 ? itens[indice + 1] : null;
+  const abertura = aberturaPelaGrade(Boolean(aberta), state, MARCA_DA_ABA);
+
+  // Ao fechar a foto, o foco volta para a miniatura dela, se ela estiver na
+  // página, ou para o começo da grade (alvoDoFocoAoFechar). Roda depois de a
+  // página sair do inert, no mesmo commit em que o lightbox some.
+  const idAberta = aberta?.id ?? null;
+  const ultimaAberta = useRef<number | null>(null);
+  useEffect(() => {
+    if (idAberta !== null) {
+      ultimaAberta.current = idAberta;
+      return;
+    }
+    const fechada = ultimaAberta.current;
+    if (fechada === null) return;
+    ultimaAberta.current = null;
+    const alvo = alvoDoFocoAoFechar(
+      fechada,
+      itens.map((i) => i.id),
+    );
+    if (alvo !== null)
+      document.querySelector<HTMLElement>(`a[data-foto="${alvo}"]`)?.focus();
+  }, [idAberta, itens]);
 
   return (
     <main className="mx-auto max-w-5xl p-4">
-      <p>
-        <Link to={`/retiros/${retiro.slug}`} className="underline">
-          ← {retiro.titulo}
-        </Link>
-      </p>
-      <h1 className="text-2xl font-bold">Fotos</h1>
-      <ChipsFiltros grupos={grupos} />
-      <p className="mt-3 text-sm">
-        {total} {total === 1 ? "item" : "itens"}
-        {pag.paginas > 1 && (
-          <>
-            {" "}
-            · página {pag.pagina} de {pag.paginas}
-          </>
+      {/* Com uma foto aberta, a página atrás do lightbox fica inert: o teclado
+          e o leitor de tela não alcançam chips, paginação nem miniaturas, que
+          trocariam a URL por baixo da foto. O menu do topo (root.tsx) ainda
+          fica de fora: limite conhecido, registrado no PR #20. */}
+      <div inert={aberta ? true : undefined}>
+        <p>
+          <Link to={`/retiros/${retiro.slug}`} className="underline">
+            ← {retiro.titulo}
+          </Link>
+        </p>
+        <h1 className="text-2xl font-bold">Fotos</h1>
+        <ChipsFiltros grupos={grupos} substituir />
+        <p className="mt-3 text-sm">
+          {total} {total === 1 ? "item" : "itens"}
+          {pag.paginas > 1 && (
+            <>
+              {" "}
+              · página {pag.pagina} de {pag.paginas}
+            </>
+          )}
+        </p>
+        {itens.length === 0 ? (
+          <p className="mt-3">Nenhuma foto para este filtro.</p>
+        ) : (
+          <GradeFotos
+            itens={itens}
+            urlItem={(item) => url({ foto: String(item.id) })}
+            estadoItem={abertura.estado}
+            substituirItem={abertura.substituir}
+          />
         )}
-      </p>
-      {itens.length === 0 ? (
-        <p className="mt-3">Nenhuma foto para este filtro.</p>
-      ) : (
-        <GradeFotos itens={itens} urlItem={(item) => url({ foto: String(item.id) })} />
-      )}
-      {pag.paginas > 1 && (
-        <nav aria-label="Páginas" className="mt-4 flex justify-between">
-          {pag.pagina > 1 ? (
-            <Link
-              to={url({ pagina: String(pag.pagina - 1), foto: null })}
-              className="underline"
-            >
-              ← Página anterior
-            </Link>
-          ) : (
-            <span aria-hidden="true" />
-          )}
-          {pag.pagina < pag.paginas ? (
-            <Link
-              to={url({ pagina: String(pag.pagina + 1), foto: null })}
-              className="underline"
-            >
-              Próxima página →
-            </Link>
-          ) : (
-            <span aria-hidden="true" />
-          )}
-        </nav>
-      )}
+        {pag.paginas > 1 && (
+          <nav aria-label="Páginas" className="mt-4 flex justify-between">
+            {pag.pagina > 1 ? (
+              <Link
+                to={url({ pagina: String(pag.pagina - 1), foto: null })}
+                replace
+                className="underline"
+              >
+                ← Página anterior
+              </Link>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+            {pag.pagina < pag.paginas ? (
+              <Link
+                to={url({ pagina: String(pag.pagina + 1), foto: null })}
+                replace
+                className="underline"
+              >
+                Próxima página →
+              </Link>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+          </nav>
+        )}
+      </div>
       {aberta && (
         <Lightbox
           item={aberta}
           urlFechar={url({ foto: null })}
           urlAnterior={anterior ? url({ foto: String(anterior.id) }) : null}
           urlProxima={proxima ? url({ foto: String(proxima.id) }) : null}
+          acaoFechar={acaoDeFechar(state, MARCA_DA_ABA)}
+          estado={state}
         />
       )}
     </main>

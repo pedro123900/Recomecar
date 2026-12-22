@@ -13,7 +13,15 @@ export interface GrupoDeChips {
 
 // Chips de filtro combináveis: links GET que reescrevem a query — SSR,
 // URL compartilhável, zero estado no cliente. Chip ativo é o link de remoção.
-export function ChipsFiltros({ grupos }: { grupos: GrupoDeChips[] }) {
+// substituir troca a URL no lugar, sem passo novo no histórico: na grade, o
+// voltar leva à tela de onde a pessoa veio, não ao filtro anterior.
+export function ChipsFiltros({
+  grupos,
+  substituir,
+}: {
+  grupos: GrupoDeChips[];
+  substituir?: boolean;
+}) {
   const visiveis = grupos.filter((g) => g.chips.length > 0);
   if (visiveis.length === 0) return null;
   return (
@@ -26,6 +34,7 @@ export function ChipsFiltros({ grupos }: { grupos: GrupoDeChips[] }) {
               <li key={chip.rotulo} className="shrink-0">
                 <Link
                   to={chip.url}
+                  replace={substituir}
                   aria-pressed={chip.ativo}
                   className={
                     chip.ativo

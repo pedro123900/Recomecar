@@ -6,6 +6,8 @@ import {
   amostraEstavel,
   blocosLinhaDoTempo,
   dataPorExtensoPtBr,
+  diasDoRetiro,
+  ordinalDoDia,
   type ItemGaleria,
 } from "~/lib/galeria";
 import {
@@ -68,9 +70,14 @@ export async function loader({ context, params }: Route.LoaderArgs) {
     idsAmostras,
     env.MIDIA_URL_PUBLICA,
   );
+  // o dia lógico de cada bloco: na grade, o momento depende do dia, então o
+  // link leva os dois. Momento cujo dia não é dia lógico nenhum (cronograma
+  // anterior a uma troca de datas) vai sem dia, e continua valendo.
+  const dias = diasDoRetiro(retiro);
   const itemPorId = new Map(itens.map((i) => [i.id, i]));
   const blocosComAmostra = blocos.map((bloco) => ({
     ...bloco,
+    ordinal: ordinalDoDia(dias, bloco.dia),
     amostra: (porMomento.get(bloco.momentoId) ?? [])
       .filter((id) => itemPorId.has(id))
       .map((id) => itemPorId.get(id)!),
@@ -91,33 +98,33 @@ export default function LinhaDoTempo({ loaderData }: Route.ComponentProps) {
       </p>
       <h1 className="text-2xl font-bold">Linha do tempo</h1>
       {blocos.length === 0 && <p>Nenhuma foto nos momentos ainda.</p>}
-      {blocos.map((bloco) => (
-        <section
-          key={bloco.momentoId}
-          aria-label={bloco.nome}
-          className="mt-6"
-        >
-          <h2 className="text-xl font-bold">{bloco.nome}</h2>
-          <p className="text-sm">
-            {dataPorExtensoPtBr(bloco.dia)}
-            {bloco.musica && <> · Música: {bloco.musica}</>}
-          </p>
-          <GradeFotos
-            itens={bloco.amostra as ItemGaleria[]}
-            urlItem={(item) =>
-              `${base}/fotos?momento=${bloco.momentoId}&foto=${item.id}`
-            }
-          />
-          <p className="mt-1">
-            <Link
-              to={`${base}/fotos?momento=${bloco.momentoId}`}
-              className="underline"
-            >
-              Ver todas ({bloco.total})
-            </Link>
-          </p>
-        </section>
-      ))}
+      {blocos.map((bloco) => {
+        const consulta = bloco.ordinal
+          ? `dia=${bloco.ordinal}&momento=${bloco.momentoId}`
+          : `momento=${bloco.momentoId}`;
+        return (
+          <section
+            key={bloco.momentoId}
+            aria-label={bloco.nome}
+            className="mt-6"
+          >
+            <h2 className="text-xl font-bold">{bloco.nome}</h2>
+            <p className="text-sm">
+              {dataPorExtensoPtBr(bloco.dia)}
+              {bloco.musica && <> · Música: {bloco.musica}</>}
+            </p>
+            <GradeFotos
+              itens={bloco.amostra as ItemGaleria[]}
+              urlItem={(item) => `${base}/fotos?${consulta}&foto=${item.id}`}
+            />
+            <p className="mt-1">
+              <Link to={`${base}/fotos?${consulta}`} className="underline">
+                Ver todas ({bloco.total})
+              </Link>
+            </p>
+          </section>
+        );
+      })}
     </main>
   );
 }
