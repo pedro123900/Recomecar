@@ -8,11 +8,17 @@ export function Dialogo({
   aoFechar,
   titulo,
   travado = false,
+  largura,
   children,
 }: {
   aberto: boolean;
   aoFechar: () => void;
   titulo: string;
+  /**
+   * Largura útil do modal, para quem precisa dela. Sem ela o modal fica na
+   * largura que o navegador dá, que é o de hoje em todos os outros usos.
+   */
+  largura?: string;
   // O modal que não pode ser fechado enquanto algo acontece (o envio de um
   // lote). O Esc não fecha, e clique fora o <dialog> já ignora por padrão.
   travado?: boolean;
@@ -52,7 +58,12 @@ export function Dialogo({
         aoFechar();
       }}
       aria-labelledby={idTitulo}
-      style={{ margin: "auto", padding: "1rem" }}
+      style={{
+        margin: "auto",
+        padding: "1rem",
+        width: largura,
+        maxWidth: largura === undefined ? undefined : "90vw",
+      }}
     >
       <h2 id={idTitulo}>{titulo}</h2>
       {children}

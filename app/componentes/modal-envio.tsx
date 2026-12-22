@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from "react";
 import { Dialogo } from "~/componentes/dialogo";
+import { Mascote } from "~/componentes/mascote";
 import {
   AVISO_FECHAR_ABA,
   contagemDoEnvio,
@@ -63,6 +64,8 @@ export function ModalEnvio({
     envio.atual,
   );
   const fechar = useRef<HTMLButtonElement>(null);
+  // a barra é o chão do mascote: ele lê a largura dela para saber onde andar
+  const barra = useRef<HTMLProgressElement>(null);
 
   // No fim, o foco vai para "Fechar": é o único passo que sobrou, e quem usa
   // leitor de tela ouve o botão em vez de ficar na barra parada.
@@ -76,9 +79,24 @@ export function ModalEnvio({
       travado={!terminou}
       aoFechar={aoFechar}
       titulo={envio.fim ?? tituloDoEnvio(envio.total)}
+      // o mascote precisa de barra para andar: sem largura, o <progress> fica
+      // nos ~150 px do navegador e não há passeio nenhum
+      largura="36rem"
     >
+      <Mascote
+        barra={barra}
+        fracao={valor / maximo}
+        terminou={terminou}
+        temFalha={envio.falhas.length > 0}
+      />
       <p>
-        <progress aria-label="Andamento do envio" value={valor} max={maximo} />
+        <progress
+          ref={barra}
+          style={{ width: "100%" }}
+          aria-label="Andamento do envio"
+          value={valor}
+          max={maximo}
+        />
       </p>
       {/* Só a contagem é região viva: ela muda uma vez por arquivo terminado,
           enquanto a barra e a linha do arquivo da vez mudam o tempo todo. */}
