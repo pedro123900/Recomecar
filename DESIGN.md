@@ -99,7 +99,7 @@ Texto explicativo de tela não leva enchimento (regra do Pedro, 17/12/2026): tod
 
 - Foco de teclado visível; áreas de toque ≥ 44px; testar primeiro em 390px de largura.
 - **Alt text automático das fotos derivado das tags do motor**: "Foto — [momento], [dia], [edição]". Acessibilidade de graça a partir do cronograma.
-- `prefers-reduced-motion` respeitado (trivial: não há animação decorativa).
+- `prefers-reduced-motion` respeitado. A única animação decorativa do site é o mascote do modal de envio do admin (ver Proibições); com `reduce` ligado ele não anima: aparece só a pose final, parada.
 
 ## Proibições (fechadas pelo time — valem em toda tela)
 
@@ -120,7 +120,7 @@ Nunca usar:
 - Ícone dentro de quadradinho arredondado (clichê de card de features)
 - Emoji na interface, em qualquer texto do site
 - Elemento branco solto sobre nuvem (texto, logo, contorno): branco vive sobre azul; sobre nuvem ou área clara, só dentro de balão
-- **Animação decorativa: nenhuma** (fade-in ao rolar, parallax, stagger etc.). Se um dia houver alguma animação, será decidida pelo time caso a caso — e não será essas.
+- **Animação decorativa: nenhuma** (fade-in ao rolar, parallax, stagger etc.). Se um dia houver alguma animação, será decidida pelo time caso a caso — e não será essas. **Exceção única, decidida pelo Pedro em 20/12/2026:** o mascote em pixel art de são Carlo Acutis, que caminha sobre a barra de progresso enquanto o lote sobe. Vale só para ele, só no modal de envio do admin, só a partir de 768 px de largura de tela e só enquanto o modal está aberto. Não se estende a nenhuma outra tela, nem ao site público, e não reabre a proibição: qualquer outra animação continua sendo decisão caso a caso do time.
 
 Regras de conduta na implementação:
 
