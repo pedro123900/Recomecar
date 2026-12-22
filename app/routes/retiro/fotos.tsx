@@ -12,11 +12,11 @@ import {
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   FOTOS_POR_PAGINA,
+  aberturaPelaGrade,
   acaoDeFechar,
   analisarFiltros,
   condicoesGrade,
   diasDoRetiro,
-  estadoAoAbrirFoto,
   itemGaleria,
   momentosDosChips,
   mostrarGeral,
@@ -36,6 +36,7 @@ import {
   carregarRetiroPublicado,
   eventosComFotos as consultarEventosComFotos,
   faixasDoCronograma,
+  momentosComFotoPublica,
   momentosDoDiaComFotos,
   momentosDoRetiro,
   musicasComFotos,
@@ -63,10 +64,12 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
   const dias = diasDoRetiro(retiro);
-  // o cronograma inteiro, lido uma vez: serve as faixas do dia e a conferência
-  // do ?momento= da URL (momento é de um dia e de um turno só)
-  const momentos = await momentosDoRetiro(env.DB, retiro);
-  const faixas = faixasDoCronograma(retiro, momentos);
+  // o cronograma inteiro serve só as faixas dos dias (datas, nada vai para o
+  // navegador); a conferência do ?momento=, o dia completado e os chips saem só
+  // dos momentos com foto pública: momento sem foto pública cai em silêncio, e
+  // o nome dele não sai na resposta
+  const faixas = faixasDoCronograma(retiro, await momentosDoRetiro(env.DB, retiro));
+  const momentos = await momentosComFotoPublica(env.DB, retiro);
 
   const url = new URL(request.url);
   const filtros = analisarFiltros(
@@ -297,6 +300,7 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
   const aberta = indice >= 0 ? itens[indice] : fotoIsolada;
   const anterior = indice > 0 ? itens[indice - 1] : null;
   const proxima = indice >= 0 && indice < itens.length - 1 ? itens[indice + 1] : null;
+  const abertura = aberturaPelaGrade(Boolean(aberta), state, MARCA_DA_ABA);
 
   return (
     <main className="mx-auto max-w-5xl p-4">
@@ -322,7 +326,8 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
         <GradeFotos
           itens={itens}
           urlItem={(item) => url({ foto: String(item.id) })}
-          estadoItem={estadoAoAbrirFoto(MARCA_DA_ABA)}
+          estadoItem={abertura.estado}
+          substituirItem={abertura.substituir}
         />
       )}
       {pag.paginas > 1 && (

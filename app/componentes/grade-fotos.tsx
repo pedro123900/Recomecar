@@ -7,14 +7,18 @@ import type { ItemGaleria } from "~/lib/galeria";
 // estadoItem vai no estado do histórico desse passo: é a marca que diz que a
 // foto foi aberta pela grade, e que o Fechar usa para desfazer o passo (só a
 // grade manda; capa e linha do tempo abrem a foto sem marca, de propósito).
+// substituirItem troca a URL no lugar: com uma foto já aberta, abrir outra pela
+// grade é trocar de foto, não um passo novo.
 export function GradeFotos({
   itens,
   urlItem,
   estadoItem,
+  substituirItem,
 }: {
   itens: ItemGaleria[];
   urlItem?: (item: ItemGaleria) => string;
-  estadoItem?: Record<string, string>;
+  estadoItem?: unknown;
+  substituirItem?: boolean;
 }) {
   return (
     <ul className="galeria mt-3 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 md:grid-cols-4">
@@ -34,7 +38,12 @@ export function GradeFotos({
           <li key={item.id} className="galeria-item">
             <figure>
               {urlItem ? (
-                <Link to={urlItem(item)} state={estadoItem} preventScrollReset>
+                <Link
+                  to={urlItem(item)}
+                  replace={substituirItem}
+                  state={estadoItem}
+                  preventScrollReset
+                >
                   {img}
                 </Link>
               ) : (

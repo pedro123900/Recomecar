@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router";
-import type { AcaoDeFechar, ItemGaleria } from "~/lib/galeria";
+import { Link, useLocation, useNavigate } from "react-router";
+import { criarTravaDoVoltar, type AcaoDeFechar, type ItemGaleria } from "~/lib/galeria";
 
 // Lightbox da grade (?foto=<id>): média 1600 para fotos, player para vídeos,
 // download do original. Navegação por botões, setas do teclado e swipe;
@@ -29,11 +29,16 @@ export function Lightbox({
   estado?: unknown;
 }) {
   const navigate = useNavigate();
+  const { key } = useLocation();
   const toqueX = useRef<number | null>(null);
+  // um voltar só por passo: Esc e Fechar repetidos antes de a rota mudar não
+  // podem tirar a pessoa da grade (a trava solta quando a rota muda)
+  const trava = useRef(criarTravaDoVoltar()).current;
+  useEffect(() => trava.soltar(), [key, trava]);
 
   useEffect(() => {
     const fechar = () => {
-      if (acaoFechar === "voltar") navigate(-1);
+      if (acaoFechar === "voltar") trava.voltar(() => navigate(-1));
       else navigate(urlFechar, { replace: true, preventScrollReset: true });
     };
     const trocarDeFoto = (destino: string) =>
@@ -45,7 +50,7 @@ export function Lightbox({
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [navigate, urlFechar, urlAnterior, urlProxima, acaoFechar, estado]);
+  }, [navigate, urlFechar, urlAnterior, urlProxima, acaoFechar, estado, trava]);
 
   return (
     <div
@@ -78,7 +83,7 @@ export function Lightbox({
               return;
             if (acaoFechar !== "voltar") return;
             e.preventDefault();
-            navigate(-1);
+            trava.voltar(() => navigate(-1));
           }}
           className="underline"
         >

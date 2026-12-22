@@ -41,13 +41,35 @@ export async function carregarRetiroPublicado(
   return retiro;
 }
 
-// Cronograma da edição, estrutural: que dia lógico e que turno cada momento
-// tem. É o que a grade precisa para conferir o ?momento= da URL (momento é de
-// um dia e de um turno só) e para completar o dia a partir do momento. Não
-// fala de fotos de propósito: momento sem foto ainda precisa ser conhecido,
-// para o chip do momento ligado aparecer e poder ser desligado.
+// Cronograma inteiro da edição, estrutural: serve as faixas dos dias (a
+// herança de dia da foto Geral começa no primeiro momento do dia, tenha ele
+// foto ou não). Não fala de fotos de propósito, e por isso NUNCA vai para o
+// navegador: a grade usa só as datas dele.
 export const SQL_MOMENTOS_DO_RETIRO = `SELECT id, nome, dia, inicio FROM momentos
   WHERE retiro_id = ? ORDER BY inicio, id`;
+
+// Momentos com pelo menos uma foto pública (fora de álbum exclusivo): os únicos
+// que a grade conhece para conferir o ?momento= da URL, completar o dia e
+// montar os chips (decisão do Pedro em 21/12/2026, no PR #20). Momento sem foto
+// pública não existe para fora, nem o nome: numa edição publicada antes do
+// retiro, o cronograma inteiro revelaria as surpresas.
+export const SQL_MOMENTOS_COM_FOTO_PUBLICA = `SELECT m.id, m.nome, m.dia, m.inicio
+   FROM momentos m
+  WHERE m.retiro_id = ?
+    AND EXISTS (SELECT 1 FROM fotos f
+                 WHERE f.momento_id = m.id AND ${SEM_ALBUM_EXCLUSIVO})
+  ORDER BY m.inicio, m.id`;
+
+export async function momentosComFotoPublica(
+  db: D1Database,
+  retiro: Retiro,
+): Promise<MomentoDoFiltro[]> {
+  const { results } = await db
+    .prepare(SQL_MOMENTOS_COM_FOTO_PUBLICA)
+    .bind(retiro.id)
+    .all<MomentoDoFiltro>();
+  return results;
+}
 
 export async function momentosDoRetiro(
   db: D1Database,

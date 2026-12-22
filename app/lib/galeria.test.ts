@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  aberturaPelaGrade,
   acaoDeFechar,
   amostraEstavel,
+  criarTravaDoVoltar,
   analisarFiltros,
   blocosLinhaDoTempo,
   condicoesGrade,
@@ -934,5 +936,60 @@ describe("urlDaGrade", () => {
     expect(
       urlDaGrade(CAMINHO, { dia: "dia-2", momento: "geral", musica: "Canção Aurora" }, {}, {}),
     ).toBe(`${CAMINHO}?dia=dia-2&momento=geral&musica=Can%C3%A7%C3%A3o+Aurora`);
+  });
+});
+
+describe("aberturaPelaGrade (abrir outra foto com uma já aberta)", () => {
+  test("dado nenhuma foto aberta, quando a pessoa abre uma pela grade, então é passo novo com a marca da aba", () => {
+    const marca = novaMarcaDeAba();
+    const abertura = aberturaPelaGrade(false, null, marca);
+    expect(abertura.substituir).toBe(false);
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("voltar");
+  });
+
+  test("dada uma foto aberta pela grade, quando o teclado alcança outra miniatura e a abre, então troca no lugar e leva a marca adiante", () => {
+    const marca = novaMarcaDeAba();
+    const estadoAtual = estadoAoAbrirFoto(marca);
+    const abertura = aberturaPelaGrade(true, estadoAtual, marca);
+    expect(abertura.substituir).toBe(true);
+    // fechar a segunda foto continua desfazendo um passo só, e cai na grade
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("voltar");
+  });
+
+  test("dada uma foto aberta por endereço direto, quando outra é aberta pela grade, então troca no lugar sem ganhar a marca", () => {
+    const marca = novaMarcaDeAba();
+    const abertura = aberturaPelaGrade(true, null, marca);
+    expect(abertura.substituir).toBe(true);
+    // sem marca, fechar troca no lugar e nunca manda para fora do site
+    expect(acaoDeFechar(abertura.estado, marca)).toBe("substituir");
+  });
+});
+
+describe("criarTravaDoVoltar (Fechar ativado duas vezes)", () => {
+  test("dado um voltar já pedido, quando Esc e Fechar disparam de novo antes de a rota mudar, então só um voltar acontece", () => {
+    const trava = criarTravaDoVoltar();
+    let voltas = 0;
+    trava.voltar(() => voltas++);
+    trava.voltar(() => voltas++);
+    trava.voltar(() => voltas++);
+    expect(voltas).toBe(1);
+  });
+
+  test("dado que a rota mudou, quando a trava é solta, então o próximo Fechar volta de novo", () => {
+    const trava = criarTravaDoVoltar();
+    let voltas = 0;
+    trava.voltar(() => voltas++);
+    trava.soltar();
+    trava.voltar(() => voltas++);
+    expect(voltas).toBe(2);
+  });
+
+  test("dadas duas travas, quando uma está presa, então a outra não é afetada", () => {
+    const a = criarTravaDoVoltar();
+    const b = criarTravaDoVoltar();
+    let voltas = 0;
+    a.voltar(() => voltas++);
+    b.voltar(() => voltas++);
+    expect(voltas).toBe(2);
   });
 });

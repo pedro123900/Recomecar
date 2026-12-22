@@ -199,3 +199,36 @@ describe("Geral do dia, contra o banco", () => {
     expect(idsDaGrade(db, { momento: "geral" })).toContain(ids.semData);
   });
 });
+
+// O cronograma da edição, rodado de verdade: retiro-publico.test.ts confere o
+// texto da consulta, e aqui se confere o que ela devolve, porque um nome que só
+// aparecesse no ORDER BY passaria pelo teste de texto sem chegar ao resultado.
+describe("cronograma da edição, contra o banco", () => {
+  test("dado o cronograma, então a consulta devolve id, nome, dia e início de cada momento, em ordem de início, só da edição pedida", () => {
+    const db = bancoDeTeste();
+    db.prepare(
+      `INSERT INTO retiros (id, serie, numero, slug, titulo, data_dia1, data_dia2,
+         data_dia3, publicado)
+       VALUES (2, 'Renascer', 98, '98-outro', '98° de teste', ?, ?, ?, 1)`,
+    ).run(RETIRO.data_dia1, RETIRO.data_dia2, RETIRO.data_dia3);
+    // cadastrados fora de ordem, para a ordem vir da consulta
+    plantarMomento(db, "Momento do dia 3", DIA3, "09:00:00");
+    plantarMomento(db, "Momento do dia 2", DIA2, "08:00:00");
+    db.prepare(
+      `INSERT INTO momentos (retiro_id, nome, dia, inicio, fim)
+       VALUES (2, 'Momento de outra edição', ?, ?, ?)`,
+    ).run(DIA2, `${DIA2} 07:00:00`, `${DIA2} 07:30:00`);
+
+    const linhas = cronograma(db);
+
+    expect(linhas.map((l) => Object.keys(l).sort())).toEqual([
+      ["dia", "id", "inicio", "nome"],
+      ["dia", "id", "inicio", "nome"],
+    ]);
+    expect(linhas.map((l) => [l.nome, l.dia, l.inicio])).toEqual([
+      ["Momento do dia 2", DIA2, `${DIA2} 08:00:00`],
+      ["Momento do dia 3", DIA3, `${DIA3} 09:00:00`],
+    ]);
+    expect(linhas.every((l) => typeof l.id === "number")).toBe(true);
+  });
+});

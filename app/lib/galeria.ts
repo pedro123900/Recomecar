@@ -413,8 +413,10 @@ export function mudancasDoFiltro(
 // do dia e do turno, porque cada momento é de um dia e de um turno só. Sem
 // dia, nenhum momento é clicável (o caminho das fotos sem data é o Geral);
 // com dia, os daquele dia que têm foto, em ordem de início; com um turno
-// ligado, só os daquele turno. O momento ligado aparece mesmo sem foto, para
-// poder ser desligado, como já vale para o turno ativo.
+// ligado, só os daquele turno. O momento ligado aparece para poder ser
+// desligado, como já vale para o turno ativo. A lista que chega aqui é só a dos
+// momentos com foto pública (o loader descarta o resto antes, PR #20): o nome
+// de momento sem foto pública nunca vira chip.
 export function momentosDosChips(
   momentos: MomentoDoFiltro[],
   dia: DiaDoRetiro | undefined,
@@ -425,7 +427,7 @@ export function momentosDosChips(
   if (!dia) {
     // sem dia só há um momento possível: o solto, cujo dia não é dia lógico
     // nenhum e que por isso vale sem dia. O chip dele aparece para poder ser
-    // desligado, como o do momento sem foto e o do turno ativo.
+    // desligado, como o do turno ativo.
     if (typeof ativo !== "number") return [];
     const solto = momentos.find((m) => m.id === ativo);
     return solto ? [{ id: solto.id, nome: solto.nome }] : [];
@@ -549,6 +551,40 @@ export function acaoDeFechar(estado: unknown, marca: string): AcaoDeFechar {
       ? (estado as Record<string, unknown>)[CHAVE_DA_MARCA]
       : undefined;
   return guardada === marca ? "voltar" : "substituir";
+}
+
+// Com uma foto aberta, o teclado ainda alcança as miniaturas da grade atrás do
+// lightbox. Abrir outra por ali é trocar de foto, como Anterior e Próxima: troca
+// no lugar e leva adiante o estado do passo atual. Assim fechar continua
+// desfazendo um passo só quando a primeira foto veio da grade, e foto aberta por
+// endereço direto não ganha marca no caminho.
+export function aberturaPelaGrade(
+  fotoAberta: boolean,
+  estadoAtual: unknown,
+  marca: string,
+): { substituir: boolean; estado: unknown } {
+  if (fotoAberta) return { substituir: true, estado: estadoAtual };
+  return { substituir: false, estado: estadoAoAbrirFoto(marca) };
+}
+
+// Esc e Fechar disparados duas vezes antes de a rota mudar (duplo clique, tecla
+// repetida) pediriam dois voltares, e o segundo tiraria a pessoa da grade. A
+// trava deixa passar um voltar só, e é solta quando a rota muda.
+export function criarTravaDoVoltar(): {
+  voltar: (acao: () => void) => void;
+  soltar: () => void;
+} {
+  let presa = false;
+  return {
+    voltar(acao) {
+      if (presa) return;
+      presa = true;
+      acao();
+    },
+    soltar() {
+      presa = false;
+    },
+  };
 }
 
 export const FOTOS_POR_PAGINA = 120;
