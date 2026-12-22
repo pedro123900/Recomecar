@@ -1,35 +1,51 @@
 import { useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import type { ItemGaleria } from "~/lib/galeria";
+import type { AcaoDeFechar, ItemGaleria } from "~/lib/galeria";
 
 // Lightbox da grade (?foto=<id>): média 1600 para fotos, player para vídeos,
 // download do original. Navegação por botões, setas do teclado e swipe;
 // Esc fecha. URLs de anterior/próximo preservam os filtros da grade.
+//
+// Histórico (decisão do Pedro em 21/12/2026): trocar de foto NÃO cria passo, e
+// leva adiante o estado do passo em que a foto foi aberta, senão a primeira
+// troca apagaria a marca e o Fechar passaria a somar um passo. Fechar desfaz o
+// passo quando a foto foi aberta pela grade nesta aba (acaoFechar "voltar"),
+// e senão troca a URL no lugar, mostrando a grade. O Fechar continua sendo um
+// link com href de verdade: o clique é só interceptado, então sem JavaScript,
+// no meio do botão ou com Ctrl, ele continua navegando.
 export function Lightbox({
   item,
   urlFechar,
   urlAnterior,
   urlProxima,
+  acaoFechar,
+  estado,
 }: {
   item: ItemGaleria;
   urlFechar: string;
   urlAnterior: string | null;
   urlProxima: string | null;
+  acaoFechar: AcaoDeFechar;
+  estado?: unknown;
 }) {
   const navigate = useNavigate();
   const toqueX = useRef<number | null>(null);
 
   useEffect(() => {
+    const fechar = () => {
+      if (acaoFechar === "voltar") navigate(-1);
+      else navigate(urlFechar, { replace: true, preventScrollReset: true });
+    };
+    const trocarDeFoto = (destino: string) =>
+      navigate(destino, { replace: true, state: estado, preventScrollReset: true });
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.key === "Escape") navigate(urlFechar, { preventScrollReset: true });
-      if (e.key === "ArrowLeft" && urlAnterior)
-        navigate(urlAnterior, { preventScrollReset: true });
-      if (e.key === "ArrowRight" && urlProxima)
-        navigate(urlProxima, { preventScrollReset: true });
+      if (e.key === "Escape") fechar();
+      if (e.key === "ArrowLeft" && urlAnterior) trocarDeFoto(urlAnterior);
+      if (e.key === "ArrowRight" && urlProxima) trocarDeFoto(urlProxima);
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [navigate, urlFechar, urlAnterior, urlProxima]);
+  }, [navigate, urlFechar, urlAnterior, urlProxima, acaoFechar, estado]);
 
   return (
     <div
@@ -46,11 +62,26 @@ export function Lightbox({
         toqueX.current = null;
         if (Math.abs(delta) < 40) return;
         const destino = delta > 0 ? urlAnterior : urlProxima;
-        if (destino) navigate(destino, { preventScrollReset: true });
+        if (destino)
+          navigate(destino, { replace: true, state: estado, preventScrollReset: true });
       }}
     >
       <div className="flex items-center justify-between gap-2 p-3">
-        <Link to={urlFechar} preventScrollReset className="underline">
+        <Link
+          to={urlFechar}
+          replace={acaoFechar === "substituir"}
+          preventScrollReset
+          onClick={(e) => {
+            // clique com modificador ou do botão do meio abre em outra aba:
+            // deixa o link ser link
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+              return;
+            if (acaoFechar !== "voltar") return;
+            e.preventDefault();
+            navigate(-1);
+          }}
+          className="underline"
+        >
           Fechar
         </Link>
         <a href={item.urlDownload} className="underline">
@@ -77,7 +108,7 @@ export function Lightbox({
       </div>
       <div className="flex items-center justify-between gap-2 p-3">
         {urlAnterior ? (
-          <Link to={urlAnterior} preventScrollReset className="underline">
+          <Link to={urlAnterior} replace state={estado} preventScrollReset className="underline">
             ← Anterior
           </Link>
         ) : (
@@ -85,7 +116,7 @@ export function Lightbox({
         )}
         <span className="text-sm">{item.legenda}</span>
         {urlProxima ? (
-          <Link to={urlProxima} preventScrollReset className="underline">
+          <Link to={urlProxima} replace state={estado} preventScrollReset className="underline">
             Próxima →
           </Link>
         ) : (

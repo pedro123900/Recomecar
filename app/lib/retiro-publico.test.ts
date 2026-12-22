@@ -5,8 +5,8 @@ import {
   SQL_EVENTOS_COM_FOTOS,
   SQL_IDS_POR_EVENTO,
   SQL_IDS_POR_MOMENTO,
-  SQL_MOMENTOS_COM_FOTOS,
   SQL_MOMENTOS_DO_DIA,
+  SQL_MOMENTOS_DO_RETIRO,
   SQL_MUSICAS_COM_FOTOS,
   SQL_TEM_GERAL,
 } from "./retiro-publico.server";
@@ -32,7 +32,6 @@ describe("toda consulta temporal pública embute a exclusão", () => {
     "ids por momento (capa e linha do tempo)": SQL_IDS_POR_MOMENTO,
     "ids por evento (amostras da Preparação)": SQL_IDS_POR_EVENTO,
     "eventos com fotos (seção Preparação e chips)": SQL_EVENTOS_COM_FOTOS,
-    "momentos com fotos (chips)": SQL_MOMENTOS_COM_FOTOS,
     "existe foto Geral (chip Geral)": SQL_TEM_GERAL,
     "músicas com fotos (chips)": SQL_MUSICAS_COM_FOTOS,
     "momentos do dia com fotos (pastas do dia)": SQL_MOMENTOS_DO_DIA,
@@ -42,4 +41,20 @@ describe("toda consulta temporal pública embute a exclusão", () => {
       expect(sql).toContain(SEM_ALBUM_EXCLUSIVO);
     });
   }
+});
+
+// O cronograma da edição é consulta ESTRUTURAL, não de conteúdo: ela responde
+// a que dia e a que turno cada momento pertence, o que a grade precisa saber
+// para conferir o ?momento= da URL e para completar o dia a partir dele. Por
+// isso não fala de fotos, e por isso não entra na tabela acima.
+describe("cronograma da edição (conferência do ?momento=)", () => {
+  test("lê momentos, sem tocar em fotos", () => {
+    expect(SQL_MOMENTOS_DO_RETIRO).toContain("FROM momentos");
+    expect(SQL_MOMENTOS_DO_RETIRO).not.toContain("fotos");
+  });
+
+  test("traz dia e início, que são o dia lógico e o turno do momento", () => {
+    expect(SQL_MOMENTOS_DO_RETIRO).toContain("dia");
+    expect(SQL_MOMENTOS_DO_RETIRO).toContain("inicio");
+  });
 });

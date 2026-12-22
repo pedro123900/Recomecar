@@ -4,12 +4,17 @@ import type { ItemGaleria } from "~/lib/galeria";
 // A grade única do site (fase crua: estrutura semântica, sem design).
 // width/height reservam o aspect-ratio nativamente — zero layout shift.
 // urlItem, quando presente, faz a mídia abrir o lightbox (?foto=id).
+// estadoItem vai no estado do histórico desse passo: é a marca que diz que a
+// foto foi aberta pela grade, e que o Fechar usa para desfazer o passo (só a
+// grade manda; capa e linha do tempo abrem a foto sem marca, de propósito).
 export function GradeFotos({
   itens,
   urlItem,
+  estadoItem,
 }: {
   itens: ItemGaleria[];
   urlItem?: (item: ItemGaleria) => string;
+  estadoItem?: Record<string, string>;
 }) {
   return (
     <ul className="galeria mt-3 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 md:grid-cols-4">
@@ -29,7 +34,7 @@ export function GradeFotos({
           <li key={item.id} className="galeria-item">
             <figure>
               {urlItem ? (
-                <Link to={urlItem(item)} preventScrollReset>
+                <Link to={urlItem(item)} state={estadoItem} preventScrollReset>
                   {img}
                 </Link>
               ) : (
