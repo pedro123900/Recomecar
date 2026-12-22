@@ -35,14 +35,23 @@ export function Lightbox({
   // podem tirar a pessoa da grade (a trava solta quando a rota muda)
   const trava = useRef(criarTravaDoVoltar()).current;
   useEffect(() => trava.soltar(), [key, trava]);
+  // o foco entra no lightbox ao abrir: a página atrás fica inert (rota), e o
+  // teclado não pode ficar num elemento que não responde mais
+  const fecharRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    fecharRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const fechar = () => {
       if (acaoFechar === "voltar") trava.voltar(() => navigate(-1));
       else navigate(urlFechar, { replace: true, preventScrollReset: true });
     };
+    // com o voltar pendente a troca é barrada: ela substituiria a entrada da grade
     const trocarDeFoto = (destino: string) =>
-      navigate(destino, { replace: true, state: estado, preventScrollReset: true });
+      trava.trocar(() =>
+        navigate(destino, { replace: true, state: estado, preventScrollReset: true }),
+      );
     const aoTeclar = (e: KeyboardEvent) => {
       if (e.key === "Escape") fechar();
       if (e.key === "ArrowLeft" && urlAnterior) trocarDeFoto(urlAnterior);
@@ -68,11 +77,14 @@ export function Lightbox({
         if (Math.abs(delta) < 40) return;
         const destino = delta > 0 ? urlAnterior : urlProxima;
         if (destino)
-          navigate(destino, { replace: true, state: estado, preventScrollReset: true });
+          trava.trocar(() =>
+            navigate(destino, { replace: true, state: estado, preventScrollReset: true }),
+          );
       }}
     >
       <div className="flex items-center justify-between gap-2 p-3">
         <Link
+          ref={fecharRef}
           to={urlFechar}
           replace={acaoFechar === "substituir"}
           preventScrollReset
@@ -113,7 +125,16 @@ export function Lightbox({
       </div>
       <div className="flex items-center justify-between gap-2 p-3">
         {urlAnterior ? (
-          <Link to={urlAnterior} replace state={estado} preventScrollReset className="underline">
+          <Link
+            to={urlAnterior}
+            replace
+            state={estado}
+            preventScrollReset
+            onClick={(e) => {
+              if (trava.presa()) e.preventDefault();
+            }}
+            className="underline"
+          >
             ← Anterior
           </Link>
         ) : (
@@ -121,7 +142,16 @@ export function Lightbox({
         )}
         <span className="text-sm">{item.legenda}</span>
         {urlProxima ? (
-          <Link to={urlProxima} replace state={estado} preventScrollReset className="underline">
+          <Link
+            to={urlProxima}
+            replace
+            state={estado}
+            preventScrollReset
+            onClick={(e) => {
+              if (trava.presa()) e.preventDefault();
+            }}
+            className="underline"
+          >
             Próxima →
           </Link>
         ) : (

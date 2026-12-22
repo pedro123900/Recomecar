@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   aberturaPelaGrade,
   acaoDeFechar,
+  alvoDoFocoAoFechar,
   amostraEstavel,
   criarTravaDoVoltar,
   analisarFiltros,
@@ -991,5 +992,48 @@ describe("criarTravaDoVoltar (Fechar ativado duas vezes)", () => {
     a.voltar(() => voltas++);
     b.voltar(() => voltas++);
     expect(voltas).toBe(2);
+  });
+});
+
+describe("criarTravaDoVoltar: trocar de foto durante o voltar pendente", () => {
+  test("dado um voltar pendente, quando seta, Próxima, Anterior ou swipe pedem troca, então a troca não acontece", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.voltar(() => feito.push("voltar"));
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["voltar"]);
+    expect(trava.presa()).toBe(true);
+  });
+
+  test("dado nenhum voltar pendente, quando a troca é pedida, então ela acontece e não prende a trava", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.trocar(() => feito.push("troca"));
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["troca", "troca"]);
+    expect(trava.presa()).toBe(false);
+  });
+
+  test("dado que a rota mudou depois do voltar, quando a trava é solta, então a troca volta a acontecer", () => {
+    const trava = criarTravaDoVoltar();
+    const feito: string[] = [];
+    trava.voltar(() => feito.push("voltar"));
+    trava.soltar();
+    trava.trocar(() => feito.push("troca"));
+    expect(feito).toEqual(["voltar", "troca"]);
+  });
+});
+
+describe("alvoDoFocoAoFechar (para onde o foco vai quando a foto fecha)", () => {
+  test("dada a foto fechada com a miniatura na página, então o foco vai para a miniatura dela", () => {
+    expect(alvoDoFocoAoFechar(152, [151, 152, 153])).toBe(152);
+  });
+
+  test("dada a foto fechada fora da página, então o foco vai para o começo da grade", () => {
+    expect(alvoDoFocoAoFechar(900, [151, 152, 153])).toBe(151);
+  });
+
+  test("dada a grade vazia, então não há para onde levar o foco", () => {
+    expect(alvoDoFocoAoFechar(152, [])).toBeNull();
   });
 });

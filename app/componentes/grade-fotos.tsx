@@ -40,6 +40,7 @@ export function GradeFotos({
               {urlItem ? (
                 <Link
                   to={urlItem(item)}
+                  data-foto={item.id}
                   replace={substituirItem}
                   state={estadoItem}
                   preventScrollReset

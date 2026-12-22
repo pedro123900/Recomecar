@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { Route } from "./+types/fotos";
 import { ChipsFiltros, type GrupoDeChips } from "~/componentes/chips-filtros";
@@ -14,6 +15,7 @@ import {
   FOTOS_POR_PAGINA,
   aberturaPelaGrade,
   acaoDeFechar,
+  alvoDoFocoAoFechar,
   analisarFiltros,
   condicoesGrade,
   diasDoRetiro,
@@ -302,60 +304,87 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
   const proxima = indice >= 0 && indice < itens.length - 1 ? itens[indice + 1] : null;
   const abertura = aberturaPelaGrade(Boolean(aberta), state, MARCA_DA_ABA);
 
+  // Ao fechar a foto, o foco volta para a miniatura dela, se ela estiver na
+  // página, ou para o começo da grade (alvoDoFocoAoFechar). Roda depois de a
+  // página sair do inert, no mesmo commit em que o lightbox some.
+  const idAberta = aberta?.id ?? null;
+  const ultimaAberta = useRef<number | null>(null);
+  useEffect(() => {
+    if (idAberta !== null) {
+      ultimaAberta.current = idAberta;
+      return;
+    }
+    const fechada = ultimaAberta.current;
+    if (fechada === null) return;
+    ultimaAberta.current = null;
+    const alvo = alvoDoFocoAoFechar(
+      fechada,
+      itens.map((i) => i.id),
+    );
+    if (alvo !== null)
+      document.querySelector<HTMLElement>(`a[data-foto="${alvo}"]`)?.focus();
+  }, [idAberta, itens]);
+
   return (
     <main className="mx-auto max-w-5xl p-4">
-      <p>
-        <Link to={`/retiros/${retiro.slug}`} className="underline">
-          ← {retiro.titulo}
-        </Link>
-      </p>
-      <h1 className="text-2xl font-bold">Fotos</h1>
-      <ChipsFiltros grupos={grupos} substituir />
-      <p className="mt-3 text-sm">
-        {total} {total === 1 ? "item" : "itens"}
-        {pag.paginas > 1 && (
-          <>
-            {" "}
-            · página {pag.pagina} de {pag.paginas}
-          </>
+      {/* Com uma foto aberta, a página atrás do lightbox fica inert: o teclado
+          e o leitor de tela não alcançam chips, paginação nem miniaturas, que
+          trocariam a URL por baixo da foto. O menu do topo (root.tsx) ainda
+          fica de fora: limite conhecido, registrado no PR #20. */}
+      <div inert={aberta ? true : undefined}>
+        <p>
+          <Link to={`/retiros/${retiro.slug}`} className="underline">
+            ← {retiro.titulo}
+          </Link>
+        </p>
+        <h1 className="text-2xl font-bold">Fotos</h1>
+        <ChipsFiltros grupos={grupos} substituir />
+        <p className="mt-3 text-sm">
+          {total} {total === 1 ? "item" : "itens"}
+          {pag.paginas > 1 && (
+            <>
+              {" "}
+              · página {pag.pagina} de {pag.paginas}
+            </>
+          )}
+        </p>
+        {itens.length === 0 ? (
+          <p className="mt-3">Nenhuma foto para este filtro.</p>
+        ) : (
+          <GradeFotos
+            itens={itens}
+            urlItem={(item) => url({ foto: String(item.id) })}
+            estadoItem={abertura.estado}
+            substituirItem={abertura.substituir}
+          />
         )}
-      </p>
-      {itens.length === 0 ? (
-        <p className="mt-3">Nenhuma foto para este filtro.</p>
-      ) : (
-        <GradeFotos
-          itens={itens}
-          urlItem={(item) => url({ foto: String(item.id) })}
-          estadoItem={abertura.estado}
-          substituirItem={abertura.substituir}
-        />
-      )}
-      {pag.paginas > 1 && (
-        <nav aria-label="Páginas" className="mt-4 flex justify-between">
-          {pag.pagina > 1 ? (
-            <Link
-              to={url({ pagina: String(pag.pagina - 1), foto: null })}
-              replace
-              className="underline"
-            >
-              ← Página anterior
-            </Link>
-          ) : (
-            <span aria-hidden="true" />
-          )}
-          {pag.pagina < pag.paginas ? (
-            <Link
-              to={url({ pagina: String(pag.pagina + 1), foto: null })}
-              replace
-              className="underline"
-            >
-              Próxima página →
-            </Link>
-          ) : (
-            <span aria-hidden="true" />
-          )}
-        </nav>
-      )}
+        {pag.paginas > 1 && (
+          <nav aria-label="Páginas" className="mt-4 flex justify-between">
+            {pag.pagina > 1 ? (
+              <Link
+                to={url({ pagina: String(pag.pagina - 1), foto: null })}
+                replace
+                className="underline"
+              >
+                ← Página anterior
+              </Link>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+            {pag.pagina < pag.paginas ? (
+              <Link
+                to={url({ pagina: String(pag.pagina + 1), foto: null })}
+                replace
+                className="underline"
+              >
+                Próxima página →
+              </Link>
+            ) : (
+              <span aria-hidden="true" />
+            )}
+          </nav>
+        )}
+      </div>
       {aberta && (
         <Lightbox
           item={aberta}

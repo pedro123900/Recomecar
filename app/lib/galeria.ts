@@ -569,9 +569,15 @@ export function aberturaPelaGrade(
 
 // Esc e Fechar disparados duas vezes antes de a rota mudar (duplo clique, tecla
 // repetida) pediriam dois voltares, e o segundo tiraria a pessoa da grade. A
-// trava deixa passar um voltar só, e é solta quando a rota muda.
+// trava deixa passar um voltar só, e é solta quando a rota muda. Com o voltar
+// pendente, o navegador já está na entrada da grade enquanto o lightbox ainda
+// aparece: uma troca de foto (seta, Anterior, Próxima, swipe) nesse intervalo
+// substituiria a entrada da grade, e o Fechar seguinte sairia dela. Por isso a
+// trava presa também barra as trocas.
 export function criarTravaDoVoltar(): {
   voltar: (acao: () => void) => void;
+  trocar: (acao: () => void) => void;
+  presa: () => boolean;
   soltar: () => void;
 } {
   let presa = false;
@@ -581,10 +587,23 @@ export function criarTravaDoVoltar(): {
       presa = true;
       acao();
     },
+    trocar(acao) {
+      if (presa) return;
+      acao();
+    },
+    presa: () => presa,
     soltar() {
       presa = false;
     },
   };
+}
+
+// Ao fechar a foto, o foco volta para a miniatura dela, se ela estiver na
+// página; senão, para o começo da grade (decisão do Pedro em 22/12/2026, no
+// PR #20). Grade vazia: não há para onde levar.
+export function alvoDoFocoAoFechar(idFechada: number, idsNaPagina: number[]): number | null {
+  if (idsNaPagina.includes(idFechada)) return idFechada;
+  return idsNaPagina[0] ?? null;
 }
 
 export const FOTOS_POR_PAGINA = 120;
