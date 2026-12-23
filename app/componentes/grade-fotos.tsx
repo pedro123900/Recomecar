@@ -1,8 +1,18 @@
+import { useEffect, useRef, type CSSProperties } from "react";
 import { Link } from "react-router";
-import type { ItemGaleria } from "~/lib/galeria";
+// a capa e a linha do tempo também abrem foto: o foco que a foto aberta dá
+// precisa saber, desde já, se a pessoa está usando o teclado
+import "~/lib/foco";
+import { razaoNaGrade, type ItemGaleria } from "~/lib/galeria";
+import { useChegada } from "./chegada";
+import { SeloDeVideo } from "./selo-de-video";
 
-// A grade única do site (fase crua: estrutura semântica, sem design).
-// width/height reservam o aspect-ratio nativamente — zero layout shift.
+// Até este número a grade não monta fileira: cada foto cresce até um limite.
+const POUCAS = 3;
+
+// A grade única do site: fileiras de altura igual, só com CSS (app.css, "grade
+// em fileiras"). Ocupa a largura de quem a usa. A legenda e o download ficam na
+// foto aberta.
 // urlItem, quando presente, faz a mídia abrir o lightbox (?foto=id).
 // estadoItem vai no estado do histórico desse passo: é a marca que diz que a
 // foto foi aberta pela grade, e que o Fechar usa para desfazer o passo (só a
@@ -20,47 +30,92 @@ export function GradeFotos({
   estadoItem?: unknown;
   substituirItem?: boolean;
 }) {
+  const lista = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (lista.current) acertarORitmo(lista.current);
+  }, [itens]);
+
   return (
-    <ul className="galeria mt-3 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3 md:grid-cols-4">
-      {itens.map((item) => {
-        const img = (
-          <img
-            src={item.urlExibicao}
-            alt={item.alt}
-            width={item.largura}
-            height={item.altura}
-            loading="lazy"
-            decoding="async"
-            className="h-auto w-full"
-          />
-        );
-        return (
-          <li key={item.id} className="galeria-item">
-            <figure>
-              {urlItem ? (
-                <Link
-                  to={urlItem(item)}
-                  data-foto={item.id}
-                  replace={substituirItem}
-                  state={estadoItem}
-                  preventScrollReset
-                >
-                  {img}
-                </Link>
-              ) : (
-                img
-              )}
-              <figcaption className="text-sm">
-                {item.tipo === "video" && <span aria-hidden="true">▶ </span>}
-                {item.legenda} ·{" "}
-                <a href={item.urlDownload} className="underline">
-                  Baixar original
-                </a>
-              </figcaption>
-            </figure>
-          </li>
-        );
-      })}
+    <ul ref={lista} className={itens.length > POUCAS ? "grade" : "grade grade-poucas"}>
+      {itens.map((item) => (
+        <Miniatura
+          key={item.id}
+          item={item}
+          url={urlItem?.(item)}
+          estado={estadoItem}
+          substituir={substituirItem}
+        />
+      ))}
     </ul>
   );
+}
+
+function Miniatura({
+  item,
+  url,
+  estado,
+  substituir,
+}: {
+  item: ItemGaleria;
+  url?: string;
+  estado?: unknown;
+  substituir?: boolean;
+}) {
+  const { chegada, eventos } = useChegada();
+  const conteudo = (
+    <>
+      <img
+        {...eventos}
+        src={item.urlExibicao}
+        alt={item.alt}
+        width={item.largura}
+        height={item.altura}
+        loading="lazy"
+        decoding="async"
+      />
+      {/* cada navegador mostra (ou esconde) o texto alternativo de um jeito: o
+          site desenha o dele, e o leitor de tela lê só o da imagem */}
+      {chegada === "falhou" && (
+        <span aria-hidden="true" className="miniatura-alt">
+          {item.alt}
+        </span>
+      )}
+      {item.tipo === "video" && <SeloDeVideo duracao={item.duracao} />}
+    </>
+  );
+
+  return (
+    <li
+      data-chegada={chegada ?? undefined}
+      style={{ "--r": razaoNaGrade(item.largura, item.altura) } as CSSProperties}
+    >
+      {url ? (
+        // data-foto: é por ele que o foco volta à miniatura quando a foto fecha
+        <Link
+          to={url}
+          data-foto={item.id}
+          replace={substituir}
+          state={estado}
+          preventScrollReset
+          className="miniatura"
+        >
+          {conteudo}
+        </Link>
+      ) : (
+        <div className="miniatura">{conteudo}</div>
+      )}
+    </li>
+  );
+}
+
+// Todos os fantasmas respiram juntos. Cada animação do CSS conta o tempo de
+// quando o elemento dela entrou na página, então os de uma troca de filtro
+// sairiam do ritmo dos que já estavam: aqui todos passam a contar do mesmo
+// instante, o do primeiro.
+let comecoDaRespiracao: CSSNumberish | null = null;
+
+function acertarORitmo(lista: HTMLElement) {
+  const respiracoes = lista.getAnimations({ subtree: true });
+  comecoDaRespiracao ??= respiracoes[0]?.startTime ?? document.timeline.currentTime;
+  for (const respiracao of respiracoes) respiracao.startTime = comecoDaRespiracao;
 }

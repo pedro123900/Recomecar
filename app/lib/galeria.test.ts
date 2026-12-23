@@ -8,6 +8,7 @@ import {
   analisarFiltros,
   blocosLinhaDoTempo,
   condicoesGrade,
+  dataDoDia,
   dataPorExtensoPtBr,
   diasDoRetiro,
   itemGaleria,
@@ -15,10 +16,12 @@ import {
   momentosDosChips,
   mostrarGeral,
   mudancasDoFiltro,
+  nomePublicoDoDia,
   ordinalDoDia,
   novaMarcaDeAba,
   paginar,
   precisaContarGeral,
+  razaoNaGrade,
   textoAlternativo,
   turnosDosChips,
   urlDaGrade,
@@ -51,7 +54,7 @@ describe("textoAlternativo", () => {
         retiroTitulo: "9 Recomeçar",
       }),
     ).toBe(
-      "Foto — Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar",
+      "Foto: Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar",
     );
   });
 
@@ -63,7 +66,7 @@ describe("textoAlternativo", () => {
         momentoDia: "2026-09-26",
         retiroTitulo: "9 Recomeçar",
       }),
-    ).toBe("Vídeo — Luau, sábado, 26 de setembro de 2026, 9 Recomeçar");
+    ).toBe("Vídeo: Luau, sábado, 26 de setembro de 2026, 9 Recomeçar");
   });
 
   test("sem momento vira Geral, sem dia lógico", () => {
@@ -74,7 +77,7 @@ describe("textoAlternativo", () => {
         momentoDia: null,
         retiroTitulo: "9 Recomeçar",
       }),
-    ).toBe("Foto — Geral, 9 Recomeçar");
+    ).toBe("Foto: Geral, 9 Recomeçar");
   });
 
   test("foto de evento de Preparação leva nome do evento e data", () => {
@@ -87,7 +90,7 @@ describe("textoAlternativo", () => {
         eventoData: "2098-08-07",
         retiroTitulo: "9 Recomeçar",
       }),
-    ).toBe("Foto — Adoração, quinta-feira, 7 de agosto de 2098, 9 Recomeçar");
+    ).toBe("Foto: Adoração, quinta-feira, 7 de agosto de 2098, 9 Recomeçar");
   });
 
   test("momento vence o evento no alt (sistema temporal único: nunca há os dois)", () => {
@@ -100,7 +103,7 @@ describe("textoAlternativo", () => {
         eventoData: "2098-08-07",
         retiroTitulo: "9 Recomeçar",
       }),
-    ).toBe("Foto — Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar");
+    ).toBe("Foto: Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar");
   });
 });
 
@@ -137,11 +140,11 @@ describe("itemGaleria", () => {
     expect(item.altura).toBe(3000);
     expect(item.legenda).toBe("Santa Missa");
     expect(item.alt).toBe(
-      "Foto — Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar",
+      "Foto: Santa Missa, domingo, 27 de setembro de 2026, 9 Recomeçar",
     );
   });
 
-  test("vídeo: exibe o poster derivado", () => {
+  test("vídeo: a grade usa a miniatura, e a foto aberta recebe o pôster", () => {
     const item = itemGaleria(
       linha({
         arquivo_r2: "_teste/9-recomecar/originais/01DEF.mp4",
@@ -152,6 +155,9 @@ describe("itemGaleria", () => {
       "",
     );
     expect(item.urlExibicao).toBe(
+      "/midia/_teste/9-recomecar/derivadas/01DEF/thumb",
+    );
+    expect(item.urlPoster).toBe(
       "/midia/_teste/9-recomecar/derivadas/01DEF/poster",
     );
     expect(item.tipo).toBe("video");
@@ -161,6 +167,18 @@ describe("itemGaleria", () => {
     );
   });
 
+  test("dado um vídeo com duração gravada, então ela chega à grade; sem duração gravada, chega vazia", () => {
+    const video = { arquivo_r2: "_teste/9-recomecar/originais/01DEF.mp4", tipo: "video" as const };
+    expect(itemGaleria(linha({ ...video, duracao: 66.2 }), "9 Recomeçar", "").duracao).toBe(66.2);
+    expect(itemGaleria(linha({ ...video, duracao: null }), "9 Recomeçar", "").duracao).toBeNull();
+  });
+
+  test("dada uma foto, então não há pôster nem duração", () => {
+    const item = itemGaleria(linha(), "9 Recomeçar", "");
+    expect(item.urlPoster).toBeNull();
+    expect(item.duracao).toBeNull();
+  });
+
   test("sem momento a legenda é Geral", () => {
     const item = itemGaleria(
       linha({ momento_nome: null, momento_dia: null }),
@@ -168,7 +186,7 @@ describe("itemGaleria", () => {
       "",
     );
     expect(item.legenda).toBe("Geral");
-    expect(item.alt).toBe("Foto — Geral, 9 Recomeçar");
+    expect(item.alt).toBe("Foto: Geral, 9 Recomeçar");
   });
 
   test("foto de evento: legenda e alt vêm do evento", () => {
@@ -184,7 +202,7 @@ describe("itemGaleria", () => {
     );
     expect(item.legenda).toBe("Ação social");
     expect(item.alt).toBe(
-      "Foto — Ação social, sábado, 23 de agosto de 2098, 9 Recomeçar",
+      "Foto: Ação social, sábado, 23 de agosto de 2098, 9 Recomeçar",
     );
   });
 
@@ -196,6 +214,14 @@ describe("itemGaleria", () => {
     expect(item.urlDownload).toBe(
       "https://midia.exemplo.com/_teste/9-recomecar/originais/01ABC.jpg",
     );
+  });
+});
+
+describe("razaoNaGrade (largura dividida pela altura, na fileira)", () => {
+  test("dadas fotos de 1080x1920, 6000x4000 e 6000x2000, então as razões são 2:3, 3:2 e 16:9", () => {
+    expect(razaoNaGrade(1080, 1920)).toBeCloseTo(2 / 3, 10);
+    expect(razaoNaGrade(6000, 4000)).toBeCloseTo(3 / 2, 10);
+    expect(razaoNaGrade(6000, 2000)).toBeCloseTo(16 / 9, 10);
   });
 });
 
@@ -249,6 +275,37 @@ describe("diasDoRetiro", () => {
   test("sem pré: três dias", () => {
     const dias = diasDoRetiro({ ...RETIRO_DIAS, data_pre: null });
     expect(dias.map((d) => d.ordinal)).toEqual(["dia-1", "dia-2", "dia-3"]);
+  });
+});
+
+describe("nomePublicoDoDia (o nome do dia nas telas públicas)", () => {
+  test("dado um retiro que começa numa quinta, então o primeiro dia é Quinta, o rotulo do admin continua Dia 1 e o pré continua Pré-retiro", () => {
+    const dias = diasDoRetiro({
+      data_pre: "2099-09-19",
+      data_dia1: "2099-09-24",
+      data_dia2: "2099-09-25",
+      data_dia3: "2099-09-26",
+    });
+    expect(nomePublicoDoDia(dias[1])).toBe("Quinta");
+    expect(dias[1].rotulo).toBe("Dia 1");
+    expect(nomePublicoDoDia(dias[0])).toBe("Pré-retiro");
+  });
+
+  test("dado um retiro de sexta a domingo, então Sexta, Sábado e Domingo", () => {
+    expect(diasDoRetiro(RETIRO_DIAS).map(nomePublicoDoDia)).toEqual([
+      "Pré-retiro",
+      "Sexta",
+      "Sábado",
+      "Domingo",
+    ]);
+  });
+});
+
+describe("dataDoDia (a linha embaixo do nome do dia)", () => {
+  test("dado um dia do retiro, então sai sem o dia da semana, que o nome já diz; dado o pré-retiro, então sai com ele", () => {
+    const [pre, sexta] = diasDoRetiro(RETIRO_DIAS);
+    expect(dataDoDia(sexta)).toBe("25 de setembro de 2099");
+    expect(dataDoDia(pre)).toBe("sábado, 19 de setembro de 2099");
   });
 });
 

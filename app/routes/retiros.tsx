@@ -1,5 +1,5 @@
 export function meta() {
-  return [{ title: "Retiros — Grupo Recomeçar" }];
+  return [{ title: "Retiros | Grupo Recomeçar" }];
 }
 
 export default function Retiros() {

@@ -105,6 +105,11 @@ export const COLUNAS_GRADE = `f.id, f.arquivo_r2, f.tipo, f.largura, f.altura, f
   m.nome AS momento_nome, m.dia AS momento_dia,
   e.nome AS evento_nome, e.data AS evento_data`;
 
+// O topo da grade conta por tipo ("12 fotos e 2 vídeos"): serve a grade do
+// tempo, junto de DE_FOTOS, e a do álbum (albuns.server).
+export const CONTAGEM_POR_TIPO = `COUNT(*) AS total,
+  COUNT(CASE WHEN f.tipo = 'video' THEN 1 END) AS videos`;
+
 export const DE_FOTOS = `FROM fotos f LEFT JOIN momentos m ON m.id = f.momento_id
   LEFT JOIN eventos e ON e.id = f.evento_id
   WHERE f.retiro_id = ? AND ${SEM_ALBUM_EXCLUSIVO}`;

@@ -10,6 +10,13 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
+import fonte from "./fontes/baloo-2-latin-variavel.woff2?url";
+
+// O mesmo endereço que o @font-face do app.css usa: a fonte é pedida junto com a
+// página, e não só depois de o CSS chegar.
+export const links: Route.LinksFunction = () => [
+  { rel: "preload", href: fonte, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (

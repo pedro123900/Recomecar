@@ -5,7 +5,7 @@
 // tela lista as chaves.
 
 import { chavesDerivadas } from "./chaves-r2";
-import { contarMidia } from "./upload";
+import { contarMidia } from "./formato";
 
 // A tela seleciona no máximo uma página da grade (120). O teto do servidor
 // mantém o pedido num só DeleteObjects: 250 fotos x 4 chaves = 1000.

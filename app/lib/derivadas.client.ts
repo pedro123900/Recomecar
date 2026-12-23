@@ -35,6 +35,9 @@ function desenhar(
   return canvas;
 }
 
+// Em tela de celular 3x, a foto que ocupa meia largura na grade pede 579px.
+const LADO_DA_MINIATURA = 600;
+
 export interface PipelineFoto {
   largura: number;
   altura: number;
@@ -64,7 +67,9 @@ export async function derivadasDeFoto(
     return {
       largura: bitmap.width,
       altura: bitmap.height,
-      thumb: await paraBlob(desenhar(bitmap, bitmap.width, bitmap.height, 400)),
+      thumb: await paraBlob(
+        desenhar(bitmap, bitmap.width, bitmap.height, LADO_DA_MINIATURA),
+      ),
       media: await paraBlob(desenhar(bitmap, bitmap.width, bitmap.height, 1600)),
     };
   } finally {
@@ -100,7 +105,12 @@ export function derivadasDeVideo(arquivo: File): Promise<PipelineVideo> {
           desenhar(video, video.videoWidth, video.videoHeight, 1600),
         );
         const thumb = await paraBlob(
-          desenhar(video, video.videoWidth, video.videoHeight, 400),
+          desenhar(
+            video,
+            video.videoWidth,
+            video.videoHeight,
+            LADO_DA_MINIATURA,
+          ),
         );
         resolver({
           largura: video.videoWidth,

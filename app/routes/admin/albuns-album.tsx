@@ -18,7 +18,7 @@ import { COLUNAS_GRADE, ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
 // álbum somente aqui, nunca no upload.
 
 export function meta() {
-  return [{ title: "Curadoria de álbum — Grupo Recomeçar" }];
+  return [{ title: "Curadoria de álbum | Grupo Recomeçar" }];
 }
 
 // teto prático para a lista de reordenação; álbum real tem dezenas de fotos
@@ -118,7 +118,7 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
   return (
     <main>
       <h1>
-        <Coracao cor={album.cor} /> {album.nome} — {retiro.titulo}
+        <Coracao cor={album.cor} /> {album.nome} · {retiro.titulo}
       </h1>
       <p>
         <Link to={`/admin/retiros/${retiro.slug}/albuns`}>← Álbuns</Link>

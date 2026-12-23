@@ -26,7 +26,7 @@ import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
-  return [{ title: "Upload — Grupo Recomeçar" }];
+  return [{ title: "Upload | Grupo Recomeçar" }];
 }
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -123,7 +123,7 @@ export default function AdminUpload({ loaderData }: Route.ComponentProps) {
 
   return (
     <main>
-      <h1>Upload — {retiro.titulo}</h1>
+      <h1>Upload do {retiro.titulo}</h1>
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>

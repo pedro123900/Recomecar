@@ -4,6 +4,7 @@ import { enviarArquivo, type EscolhaLugar } from "~/lib/envio.client";
 import { ListaDeFalhas, ModalEnvio } from "~/componentes/modal-envio";
 import { lerExif, type MetadadosExif } from "~/lib/exif";
 import { horaDe } from "~/lib/corrente";
+import { formatarDuracaoDeVideo } from "~/lib/formato";
 import { dataPorExtensoPtBr, type DiaDoRetiro } from "~/lib/galeria";
 import { conferirEscolha, resolverLugar } from "~/lib/lugar";
 import {
@@ -27,7 +28,6 @@ import {
   terminarArquivo,
   type EstadoDoEnvio,
   destinoGravado,
-  formatarDuracaoDeVideo,
   formatarTamanho,
   loteQueSobrou,
   recusaPorTamanho,

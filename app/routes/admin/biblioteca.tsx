@@ -1,5 +1,5 @@
 export function meta() {
-  return [{ title: "Gestão da biblioteca — Grupo Recomeçar" }];
+  return [{ title: "Gestão da biblioteca | Grupo Recomeçar" }];
 }
 
 export default function AdminBiblioteca() {

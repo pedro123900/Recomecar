@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Form, Link, useSearchParams } from "react-router";
 import { Dialogo } from "~/componentes/dialogo";
 import { textoConfirmacaoApagar, tituloApagar } from "~/lib/apagar";
+import { contarMidia } from "~/lib/formato";
 import type { DiaDoRetiro, ItemGaleria } from "~/lib/galeria";
-import { contarMidia } from "~/lib/upload";
 
 // Grade do apagar, na tela de upload: todas as fotos e vídeos da edição
 // (inclusive os de álbum exclusivo), com os filtros da curadoria, seleção

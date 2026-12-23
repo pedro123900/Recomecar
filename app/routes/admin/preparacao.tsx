@@ -12,7 +12,7 @@ import { aplicarRetag } from "~/lib/retag.server";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
-  return [{ title: "Preparação — Grupo Recomeçar" }];
+  return [{ title: "Preparação | Grupo Recomeçar" }];
 }
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -120,7 +120,7 @@ export default function AdminPreparacao({
 
   return (
     <main>
-      <h1>Preparação — {retiro.titulo}</h1>
+      <h1>Preparação do {retiro.titulo}</h1>
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>

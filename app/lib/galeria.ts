@@ -37,13 +37,21 @@ const MESES = [
   "dezembro",
 ];
 
-// 'YYYY-MM-DD' -> "sexta-feira, 25 de setembro de 2026". Tabelas fixas em
-// vez de Intl: determinístico em node (vitest) e no worker.
-export function dataPorExtensoPtBr(data: string): string {
+// 'YYYY-MM-DD' -> "25 de setembro de 2026". Tabelas fixas em vez de Intl:
+// determinístico em node (vitest) e no worker.
+export function dataSemSemanaPtBr(data: string): string {
   const d = new Date(`${data}T00:00:00Z`);
-  const semana = DIAS_SEMANA[d.getUTCDay()];
   const mes = MESES[d.getUTCMonth()];
-  return `${semana}, ${d.getUTCDate()} de ${mes} de ${d.getUTCFullYear()}`;
+  return `${d.getUTCDate()} de ${mes} de ${d.getUTCFullYear()}`;
+}
+
+// 'YYYY-MM-DD' -> "sexta-feira, 25 de setembro de 2026"
+export function dataPorExtensoPtBr(data: string): string {
+  return `${diaDaSemana(data)}, ${dataSemSemanaPtBr(data)}`;
+}
+
+function diaDaSemana(data: string): string {
+  return DIAS_SEMANA[new Date(`${data}T00:00:00Z`).getUTCDay()];
 }
 
 export function textoAlternativo(foto: {
@@ -68,7 +76,7 @@ export function textoAlternativo(foto: {
     partes.push("Geral");
   }
   partes.push(foto.retiroTitulo);
-  return `${prefixo} — ${partes.join(", ")}`;
+  return `${prefixo}: ${partes.join(", ")}`;
 }
 
 // Linha do SELECT da grade (fotos LEFT JOIN momentos LEFT JOIN eventos).
@@ -88,14 +96,29 @@ export interface LinhaFotoGaleria {
 export interface ItemGaleria {
   id: number;
   tipo: "foto" | "video";
+  // a miniatura, de foto e de vídeo: é o que toda grade mostra
   urlExibicao: string;
   // lightbox: média 1600 para foto; vídeo toca o original (não há média)
   urlAmpliada: string;
+  // só em vídeo, só na foto aberta: o quadro parado de 1600px, antes do play
+  urlPoster: string | null;
+  // em segundos; nula em foto e em vídeo sem duração conhecida
+  duracao: number | null;
   urlDownload: string;
   largura: number;
   altura: number;
   legenda: string;
   alt: string;
+}
+
+// Proporção da foto na fileira da grade. A foto entra inteira, menos nos dois
+// extremos: o vertical de story (mais estreito que 2:3) e a panorâmica (mais
+// larga que 16:9) são aparados, senão um sumiria e a outra tomaria a fileira.
+const RAZAO_MINIMA = 2 / 3;
+const RAZAO_MAXIMA = 16 / 9;
+
+export function razaoNaGrade(largura: number, altura: number): number {
+  return Math.min(RAZAO_MAXIMA, Math.max(RAZAO_MINIMA, largura / altura));
 }
 
 export function itemGaleria(
@@ -104,13 +127,15 @@ export function itemGaleria(
   basePublica: string | undefined,
 ): ItemGaleria {
   const derivadas = chavesDerivadas(linha.arquivo_r2);
-  const exibicao = linha.tipo === "video" ? derivadas.poster : derivadas.thumb;
-  const ampliada = linha.tipo === "video" ? linha.arquivo_r2 : derivadas.media;
+  const video = linha.tipo === "video";
+  const ampliada = video ? linha.arquivo_r2 : derivadas.media;
   return {
     id: linha.id,
     tipo: linha.tipo,
-    urlExibicao: urlMidia(exibicao, basePublica),
+    urlExibicao: urlMidia(derivadas.thumb, basePublica),
     urlAmpliada: urlMidia(ampliada, basePublica),
+    urlPoster: video ? urlMidia(derivadas.poster, basePublica) : null,
+    duracao: linha.duracao,
     urlDownload: urlMidia(linha.arquivo_r2, basePublica),
     largura: linha.largura,
     altura: linha.altura,
@@ -194,6 +219,23 @@ export function diasDoRetiro(retiro: {
     { ordinal: "dia-3", data: retiro.data_dia3, rotulo: "Dia 3" },
   );
   return dias;
+}
+
+// O nome do dia nas telas públicas (decisão do Pedro, dezembro de 2026): o dia
+// da semana da data cadastrada, sem "-feira" e com inicial maiúscula. O pré-retiro
+// continua "Pré-retiro". O admin lê o rotulo ("Dia 1"), e o endereço, o ordinal.
+export function nomePublicoDoDia(dia: DiaDoRetiro): string {
+  if (dia.ordinal === "pre") return dia.rotulo;
+  const curto = diaDaSemana(dia.data).replace("-feira", "");
+  return curto[0].toUpperCase() + curto.slice(1);
+}
+
+// A data embaixo do nome público do dia: "Sexta" já diz o dia da semana, e
+// "Pré-retiro" não.
+export function dataDoDia(dia: DiaDoRetiro): string {
+  return dia.ordinal === "pre"
+    ? dataPorExtensoPtBr(dia.data)
+    : dataSemSemanaPtBr(dia.data);
 }
 
 // Filtros da grade única (/retiros/:edicao/fotos). "geral" = fora dos dois

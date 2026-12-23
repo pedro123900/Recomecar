@@ -21,7 +21,7 @@ const DESTAQUES_CAPA = 2;
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
-    { title: `${loaderData?.retiro.titulo ?? "Retiro"} — Grupo Recomeçar` },
+    { title: `${loaderData?.retiro.titulo ?? "Retiro"} | Grupo Recomeçar` },
     // galeria fica fora do índice de busca (CLAUDE.md: noindex, fora do sitemap)
     { name: "robots", content: "noindex" },
   ];
@@ -111,7 +111,7 @@ export default function Capa({ loaderData }: Route.ComponentProps) {
         {retiro.padroeiro_nome && (
           <p>
             Sob a proteção de {retiro.padroeiro_nome}
-            {retiro.padroeiro_invocacao && <> — {retiro.padroeiro_invocacao}</>}
+            {retiro.padroeiro_invocacao && <>, {retiro.padroeiro_invocacao}</>}
           </p>
         )}
       </header>

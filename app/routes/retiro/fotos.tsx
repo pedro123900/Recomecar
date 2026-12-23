@@ -1,9 +1,12 @@
 import { useEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { Route } from "./+types/fotos";
-import { ChipsFiltros, type GrupoDeChips } from "~/componentes/chips-filtros";
+import { ChipsFiltros } from "~/componentes/chips-filtros";
+import { Coracao } from "~/componentes/coracao";
 import { GradeFotos } from "~/componentes/grade-fotos";
+import { IconeArrowLeft, IconeArrowRight } from "~/componentes/icones";
 import { Lightbox } from "~/componentes/lightbox";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import {
   albunsComFotos,
   contarFotosDoAlbum,
@@ -11,6 +14,8 @@ import {
   itensDoAlbum,
 } from "~/lib/albuns.server";
 import { contextoCloudflare } from "~/lib/contexto";
+import { arranjarFiltros } from "~/lib/filtros-da-grade";
+import { levarOFoco } from "~/lib/foco";
 import {
   FOTOS_POR_PAGINA,
   aberturaPelaGrade,
@@ -33,6 +38,7 @@ import {
 } from "~/lib/galeria";
 import {
   COLUNAS_GRADE,
+  CONTAGEM_POR_TIPO,
   DE_FOTOS,
   ORDEM_CRONOLOGICA,
   carregarRetiroPublicado,
@@ -45,7 +51,8 @@ import {
   temGeral as consultarTemGeral,
   temGeralDoDia,
 } from "~/lib/retiro-publico.server";
-import { agruparPorTurno, rotuloDoTurno, turnoDoMomento, type Turno } from "~/lib/turnos";
+import { tituloDaAba, topoDaGrade } from "~/lib/topo-da-grade";
+import { agruparPorTurno, turnoDoMomento, type Turno } from "~/lib/turnos";
 
 // Marca desta carga da página: vai no estado do histórico quando a foto é
 // aberta pela grade, e o Fechar só desfaz o passo quando ela confere. Depois
@@ -57,7 +64,12 @@ const MARCA_DA_ABA = typeof window === "undefined" ? "" : novaMarcaDeAba();
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
-    { title: `Fotos — ${loaderData?.retiro.titulo ?? "Retiro"} — Grupo Recomeçar` },
+    {
+      title: tituloDaAba(
+        loaderData?.topo.titulo ?? "Fotos",
+        loaderData?.retiro.titulo ?? "Retiro",
+      ),
+    },
     { name: "robots", content: "noindex" },
   ];
 }
@@ -89,13 +101,14 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 
   const paginaBruta = url.searchParams.get("pagina") ?? undefined;
   let total: number;
+  let videos: number;
   let pag: ReturnType<typeof paginar>;
   let itens: ItemGaleria[];
   if (filtros.album) {
     // álbum é sobreposição curada: consulta própria (albuns.server), ordem
     // manual da curadoria e SEM o fragmento de exclusão — a grade do álbum é
     // exatamente onde foto de álbum exclusivo aparece
-    total = await contarFotosDoAlbum(env.DB, retiro, filtros.album);
+    ({ total, videos } = await contarFotosDoAlbum(env.DB, retiro, filtros.album));
     pag = paginar(total, paginaBruta);
     itens = await itensDoAlbum(
       env.DB,
@@ -109,11 +122,12 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     const cond = condicoesGrade(filtros, faixas, dias);
     const onde = cond.sql ? ` AND ${cond.sql}` : "";
     const contagem = await env.DB.prepare(
-      `SELECT COUNT(*) AS total ${DE_FOTOS}${onde}`,
+      `SELECT ${CONTAGEM_POR_TIPO} ${DE_FOTOS}${onde}`,
     )
       .bind(retiro.id, ...cond.binds)
-      .first<{ total: number }>();
+      .first<{ total: number; videos: number }>();
     total = contagem?.total ?? 0;
+    videos = contagem?.videos ?? 0;
     pag = paginar(total, paginaBruta);
     const { results } = await env.DB.prepare(
       `SELECT ${COLUNAS_GRADE} ${DE_FOTOS}${onde} ${ORDEM_CRONOLOGICA} LIMIT ? OFFSET ?`,
@@ -174,6 +188,21 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
               ? turnoDoMomento(diaLigado.ordinal, momentoLigado.dia, momentoLigado.inicio)
               : null,
         };
+  const topo = topoDaGrade({
+    filtros,
+    dias,
+    momento:
+      momentoLigado && momentoAtivo
+        ? { nome: momentoLigado.nome, turno: momentoAtivo.turno }
+        : null,
+    musicas,
+    eventos: eventosComFotos,
+    albuns: albunsPublicos,
+    fotos: total - videos,
+    videos,
+    pagina: pag.pagina,
+    paginas: pag.paginas,
+  });
 
   // lightbox: foto pedida fora da página atual (URL manual) abre isolada —
   // no contexto do álbum quando o filtro é de álbum
@@ -202,6 +231,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     retiro,
     dias,
     filtros,
+    topo,
     total,
     pag,
     itens,
@@ -221,7 +251,7 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     retiro,
     dias,
     filtros,
-    total,
+    topo,
     pag,
     itens,
     fotoIsolada,
@@ -252,50 +282,20 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
   const urlFiltro = (chave: string, valor: string | null) =>
     url(mudancasDoFiltro(chave, valor, momentoAtivo ?? undefined));
 
-  const chip = (rotulo: string, chave: string, valor: string, ativo: boolean) => ({
-    rotulo,
-    ativo,
-    url: urlFiltro(chave, ativo ? null : valor),
-  });
-  const grupos: GrupoDeChips[] = [
+  const { linhas, grupos, aberto } = arranjarFiltros(
     {
-      titulo: "Dia",
-      chips: dias.map((d) => chip(d.rotulo, "dia", d.ordinal, filtros.dia === d.ordinal)),
+      filtros,
+      dias,
+      turnos: turnosDosChips(filtros.dia, turnosComFoto, filtros.turno),
+      momentos: momentosDoGrupo,
+      geral: temGeralNoGrupo,
+      albuns: albunsPublicos,
+      eventos: eventosComFotos,
+      musicas,
     },
-    {
-      titulo: "Turno",
-      chips: turnosDosChips(filtros.dia, turnosComFoto, filtros.turno).map((t) =>
-        chip(rotuloDoTurno(t), "turno", t, filtros.turno === t),
-      ),
-    },
-    {
-      titulo: "Momento",
-      chips: [
-        ...momentosDoGrupo.map((m) =>
-          chip(m.nome, "momento", String(m.id), filtros.momento === m.id),
-        ),
-        ...(temGeralNoGrupo
-          ? [chip("Geral", "momento", "geral", filtros.momento === "geral")]
-          : []),
-      ],
-    },
-    {
-      titulo: "Música",
-      chips: musicas.map((m) => chip(m, "musica", m, filtros.musica === m)),
-    },
-    {
-      titulo: "Preparação",
-      chips: eventosComFotos.map((e) =>
-        chip(e.nome, "evento", String(e.id), filtros.evento === e.id),
-      ),
-    },
-    {
-      titulo: "Álbuns",
-      chips: albunsPublicos.map((a) =>
-        chip(a.nome, "album", String(a.id), filtros.album === a.id),
-      ),
-    },
-  ];
+    urlFiltro,
+  );
+  const temFiltro = Object.keys(filtros).length > 0;
 
   const fotoBruta = params.get("foto");
   const indice = fotoBruta ? itens.findIndex((i) => i.id === Number(fotoBruta)) : -1;
@@ -321,63 +321,74 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
       fechada,
       itens.map((i) => i.id),
     );
-    if (alvo !== null)
-      document.querySelector<HTMLElement>(`a[data-foto="${alvo}"]`)?.focus();
+    if (alvo === null) return;
+    const miniatura = document.querySelector<HTMLElement>(`a[data-foto="${alvo}"]`);
+    if (miniatura) levarOFoco(miniatura);
   }, [idAberta, itens]);
 
   return (
-    <main className="mx-auto max-w-5xl p-4">
+    <main className="pagina">
       {/* Com uma foto aberta, a página atrás do lightbox fica inert: o teclado
           e o leitor de tela não alcançam chips, paginação nem miniaturas, que
           trocariam a URL por baixo da foto. O menu do topo (root.tsx) ainda
           fica de fora: limite conhecido, registrado no PR #20. */}
       <div inert={aberta ? true : undefined}>
-        <p>
-          <Link to={`/retiros/${retiro.slug}`} className="underline">
-            ← {retiro.titulo}
-          </Link>
-        </p>
-        <h1 className="text-2xl font-bold">Fotos</h1>
-        <ChipsFiltros grupos={grupos} substituir />
-        <p className="mt-3 text-sm">
-          {total} {total === 1 ? "item" : "itens"}
-          {pag.paginas > 1 && (
-            <>
-              {" "}
-              · página {pag.pagina} de {pag.paginas}
-            </>
-          )}
-        </p>
+        <header className="topo">
+          <LinkDeVoltar para={`/retiros/${retiro.slug}`} destino={retiro.titulo} />
+          <h1 className="titulo">
+            {topo.coracao && <Coracao cor={topo.coracao.cor} tamanho={30} />}
+            <span>{topo.titulo}</span>
+          </h1>
+          {topo.linha && <p className="subtitulo">{topo.linha}</p>}
+        </header>
+        <ChipsFiltros linhas={linhas} grupos={grupos} abertoDeInicio={aberto} />
         {itens.length === 0 ? (
-          <p className="mt-3">Nenhuma foto para este filtro.</p>
+          <div className="vazia">
+            <p>{temFiltro ? "Nenhuma foto com estes filtros." : "Nenhuma foto ainda."}</p>
+            {temFiltro && (
+              <Link to={caminho} replace className="botao">
+                Ver todas as fotos
+              </Link>
+            )}
+          </div>
         ) : (
-          <GradeFotos
-            itens={itens}
-            urlItem={(item) => url({ foto: String(item.id) })}
-            estadoItem={abertura.estado}
-            substituirItem={abertura.substituir}
-          />
+          <div className="fotos">
+            <GradeFotos
+              itens={itens}
+              urlItem={(item) => url({ foto: String(item.id) })}
+              estadoItem={abertura.estado}
+              substituirItem={abertura.substituir}
+            />
+          </div>
         )}
         {pag.paginas > 1 && (
-          <nav aria-label="Páginas" className="mt-4 flex justify-between">
+          <nav aria-label="Páginas" className="paginas">
+            {/* na primeira e na última página, o lugar do botão fica vazio */}
             {pag.pagina > 1 ? (
               <Link
                 to={url({ pagina: String(pag.pagina - 1), foto: null })}
                 replace
-                className="underline"
+                aria-label="Página anterior"
+                className="botao"
               >
-                ← Página anterior
+                <IconeArrowLeft tamanho={18} />
+                Anterior
               </Link>
             ) : (
               <span aria-hidden="true" />
             )}
+            <span>
+              {pag.pagina} de {pag.paginas}
+            </span>
             {pag.pagina < pag.paginas ? (
               <Link
                 to={url({ pagina: String(pag.pagina + 1), foto: null })}
                 replace
-                className="underline"
+                aria-label="Próxima página"
+                className="botao"
               >
-                Próxima página →
+                Próxima
+                <IconeArrowRight tamanho={18} />
               </Link>
             ) : (
               <span aria-hidden="true" />

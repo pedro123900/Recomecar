@@ -1,5 +1,5 @@
 export function meta() {
-  return [{ title: "Admin — Grupo Recomeçar" }];
+  return [{ title: "Admin | Grupo Recomeçar" }];
 }
 
 export default function Admin() {

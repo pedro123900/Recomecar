@@ -6,7 +6,7 @@
 
 import type { DiaDoRetiro } from "./galeria";
 import { rotuloDoOrdinal, type LugarGravado, type RecusaLugar } from "./lugar";
-import { dataHoraBr, milhar } from "./formato";
+import { contarMidia, dataHoraBr, milhar } from "./formato";
 import {
   ANO_MAXIMO,
   ANO_MINIMO,
@@ -43,13 +43,6 @@ export function formatarTamanho(bytes: number): string {
   if (bytes < MIB) return `${Math.round(bytes / KIB)} KB`;
   if (bytes < GIB) return `${Math.round(bytes / MIB)} MB`;
   return `${virgula(bytes / GIB, 2)} GB`;
-}
-
-export function contarMidia(fotos: number, videos: number): string {
-  const partes: string[] = [];
-  if (fotos > 0) partes.push(`${milhar(fotos)} ${fotos === 1 ? "foto" : "fotos"}`);
-  if (videos > 0) partes.push(`${milhar(videos)} ${videos === 1 ? "vídeo" : "vídeos"}`);
-  return partes.join(" e ");
 }
 
 // O mínimo de cada arquivo do lote para contar avisos e resumo. `marcado` =
@@ -529,14 +522,6 @@ export function rotuloDoEnviar(n: number, deNovo: boolean): string {
       : `Enviar de novo os ${milhar(n)} que falharam`;
   }
   return `Enviar ${milhar(n)} ${n === 1 ? "arquivo" : "arquivos"}`;
-}
-
-// m:ss para o cartão do vídeo. Vídeo sem duração conhecida (WebM gravado
-// pelo navegador, por exemplo) não mostra duração.
-export function formatarDuracaoDeVideo(segundos: number): string | null {
-  if (!Number.isFinite(segundos) || segundos <= 0) return null;
-  const total = Math.floor(segundos);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 // Ids dos arquivos na tela de upload. Nunca se repetem entre um lote e o

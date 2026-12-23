@@ -1,5 +1,5 @@
 export function meta() {
-  return [{ title: "Biblioteca — Grupo Recomeçar" }];
+  return [{ title: "Biblioteca | Grupo Recomeçar" }];
 }
 
 export default function Biblioteca() {

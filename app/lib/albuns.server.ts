@@ -12,7 +12,7 @@ import {
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "./galeria";
-import { COLUNAS_GRADE } from "./retiro-publico.server";
+import { COLUNAS_GRADE, CONTAGEM_POR_TIPO } from "./retiro-publico.server";
 import type { Retiro } from "./tipos";
 
 // Álbum vazio some do público (mesma regra do evento de Preparação): o JOIN
@@ -70,7 +70,7 @@ export async function itensDoAlbum(
   return results.map((l) => itemGaleria(l, retiro.titulo, basePublica));
 }
 
-export const SQL_CONTAR_FOTOS_DO_ALBUM = `SELECT COUNT(*) AS total
+export const SQL_CONTAR_FOTOS_DO_ALBUM = `SELECT ${CONTAGEM_POR_TIPO}
    FROM album_fotos af JOIN fotos f ON f.id = af.foto_id
   WHERE af.album_id = ? AND f.retiro_id = ?`;
 
@@ -78,12 +78,12 @@ export async function contarFotosDoAlbum(
   db: D1Database,
   retiro: Retiro,
   albumId: number,
-): Promise<number> {
+): Promise<{ total: number; videos: number }> {
   const linha = await db
     .prepare(SQL_CONTAR_FOTOS_DO_ALBUM)
     .bind(albumId, retiro.id)
-    .first<{ total: number }>();
-  return linha?.total ?? 0;
+    .first<{ total: number; videos: number }>();
+  return linha ?? { total: 0, videos: 0 };
 }
 
 // Lightbox aberto por URL compartilhada: a foto pedida pode estar fora da

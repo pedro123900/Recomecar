@@ -16,7 +16,6 @@ import {
   bytesDoLote,
   progressoDoEnvio,
   contagemDoEnvio,
-  contarMidia,
   mostrarFalhasNaTela,
   motivoNaLista,
   textoDoArquivoDaVez,
@@ -25,7 +24,6 @@ import {
   limiteImpedeRegistro,
   textoRecusaLimiteNoRegistro,
   destinoGravado,
-  formatarDuracaoDeVideo,
   formatarTamanho,
   horasDoRegistro,
   lerDadosDaFoto,
@@ -147,19 +145,11 @@ describe("recusaPorTamanho: limite do PUT único do R2", () => {
   });
 });
 
-describe("formatarTamanho e contarMidia", () => {
+describe("formatarTamanho", () => {
   test("tamanho em 1024: KB, MB e GB", () => {
     expect(formatarTamanho(820 * 1024)).toBe("820 KB");
     expect(formatarTamanho(350 * 1024 ** 2)).toBe("350 MB");
     expect(formatarTamanho(1.2 * 1024 ** 3)).toBe("1,20 GB");
-  });
-
-  test("contagem de fotos e vídeos, com singular e plural", () => {
-    expect(contarMidia(12, 2)).toBe("12 fotos e 2 vídeos");
-    expect(contarMidia(1, 0)).toBe("1 foto");
-    expect(contarMidia(0, 1)).toBe("1 vídeo");
-    expect(contarMidia(1, 1)).toBe("1 foto e 1 vídeo");
-    expect(contarMidia(1240, 0)).toBe("1.240 fotos");
   });
 });
 
@@ -405,18 +395,6 @@ describe("rótulo do botão de enviar e duração do vídeo no cartão", () => {
   test("depois de falhas, o botão diz quantos faltam", () => {
     expect(rotuloDoEnviar(4, true)).toBe("Enviar de novo os 4 que falharam");
     expect(rotuloDoEnviar(1, true)).toBe("Enviar de novo o que falhou");
-  });
-
-  test("duração em minutos e segundos", () => {
-    expect(formatarDuracaoDeVideo(42.4)).toBe("0:42");
-    expect(formatarDuracaoDeVideo(125)).toBe("2:05");
-    expect(formatarDuracaoDeVideo(3725)).toBe("62:05");
-  });
-
-  test("duração desconhecida não aparece", () => {
-    expect(formatarDuracaoDeVideo(Infinity)).toBeNull();
-    expect(formatarDuracaoDeVideo(NaN)).toBeNull();
-    expect(formatarDuracaoDeVideo(0)).toBeNull();
   });
 });
 

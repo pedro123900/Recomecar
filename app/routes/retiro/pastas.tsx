@@ -1,10 +1,12 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/pastas";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   condicoesGrade,
-  dataPorExtensoPtBr,
+  dataDoDia,
   diasDoRetiro,
+  nomePublicoDoDia,
 } from "~/lib/galeria";
 import {
   DE_FOTOS,
@@ -14,7 +16,7 @@ import {
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
-    { title: `Pastas — ${loaderData?.retiro.titulo ?? "Retiro"} — Grupo Recomeçar` },
+    { title: `Pastas | ${loaderData?.retiro.titulo ?? "Retiro"} | Grupo Recomeçar` },
     { name: "robots", content: "noindex" },
   ];
 }
@@ -45,9 +47,7 @@ export default function Pastas({ loaderData }: Route.ComponentProps) {
   return (
     <main className="mx-auto max-w-5xl p-4">
       <p>
-        <Link to={base} className="underline">
-          ← {retiro.titulo}
-        </Link>
+        <LinkDeVoltar para={base} destino={retiro.titulo} />
       </p>
       <h1 className="text-2xl font-bold">Pastas</h1>
       <ul className="mt-3 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
@@ -57,9 +57,9 @@ export default function Pastas({ loaderData }: Route.ComponentProps) {
               to={`${base}/pastas/${pasta.ordinal}`}
               className="block border p-4 underline"
             >
-              <span className="text-lg font-bold">{pasta.rotulo}</span>
+              <span className="text-lg font-bold">{nomePublicoDoDia(pasta)}</span>
               <br />
-              {dataPorExtensoPtBr(pasta.data)} · {pasta.total}{" "}
+              {dataDoDia(pasta)} · {pasta.total}{" "}
               {pasta.total === 1 ? "foto" : "fotos"}
             </Link>
           </li>
