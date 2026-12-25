@@ -55,7 +55,15 @@ export interface ArquivoDoLote {
   // a hora corrigida pelo ajuste da câmera não cabe na data de captura: a foto
   // fica barrada no automático e entra sem data pelo modo manual
   foraDoLimite?: boolean;
+  // a foto fora do limite que ainda não tem lugar à mão que valha agora: fica no
+  // lote e não vai no envio
+  barrado?: boolean;
 }
+
+// O que o botão envia e o resumo conta: uma lista só, para os dois nunca dizerem
+// números diferentes.
+export const vaiNoEnvio = (arquivo: ArquivoDoLote): boolean =>
+  !arquivo.recusado && !arquivo.barrado;
 
 // Avisos antes de enviar. No automático contam o lote inteiro; no manual, só
 // o que ficou sem marcar. O aviso de momentos simultâneos é da parte 2 do
@@ -93,21 +101,37 @@ export function avisosDoLote(arquivos: ArquivoDoLote[], manual: boolean): string
   return avisos;
 }
 
-export function textoResumo(arquivos: ArquivoDoLote[]): string {
+// O resumo do lote, em duas linhas. Os recusados e as fotos barradas não entram na
+// segunda: cada problema tem o próprio título, logo abaixo dele.
+export function textoResumo(arquivos: ArquivoDoLote[]): {
+  escolhidos: string;
+  paraEnviar: string;
+} {
   const total = arquivos.length;
-  const validos = arquivos.filter((a) => !a.recusado);
-  const fotos = validos.filter((a) => a.tipo === "foto").length;
-  const recusados = total - validos.length;
-  const paraEnviar =
-    validos.length === 0
-      ? "nenhum para enviar"
-      : `${contarMidia(fotos, validos.length - fotos)} para enviar`;
-  const fim =
-    recusados === 0
-      ? ""
-      : `, ${milhar(recusados)} ${recusados === 1 ? "recusado" : "recusados"}`;
-  return `${milhar(total)} ${total === 1 ? "arquivo escolhido" : "arquivos escolhidos"}: ${paraEnviar}${fim}.`;
+  const vao = arquivos.filter(vaiNoEnvio);
+  const fotos = vao.filter((a) => a.tipo === "foto").length;
+  return {
+    escolhidos: `${milhar(total)} ${total === 1 ? "arquivo escolhido" : "arquivos escolhidos"}`,
+    paraEnviar:
+      vao.length === 0
+        ? "Nenhum para enviar."
+        : `${contarMidia(fotos, vao.length - fotos)} para enviar.`,
+  };
 }
+
+// Os títulos dos três problemas do lote. Os arquivos de cada um vão numa lista
+// embaixo do título.
+export const tituloDosRecusados = (n: number): string =>
+  `${milhar(n)} ${n === 1 ? "arquivo recusado" : "arquivos recusados"}.`;
+
+export const tituloDasBarradas = (n: number): string =>
+  `${milhar(n)} ${n === 1 ? "foto não entra" : "fotos não entram"}.`;
+
+export const tituloDosRepetidos = (n: number): string =>
+  `${milhar(n)} ${n === 1 ? "arquivo já estava" : "arquivos já estavam"} no lote.`;
+
+export const textoDaLeitura = (lidos: number, total: number): string =>
+  `Lendo a data dos arquivos: ${milhar(lidos)} de ${milhar(total)}.`;
 
 // A hora corrigida que não cabe na data de captura ('YYYY-MM-DD HH:MM:SS', de
 // 1970 a 9999), ou nulo quando cabe. Acontece com EXIF nos extremos e câmera
@@ -125,10 +149,10 @@ export function horaForaDoLimite(
 
 // A recusa do envio automático, por arquivo. Traz o fato inteiro (ajuste,
 // câmera, hora lida, hora que daria e o limite) e a saída: escolher o lugar à
-// mão, que é o único caminho dessa foto. A hora que daria sai como a conta a
+// mão, que é o único caminho dessa foto. O nome do arquivo fica de fora: o cartão
+// e a lista da janela do envio já o mostram. A hora que daria sai como a conta a
 // devolveu, porque ano de cinco casas não tem forma brasileira.
 export function textoRecusaLimite(
-  nome: string,
   camera: string,
   minutos: number,
   lidaEm: string,
@@ -139,7 +163,7 @@ export function textoRecusaLimite(
     Number.isInteger(ano) && ano > ANO_MAXIMO
       ? `depois de ${ANO_MAXIMO}`
       : `antes de ${ANO_MINIMO}`;
-  return `${nome} não entra: com o ajuste de ${textoDiferenca(minutos)} de ${camera}, a foto de ${dataHoraBr(lidaEm)} cairia em ${dataHoraBr(cairiaEm)}, ${limite}, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
+  return `Não entra: com o ajuste de ${textoDiferenca(minutos)} de ${camera}, a foto de ${dataHoraBr(lidaEm)} cairia em ${dataHoraBr(cairiaEm)}, ${limite}, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.`;
 }
 
 // O pedido de assinatura de um arquivo, montado pelo navegador. Fonte única do
@@ -174,7 +198,6 @@ export function pedidoDeAssinatura<E>(item: {
 // dados que o cartão usou. Vale só para foto que segue o motor: com lugar
 // escolhido à mão ela entra, porque o lugar não depende da data.
 export function recusaDoLimiteNoEnvio(
-  nome: string,
   tipo: "foto" | "video",
   // bruto como veio do navegador: a conferência é a mesma de lerDadosDaFoto, e
   // valor fora do formato conta como ausente
@@ -201,7 +224,6 @@ export function recusaDoLimiteNoEnvio(
   const cairiaEm = horaForaDoLimite(lidaEm, minutos);
   if (cairiaEm === null) return null;
   return textoRecusaLimite(
-    nome,
     tituloDaCamera({ marca: marca ?? "", modelo: modelo ?? "", serial }),
     minutos,
     lidaEm,
@@ -356,7 +378,7 @@ export function textoLugarNoCartao(destino: Destino): string {
     case "evento":
       return `Pela data: ${destino.nome} (Preparação)`;
     case "geral":
-      if (destino.motivo === "video") return "Vídeo sem lugar: Geral";
+      if (destino.motivo === "video") return "Sem lugar: Geral";
       return destino.motivo === "sem-data" ? "Sem data: Geral" : "Pela data: Geral";
   }
 }
@@ -514,12 +536,10 @@ export function lerDadosDaFoto(
 }
 
 // Depois de uma rodada com falhas, o lote que sobra são os arquivos que não
-// foram: o botão passa a dizer isso.
+// foram: o botão passa a dizer isso, a não ser que não haja nada para enviar.
 export function rotuloDoEnviar(n: number, deNovo: boolean): string {
-  if (deNovo) {
-    return n === 1
-      ? "Enviar de novo o que falhou"
-      : `Enviar de novo os ${milhar(n)} que falharam`;
+  if (deNovo && n > 0) {
+    return n === 1 ? "Enviar de novo" : `Enviar os ${milhar(n)} de novo`;
   }
   return `Enviar ${milhar(n)} ${n === 1 ? "arquivo" : "arquivos"}`;
 }
@@ -609,10 +629,6 @@ export function separarRepetidos<T extends ArquivoEscolhido>(
   return { novos, repetidos };
 }
 
-export function textoRepetido(nome: string): string {
-  return `${nome} já está no lote.`;
-}
-
 // Os que já estavam ficam como estavam, com as marcas de lugar, e os novos
 // entram no fim.
 export function somarAoLote<T>(lote: T[], novos: T[]): T[] {
@@ -669,8 +685,8 @@ export function textoDoArquivoDaVez(
 }
 
 // O motivo da falha sob o título "Não enviados": o começo da frase repetiria o
-// título (DESIGN.md, "Copy e microtexto"), então sai. No cartão do modo manual
-// não há título nenhum, e lá a frase continua inteira.
+// título (DESIGN.md, "Copy e microtexto"), então sai. No cartão não há título
+// nenhum, e lá a frase continua inteira.
 const PREFIXO_NAO_ENVIADO = "Não enviado: ";
 
 export function motivoNaLista(texto: string): string {
@@ -692,7 +708,7 @@ export interface ArquivoDaVez {
   fracao: number;
 }
 
-export interface FalhaNoModal {
+interface FalhaNoModal {
   id: number;
   nome: string;
   texto: string;
@@ -729,21 +745,6 @@ export function terminarArquivo(
       ? estado.falhas
       : [...estado.falhas, { id: arquivo.id, nome: arquivo.nome, texto: resultado.texto }],
   };
-}
-
-// A lista "Não enviados" na tela é o par da frase do fim: as duas aparecem
-// quando o modal fecha e saem juntas quando um lote novo é montado, porque aí
-// o que falhou volta a ser arquivo à espera de envio, não resultado. No modo
-// manual a lista não entra: o motivo fica no cartão de cada arquivo.
-export function mostrarFalhasNaTela(tela: {
-  modalAberto: boolean;
-  fim: string | null;
-  manual: boolean;
-  falhas: unknown[];
-}): boolean {
-  return (
-    !tela.modalAberto && tela.fim !== null && !tela.manual && tela.falhas.length > 0
-  );
 }
 
 /**

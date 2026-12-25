@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { acompanharChegada, type Chegada } from "./chegada";
+import { acompanharChegada, type Chegada, type Imagem } from "./chegada";
 
 // Uma imagem de mentira. O navegador termina de prepará-la para o desenho quando
 // o teste manda: certo() ou errado().
@@ -13,10 +13,21 @@ function imagem({ complete, naturalWidth }: { complete: boolean; naturalWidth: n
   return { img: { complete, naturalWidth, decode: () => preparo }, certo, errado };
 }
 
-// O que a página mandou mostrar, na ordem.
+// Faz o papel do React: põe a imagem na página e passa adiante os eventos dela.
+// "vistas" é o que a página mandou mostrar, na ordem.
 function acompanhar() {
   const vistas: Chegada[] = [];
-  return { vistas, ...acompanharChegada((chegada) => vistas.push(chegada)) };
+  const lugar: { current: Imagem | null } = { current: null };
+  const { assumiu, eventos } = acompanharChegada(lugar, (chegada) => vistas.push(chegada));
+  return {
+    vistas,
+    assumiu(img: Imagem | null) {
+      eventos.ref.current = img;
+      assumiu();
+    },
+    carregou: (img: Imagem) => eventos.onLoad({ currentTarget: img }),
+    falhou: () => eventos.onError(),
+  };
 }
 
 const umInstante = () => new Promise((resolve) => setTimeout(resolve));
@@ -66,6 +77,14 @@ describe("o que a página encontra ao assumir a imagem", () => {
     errado();
     await umInstante();
     expect(vistas).toEqual(["pronta"]);
+  });
+});
+
+describe("a imagem que não existe", () => {
+  test("dada a foto aberta de um vídeo, que não tem a foto grande, então nada muda", () => {
+    const { vistas, assumiu } = acompanhar();
+    assumiu(null);
+    expect(vistas).toEqual([]);
   });
 });
 

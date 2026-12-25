@@ -1,11 +1,12 @@
-// Miniaturas dos cartões de "Organizar manualmente": geradas no navegador,
+// Miniaturas dos cartões do lote, na tela de upload: geradas no navegador,
 // uma por vez e só quando o cartão chega perto da tela. Um lote tem centenas
 // de arquivos, com HEIC (conversão lenta) e vídeos de GB no meio: gerar tudo
 // de uma vez travaria a tela.
 
 import { abrirImagem, derivadasDeVideo, type PipelineVideo } from "./derivadas.client";
 
-const LADO = 320;
+// o cartão chega a 261px de largura: sobra para a tela de densidade maior
+const LADO = 480;
 
 // Fila única: cada miniatura espera a anterior terminar, e entre uma e outra
 // o navegador atende cliques e rolagem.

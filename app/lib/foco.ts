@@ -13,3 +13,12 @@ if (typeof window !== "undefined") {
 export function levarOFoco(alvo: HTMLElement) {
   alvo.focus({ focusVisible: peloTeclado } as FocusOptions);
 }
+
+// Na janela que abre, quem dá o foco é o navegador, e o Safari põe o anel também
+// depois do mouse. Quem já tem o foco não o recebe de novo: ele sai e volta.
+export function tirarOAnelDoMouse() {
+  const alvo = document.activeElement as HTMLElement | null;
+  if (peloTeclado || !alvo?.matches(":focus-visible")) return;
+  alvo.blur();
+  levarOFoco(alvo);
+}

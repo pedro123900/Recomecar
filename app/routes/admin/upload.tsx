@@ -1,4 +1,11 @@
-import { Link, useRevalidator } from "react-router";
+import { useLayoutEffect, useReducer, useRef } from "react";
+import {
+  Link,
+  useLocation,
+  useNavigation,
+  useRevalidator,
+  type ShouldRevalidateFunctionArgs,
+} from "react-router";
 import type { Route } from "./+types/upload";
 import {
   EnvioUpload,
@@ -6,6 +13,14 @@ import {
   type MomentoDoUpload,
 } from "~/componentes/envio-upload";
 import { GradeApagar } from "~/componentes/grade-apagar";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
+import {
+  abaDoEndereco,
+  criarLeituraDoAcervo,
+  enderecoDaAba,
+  queryDaTela,
+  type AbaDoUpload,
+} from "~/lib/abas-do-upload";
 import {
   COLUNAS_ACERVO,
   consultaAcervoAdmin,
@@ -14,6 +29,7 @@ import {
 } from "~/lib/acervo-admin.server";
 import { contextoCloudflare } from "~/lib/contexto";
 import { faixasDosDias } from "~/lib/faixas";
+import { milhar } from "~/lib/formato";
 import {
   FOTOS_POR_PAGINA,
   diasDoRetiro,
@@ -23,6 +39,7 @@ import {
 import type { AjusteDoBanco } from "~/lib/relogio";
 import { lerAjustes } from "~/lib/relogio.server";
 import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
+import { resultadoDoApagar } from "~/lib/tela-da-edicao";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
@@ -91,6 +108,13 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     chave: l.arquivo_r2,
   }));
 
+  // o número da segunda aba é o da edição inteira, também com filtro
+  const naEdicao = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM fotos WHERE retiro_id = ?",
+  )
+    .bind(retiro.id)
+    .first<{ total: number }>();
+
   return {
     retiro,
     dias,
@@ -98,6 +122,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     eventos,
     ajustes,
     acervo,
+    naEdicao: naEdicao?.total ?? 0,
     total,
     pag,
     filtros: {
@@ -113,38 +138,118 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 // As ações vivem na resource route irmã (upload-acao.ts, POST em ./acao):
 // rota com componente devolveria o HTML do documento num POST puro.
 
-export default function AdminUpload({ loaderData }: Route.ComponentProps) {
-  const { retiro, dias, momentos, eventos, ajustes, acervo, total, pag, filtros } =
+// Mora aqui fora porque o shouldRevalidate também mora.
+const leituraDoAcervo = criarLeituraDoAcervo();
+
+export function shouldRevalidate({
+  currentUrl,
+  nextUrl,
+  defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs) {
+  return defaultShouldRevalidate && leituraDoAcervo.precisa(currentUrl, nextUrl);
+}
+
+// Quando só a edição muda no endereço, a tela recomeça vazia: sem a chave, o lote
+// montado numa edição passaria para a outra.
+export default function AdminUpload({ loaderData, params }: Route.ComponentProps) {
+  return <TelaDeUpload key={params.edicao} loaderData={loaderData} />;
+}
+
+function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) {
+  const { retiro, dias, momentos, eventos, ajustes, acervo, naEdicao, total, pag, filtros } =
     loaderData;
+  const params = queryDaTela(useLocation(), useNavigation().location);
+  const aba = abaDoEndereco(params);
   const revalidador = useRevalidator();
+  // mora aqui porque o envio, que é da outra aba, também tira o resultado da tela
+  const [resultado, acontecer] = useReducer(resultadoDoApagar, null);
   const acao = `/admin/retiros/${retiro.slug}/upload/acao`;
   // envio ou apagar mudam o acervo: a grade busca de novo
-  const recarregar = () => void revalidador.revalidate();
+  const recarregar = () =>
+    void leituraDoAcervo.pedir(() => revalidador.revalidate());
+
+  // Trocar de aba leva ao alto na hora. O roteador só rola quando a navegação termina,
+  // e com uma leitura no meio a pessoa já estaria descendo pelos cartões.
+  const abaDeAntes = useRef(aba);
+  useLayoutEffect(() => {
+    if (abaDeAntes.current !== aba) window.scrollTo(0, 0);
+    abaDeAntes.current = aba;
+  }, [aba]);
 
   return (
-    <main>
-      <h1>Upload do {retiro.titulo}</h1>
-      <p>
-        <Link to="/admin/retiros">← Retiros</Link>
-      </p>
-      <EnvioUpload
-        enderecoDaAcao={acao}
-        dias={dias}
-        momentos={momentos}
-        eventos={eventos}
-        ajustes={ajustes}
-        aoEnviar={recarregar}
-      />
-      <GradeApagar
-        enderecoDaAcao={acao}
-        itens={acervo}
-        total={total}
-        pag={pag}
-        dias={dias}
-        momentos={momentos}
-        filtros={filtros}
-        aoApagar={recarregar}
-      />
+    <main className="trabalho">
+      <header className="trabalho-topo">
+        <LinkDeVoltar para="/admin/retiros" destino="Retiros" />
+        <h1>Upload do {retiro.titulo}</h1>
+      </header>
+      <nav aria-label="Partes da tela" className="partes">
+        <Parte qual="enviar" ligada={aba} params={params}>
+          Enviar
+        </Parte>
+        <Parte qual="edicao" ligada={aba} params={params}>
+          Fotos e vídeos da edição ({milhar(naEdicao)})
+        </Parte>
+      </nav>
+      {/* As duas partes ficam montadas, e trocar de aba só esconde uma: o lote, o que
+          está marcado e as prévias prontas só existem na memória da tela. */}
+      <div className="trabalho-corpo">
+        <EnvioUpload
+          enderecoDaAcao={acao}
+          dias={dias}
+          momentos={momentos}
+          eventos={eventos}
+          ajustes={ajustes}
+          escondida={aba !== "enviar"}
+          aoComecar={() => acontecer({ tipo: "enviou" })}
+          aoTerminar={() => acontecer({ tipo: "terminou-o-envio" })}
+          aoEnviar={recarregar}
+        />
+        <GradeApagar
+          enderecoDaAcao={acao}
+          params={params}
+          itens={acervo}
+          naEdicao={naEdicao}
+          total={total}
+          pag={pag}
+          dias={dias}
+          momentos={momentos}
+          filtros={filtros}
+          escondida={aba !== "edicao"}
+          resultado={resultado}
+          aoAcontecer={acontecer}
+          aoApagar={recarregar}
+        />
+      </div>
     </main>
+  );
+}
+
+function Parte({
+  qual,
+  ligada,
+  params,
+  children,
+}: {
+  qual: AbaDoUpload;
+  ligada: AbaDoUpload;
+  params: URLSearchParams;
+  children: React.ReactNode;
+}) {
+  const estaLigada = qual === ligada;
+  return (
+    <Link
+      to={enderecoDaAba(params, qual)}
+      replace
+      // quem leva ao alto é a própria tela, na hora da troca
+      preventScrollReset
+      // a aba já ligada não navega: a leitura do acervo desmarcaria a segunda parte
+      onClick={(e) => {
+        if (estaLigada) e.preventDefault();
+      }}
+      aria-current={estaLigada ? "page" : undefined}
+      className={estaLigada ? "parte com-pes" : "parte"}
+    >
+      {children}
+    </Link>
   );
 }

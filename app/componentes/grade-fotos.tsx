@@ -114,7 +114,7 @@ function Miniatura({
 // instante, o do primeiro.
 let comecoDaRespiracao: CSSNumberish | null = null;
 
-function acertarORitmo(lista: HTMLElement) {
+export function acertarORitmo(lista: HTMLElement) {
   const respiracoes = lista.getAnimations({ subtree: true });
   comecoDaRespiracao ??= respiracoes[0]?.startTime ?? document.timeline.currentTime;
   for (const respiracao of respiracoes) respiracao.startTime = comecoDaRespiracao;
