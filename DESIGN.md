@@ -4,7 +4,7 @@ Este arquivo é a fonte da verdade visual. A direção de arte é do **Tuti**; n
 
 ## A direção (a tese da identidade)
 
-Identidade **mariana e luminosa**: o **azul profundo do manto** como chão de tudo, **nuvens brancas** como pontuação posicionada sobre ele, o **branco** como cor de luz — texto, ação, logo. O dourado que aparece nas artes (halo da Nossa Senhora) é **conteúdo da arte, não cor de UI**. Elegante, leve, fiel à paleta — e **nada com cara de mockup feito por IA**. Na dúvida entre duas soluções, vence a mais sóbria; se a dúvida continuar, perguntar.
+Identidade **mariana e luminosa**. Na home e na página Retiros, o **azul profundo do manto** é o fundo, com **nuvens brancas** como pontuação posicionada sobre ele e o **branco** como cor de luz: texto, ação e logo. Nas páginas de conteúdo o fundo é claro, e o azul do manto vira a tinta: letra, link, botão e seleção (decisões do Pedro e do Tuti de 23 e 24/12/2026; até ali o azul era o chão de tudo). O dourado que aparece nas artes (halo da Nossa Senhora) é **conteúdo da arte, não cor de UI**. Elegante, leve, fiel à paleta — e **nada com cara de mockup feito por IA**. Na dúvida entre duas soluções, vence a mais sóbria; se a dúvida continuar, perguntar.
 
 O conteúdo é o protagonista: as **fotos** dos retiros. A interface é moldura — nunca compete com foto.
 
@@ -17,43 +17,53 @@ Tudo em variáveis CSS desde o primeiro componente. Nenhuma cor de interface for
 ```css
 :root {
   /* base */
-  --azul:   #002860;  /* exclusivamente fundo — nunca texto ou ação */
+  --azul:   #002860;
   --branco: #FFFFFF;
   --preto:  #000000;
+  --nuvem:  #EAF1F8;
 
-  /* semânticos */
-  --pagina-fundo:       var(--azul);
-  --balao-fundo:        var(--branco);  /* balão: texto sobre nuvem/área clara */
-  --texto-sobre-azul:   var(--branco);
-  --texto-sobre-balao:  var(--preto);
-  --acao-sobre-azul:    var(--branco);  /* botões e links em contexto azul */
-  --acao-sobre-balao:   var(--preto);
+  /* iguais em qualquer fundo */
+  --superficie:  var(--branco);          /* área das fotos, painel e janela */
+  --linha:       #CFDBE7;
+  --aba-solta:   #DAE5F2;
+  --aba-aberta:  #BFD7F1;                /* aba só aberta, que ainda não filtra */
+  --fio-da-foto: rgba(0, 24, 64, 0.12);  /* 1px por dentro da foto */
 }
 ```
 
-Tokens da superfície geral, decididos em 18/12/2026, e o do fantasma da grade, de 21/12/2026. Estão no `app/app.css` desde a fatia 1 da skin. As primeiras superfícies brancas do site são o chip ligado e o botão cheio.
+O site tem três fundos (decisões do Pedro e do Tuti de 23 e 24/12/2026):
 
-```css
-:root {
-  --superficie-fundo:        var(--branco);  /* chip ligado, botão cheio, cartões e painéis que não são balão */
-  --texto-sobre-superficie:  var(--preto);
-  --acao-sobre-superficie:   var(--preto);
-  --foto-espera:             var(--branco);  /* fantasma da foto que ainda não chegou: de 8% a 17% de opacidade */
-}
-```
+| Fundo | Onde |
+|---|---|
+| **Claro** | Toda página, menos as de baixo: as públicas de conteúdo, o admin e a página de erro |
+| **Azul** | A home e a página Retiros |
+| **Preto** | A foto aberta |
+
+Os tokens abaixo têm o mesmo nome nos três e trocam de valor com o fundo: o componente não precisa saber em que fundo está.
+
+| Token | Claro | Azul | Preto | O que pinta |
+|---|---|---|---|---|
+| `--fundo` | `--nuvem` | `--azul` | `--preto` | A página, a faixa do navegador e a foto aberta |
+| `--letra` | `--azul` | `--branco` | `--branco` | Texto, link, ícone, contorno e anel de foco |
+| `--letra-secundaria` | `#3E5471` | `--branco` | `--branco` | Texto secundário |
+| `--botao-cheio` | `--azul` | sem uso | `--branco` | O botão da ação principal |
+| `--letra-no-botao-cheio` | `--branco` | sem uso | `--preto` | A letra do botão da ação principal |
+| `--fantasma` | `--azul` | sem uso | `--branco` | O lugar da foto que ainda não chegou, de 8% a 17% de opacidade |
+
+Aba ligada, faixa, opção escolhida e selo de vídeo são peças azuis: `--azul` com letra `--branco`, iguais em qualquer fundo. Os tokens do balão da home (`--balao-fundo`, branco, `--texto-sobre-balao` e `--acao-sobre-balao`, pretos) entram no `app/app.css` com ela. Botão da ação principal sobre o azul ainda não existe: decide-se com a home.
 
 **Regras de emprego (do Tuti — fechadas; paleta atualizada em 28/08/2026):**
 
-- **Azul é exclusivamente cor de fundo** — nunca texto, botão ou link.
-- Fundo azul ⇒ texto, botões e links em **branco**. O branco assume todos os usos que eram do creme; caiu a antiga restrição "branco só em logo e títulos".
-- Fundo branco (**balão** ou **superfície**) ⇒ texto, botões e links em **preto**.
+- Fundo claro ⇒ texto, botões e links em **azul**. Dentro de uma peça azul (aba ligada, faixa, opção escolhida, selo de vídeo, botão principal), a letra é **branca**. A regra anterior, "azul é exclusivamente cor de fundo", caiu com as decisões de 23 e 24/12/2026.
+- Fundo azul ou preto ⇒ texto, botões e links em **branco**. Na foto aberta, o botão principal é branco com letra preta. O branco assume todos os usos que eram do creme; caiu a antiga restrição "branco só em logo e títulos".
+- Fundo branco: no **balão** da home, texto, botões e links em **preto**; na **superfície** das páginas claras (área das fotos, painel e janela), em **azul**, como no resto da página.
 - **Balão × scrim — divisão explícita:** texto sobre **nuvem ou área clara de imagem** entra em **balão branco com texto preto**; texto sobre **foto de retiro** (hero da capa) usa **scrim** — a foto é protagonista e um balão a taparia. A foto aberta não tem texto em cima da foto. Exceção, só na miniatura da grade: a marca de vídeo é um **selo azul** (`--azul`) com texto branco. Com degradê, a duração ficava com 3,4:1 de contraste sobre foto clara; o selo tem 14:1 em qualquer foto.
 - **Elemento branco nunca sobre nuvem, a não ser dentro de balão** (substitui a antiga "nunca branco encostado no creme").
-- **Superfície geral: branco com texto preto, como o balão** (decisão do Tuti em 18/12/2026, entre três amostras em PDF: branco, azul com contorno branco ou outra cor). Vale para cartões, painéis do admin e toda superfície que não é balão. Não vale para o card de edição, que tem cor própria. Os tokens estão no segundo bloco, acima.
+- **Superfície geral: branco com texto azul.** O branco é decisão do Tuti em 18/12/2026, entre três amostras em PDF (branco, azul com contorno branco ou outra cor). A letra era preta, como a do balão, e passou a azul com as páginas claras, nas decisões de 23 e 24/12/2026. Vale para a área das fotos, cartões, painéis e janelas do admin e toda superfície que não é balão. Não vale para o card de edição, que tem cor própria. O token é `--superficie`.
 - Descartes (não usar, não reintroduzir): `#FFFFEA` (preterido já na escolha original) e `#F8E2C5` (**creme — descartado em 28/08/2026** junto com o conceito de céu-textura; o branco assumiu todos os seus papéis).
 - **Preto = `#000000`** e **balão = branco `#FFFFFF`**. O Tuti escolheu o branco em 18/12/2026, entre duas amostras em PDF com texto preto em Baloo 2: o branco e o cinza-claro `#E5E9E8`, que é a cor do balão na referência 04. Pendência: o carimbo dele no balão branco com texto preto numa tela real. Sendo o cartão institucional um bloco de texto longo, ele pode querer revisar o valor ao ver a tela.
 - Precisou de uma cor que não existe aqui? **Parar e perguntar** — o Tuti pensa numa terceira cor se for o caso.
-- Contraste (WCAG 2.x, calculado em 28/08/2026): **branco sobre azul 14,26:1 (AAA)**; **preto sobre branco 21:1 (AAA)**. Qualquer cor de tema de edição futura passa por checagem de contraste antes de entrar (mínimo AA 4,5:1 para texto).
+- Contraste (WCAG 2.x): **branco sobre azul 14,3:1**; **preto sobre branco 21:1**; `#002860` com 12,5:1 sobre `#EAF1F8`, 14,3:1 sobre branco, 11,2:1 sobre a aba solta e 9,6:1 sobre a só aberta; `#3E5471` com 6,8:1 sobre `#EAF1F8` e 7,7:1 sobre branco. Qualquer cor de tema de edição futura passa por checagem de contraste antes de entrar (mínimo AA 4,5:1 para texto).
 
 **Scrim (única exceção à proibição de gradiente):** texto sobre **foto de retiro** exige um degradê/escurecimento de legibilidade por trás (ex.: transparente → azul), menos a duração do vídeo na miniatura, que vai num selo azul (ver "Marca de vídeo", em "Componentes canônicos"). É regra funcional, não decoração. Para nuvem e área clara de imagem a solução é o **balão**, não o scrim.
 
@@ -62,16 +72,17 @@ Tokens da superfície geral, decididos em 18/12/2026, e o do fantasma da grade, 
 - **Baloo 2** (Google Fonts) é a fonte única do site, admin incluído, de vez (decisão do Pedro em 18/12/2026): títulos em 700 ou 800, corpo em 500. Sem versalete, sem all-caps (proibido abaixo). Está carregada desde a fatia 1 da skin, de um arquivo variável só, com os pesos de 400 a 800 (33 KB): `app/fontes/baloo-2-latin-variavel.woff2`, com a licença ao lado. O próprio site serve o arquivo, pré-carregado e com `font-display: swap`, sem pacote npm e sem pedido a terceiro.
 - **Sinais que a Baloo 2 não tem:** `←`, `→`, `✕`, `▶` e `✓`. Em tela pública, no lugar deles entra ícone. No admin, as setas em texto continuam, na fonte do sistema.
 - **More Sugar: descartada** pelo Pedro em 18/12/2026, pelo custo da licença de uso em site. É a fonte dos esboços; na implementação, todo texto sai em Baloo 2 (regra vence referência). Não repropor.
-- Hierarquia entre texto principal e secundário: por **tamanho e peso**, nunca por cinza (proibição abaixo).
+- Hierarquia entre texto principal e secundário: por **tamanho e peso**, nunca por cinza (proibição abaixo). Nas páginas claras, o texto secundário pode ir também em `#3E5471` (`--letra-secundaria`), um azul acinzentado com 6,8:1 de contraste sobre o fundo claro e 7,7:1 sobre o branco. Na página de fotos, é a linha "e 7 vídeos" do título.
 
 ## Modelo de página — apresentação vs. conteúdo (fechado)
 
 | Tipo | Fundo | Exemplos |
 |---|---|---|
 | **Apresentação** | `--azul` sólido + peças de produção posicionadas (nuvens, Nossa Senhora, logo — `design/assets/`) | Home |
-| **Conteúdo** | `--azul` neutro | Grade da galeria, índice de retiros, biblioteca, admin |
+| **Retiros** | `--azul` sólido | Página Retiros |
+| **Conteúdo** | `--nuvem`, com a área das fotos em branco | Página de fotos, página do retiro, linha do tempo, pastas, Biblioteca, RecomeMusic, admin |
 
-Não existe mais fundo de imagem de céu em tela inteira — o conceito de céu-textura foi **descartado em 28/08/2026** (referências 02/03 removidas). A página do retiro (`/retiros/:edicao`) é **híbrida**: hero de apresentação no topo (**foto de retiro** com scrim — título, datas, padroeiro — compacto: as fotos aparecem no primeiro scroll) → transição via scrim → grade sobre azul. A cor de fundo existe por baixo de toda imagem (aparece no carregamento e no scroll além dela).
+Não existe mais fundo de imagem de céu em tela inteira: o conceito de céu-textura foi **descartado em 28/08/2026** (referências 02/03 removidas). A exceção é o fim da página de fotos, onde o branco se desfaz em nuvens e vira o azul da home (ver "Céu no fim da página", em "Componentes canônicos"). A página do retiro (`/retiros/:edicao`) é **híbrida**: hero de apresentação no topo (**foto de retiro** com scrim — título, datas, padroeiro — compacto: as fotos aparecem no primeiro scroll) → transição via scrim → grade sobre o fundo claro. A cor de fundo existe por baixo de toda imagem (aparece no carregamento e no scroll além dela).
 
 ## Tema por edição
 
@@ -85,15 +96,21 @@ Não existe mais fundo de imagem de céu em tela inteira — o conceito de céu-
 - **Navegação**: pills de **contorno fino branco, fundo transparente, rótulo branco sublinhado**, cantos bem arredondados — rótulos **Retiros · Biblioteca · RecomeMusic**. No celular: **linha única** (confirmado pela referência 06). Posicionados **fora das nuvens** (regra do branco sobre nuvem). Fato verificado em 28/08/2026 por amostragem de pixel nas referências 01 e 06: o interior dos pills é `#002860` (o fundo passando por dentro) — não existe versão preenchida. **Em revisão desde 18/12/2026:** o Pedro vai decidir um header novo e conferir com o Tuti. O que está descrito aqui vem das referências 01 e 06 e vale até essa decisão; não implemente header nem menu sem ela. Os três rótulos e o path `/retiros` continuam sendo contrato do `CLAUDE.md`.
 - **Card de edição**: vertical, cantos generosos, cor própria da edição, arte do padroeiro, nome "N° Série" — **com cedilha** ("9° Recomeçar"; o "Recomecar" dos esboços foi pressa, confirmado).
 - **Cartão de texto** (institucional da home): **balão branco com texto preto**, cor escolhida pelo Tuti em 18/12/2026 numa amostra em PDF. Falta o carimbo dele numa tela real. O texto institucional da referência 04 é **conteúdo real aprovado**: usar verbatim.
-- **Link**: branco sobre o azul, com sublinhado de 1px, afastado 4px do texto. O link de voltar é o ícone ArrowLeft e o nome do destino sublinhado. Com o mouse por cima, só onde há mouse, o sublinhado passa a 2px, sem troca de cor e sem transição.
-- **Botão**: 48px de altura, cantos totalmente redondos, contorno branco de 1px, fundo transparente, texto de 16px em 700. O **botão cheio** (fundo branco, texto preto) é só da ação principal, no máximo um por tela. Com o mouse por cima, o contorno passa a 2px, sem mudar o tamanho.
-- **Chip de filtro**: 36px de altura, com 44px de área de toque, contorno branco de 1px, texto de 15px em 600. Ligado: fundo branco, texto preto e o ícone X. Dias, turnos e momentos têm uma linha cada; sem dia ligado, o "Geral" entra no fim da linha dos dias. Álbuns, Preparação e Música são três botões numa linha só, com um aberto por vez e os chips dele embaixo. No celular cada linha rola de lado, sem barra; a partir de 768px ela quebra.
-- **Grade de fotos**: fileiras de altura igual, só com CSS, com 4px entre as fotos. Cada fileira cheia encosta nas duas bordas, e a última não estica. Com até 3 fotos é sempre uma fileira só, e cada foto cresce até um limite. A foto entra inteira e na ordem: só a mais estreita que 2:3 e a mais larga que 16:9 são aparadas. No celular a grade vai de borda a borda; a partir de 768px, margem de 32px e conteúdo de até 1280px. Sem legenda nem botão embaixo da foto: os dois ficam na foto aberta. `loading="lazy"` e lugar reservado pela proporção. O blur-up é pendência decidida pelo Pedro, para depois do site pronto.
+- **Link**: na cor da letra do fundo em que está, com sublinhado de 1px, afastado 4px do texto. O link de voltar é o ícone ArrowLeft e o nome do destino sublinhado, em 600, com 8px entre os dois. Com o mouse por cima, só onde há mouse, o sublinhado passa a 2px, sem troca de cor e sem transição.
+- **Botão**: 48px de altura, cantos totalmente redondos, contorno de 1,5px na cor da letra, fundo transparente, texto em 700: de 16px, com 18px de respiro de cada lado, no celular, e de 17px, com 20px, a partir de 768px. O **botão cheio** é só da ação principal, no máximo um por tela: azul com letra branca nas páginas claras, branco com letra preta na foto aberta, onde fica em 16px em qualquer largura. Com o mouse por cima, o contorno passa a 2,5px, sem mudar o tamanho.
+- **Número como título**: o `h1` da página de fotos é a contagem do que está na tela ("182 fotos e 7 vídeos"), e não repete o que as abas já dizem. O número vai em 800, com no máximo 122px até 999 e 88px de 1.000 em diante. Se o bloco não couber na largura da tela, só o número encolhe, e o servidor já manda o tamanho pronto. Ao lado fica a palavra, em 700, e embaixo dela os vídeos, em 500 e `--letra-secundaria`; a última linha divide a linha de base com o número. O bloco tem sempre 94px de altura: as abas não pulam quando o número muda.
+- **Abas**: os filtros da página de fotos, uma dentro da outra. Em cima ficam os dias do retiro e, por último, Extras, que guarda o que não é de um dia. Na faixa ficam os turnos do dia que têm foto ou, com Extras aberta, Álbuns, Preparação e Geral. Embaixo, em texto leve, os momentos, os álbuns com o coração ou os eventos. Azul cheio com X está filtrando; `--aba-aberta` sem X está só aberta; `--aba-solta` é a solta, em 600. A aba ligada tem 52px, 6px a mais que a solta, e pés côncavos de 12px que a juntam à faixa. Na faixa, de 54px, a opção ligada é uma aba branca de 44px, com pés de 10px, que se junta à área das fotos. Embaixo, o escolhido é uma pílula azul de 36px, com 44px de área de toque; nome que não cabe ganha reticências, com o X à vista. Dia com foto num turno só não tem faixa: um fio azul de 6px liga a aba ao que vem embaixo. O X desliga aquele nível e o que está dentro dele. No celular, até quatro abas dividem a largura, e cinco rolam de lado, sem barra, como a linha de baixo; o escolhido vai para o meio. A exceção é o retiro com pré-retiro e nada em Extras: são quatro abas, e a linha pode rolar. A partir de 768px, as abas começam na linha das fotos, a faixa vai de ponta a ponta da janela e os momentos quebram de linha. Num filtro de poucas fotos, a área branca cresce, para as abas não mudarem de lugar na tela.
+- **Espera da troca de aba**: a aba muda na hora do toque, e o número e as fotos de antes ficam até os novos chegarem. Se passar de 300 ms, o número, as fotos e a linha de Anterior e Próxima vão a 40% de opacidade, em 150 ms, e voltam com as fotos novas. Vale só na troca de filtro: abrir e fechar foto e mudar de página não mexem na opacidade de nada.
+- **Abas que voltam**: em tela de até 767px de largura e 500px ou mais de altura, depois de 24px subindo, as abas aparecem presas no alto da tela, com 6px de respiro em cima, fundo `--nuvem` e uma linha de 1px `--linha` embaixo. Somem depois de 10px descendo. Entram em 200 ms e saem em 160 ms. Escolher um filtro nelas leva ao começo das fotos novas; só abrir Extras ou um grupo não tira a pessoa do lugar.
+- **Página sem foto**: a frase, em 20px e 600, e embaixo dela o botão "Ver todas as fotos". Dia sem foto usa o nome da aba ("Domingo ainda não tem fotos."); os outros dizem "Nenhuma foto aqui.". Retiro sem foto nenhuma não tem abas nem botão, e a frase "Nenhuma foto ainda" é o título, em 50px e 800.
+- **Grade de fotos**: sobre branco, em fileiras de altura igual, só com CSS, com 4px entre as fotos. Toda foto tem um fio de 1px por dentro (`--fio-da-foto`), para a foto quase branca não sumir no branco; ele vale também na capa e na linha do tempo, que usam o mesmo componente. Cada fileira cheia encosta nas duas bordas, e a última não estica. Com até 3 fotos é sempre uma fileira só, e cada foto cresce até um limite. A foto entra inteira e na ordem: só a mais estreita que 2:3 e a mais larga que 16:9 são aparadas. No celular a grade vai de borda a borda; a partir de 768px, margem de 32px e conteúdo de até 1280px. Sem legenda nem botão embaixo da foto: os dois ficam na foto aberta. `loading="lazy"` e lugar reservado pela proporção. O blur-up é pendência decidida pelo Pedro, para depois do site pronto.
 - **Marca de vídeo**: selo `--azul` no canto inferior esquerdo da miniatura, com 22px de altura, o ícone Play e a duração em 13px, 600, com algarismos de largura fixa. Vídeo sem duração gravada mostra só o Play.
-- **Fantasma**: enquanto a foto não chega, o lugar dela mostra `--foto-espera` sobre o azul, o retângulo inteiro por igual, que clareia e escurece de 8% a 17% de opacidade em 2,4 s (`ease-in-out`), todos no mesmo ritmo. Vale na grade e na foto aberta, enquanto nem a miniatura chegou. A foto entra de uma vez, sem transição, e o fantasma para. Foto que falhou: o fantasma para e o texto alternativo aparece.
-- **Foto aberta**: fundo `--azul` opaco. Em cima, à esquerda, o ícone X e "Fechar". Embaixo, a legenda em 18px, 700, e uma linha de até 480px com a seta, o botão cheio "Baixar foto" (ou "Baixar vídeo") e a outra seta; na primeira e na última foto, o lugar da seta que falta continua reservado. O download entrega o arquivo original. A miniatura aparece ampliada no lugar da foto até a versão grande chegar. Um dedo troca de foto; dois dedos, ou a página ampliada, não. No celular deitado (até 500px de altura), os controles vão para os lados, só com ícone, e a foto usa a altura toda.
+- **Fantasma**: enquanto a foto não chega, o lugar dela mostra `--fantasma` (azul nas páginas claras, branco na foto aberta), o retângulo inteiro por igual, que clareia e escurece de 8% a 17% de opacidade em 2,4 s (`ease-in-out`), todos no mesmo ritmo. Vale na grade e na foto aberta, enquanto nem a miniatura chegou. A foto entra de uma vez, sem transição, e o fantasma para. Foto que falhou: o fantasma para em 12% e o texto alternativo aparece, azul na grade e branco na foto aberta.
+- **Foto aberta**: fundo preto opaco, com letra, ícones, setas e anel de foco brancos. Em cima, à esquerda, o ícone X e "Fechar". Embaixo, a legenda em 18px, 700, e uma linha de até 480px com a seta, o botão cheio "Baixar foto" (ou "Baixar vídeo") e a outra seta; na primeira e na última foto, o lugar da seta que falta continua reservado. O download entrega o arquivo original. A miniatura aparece ampliada no lugar da foto até a versão grande chegar. Um dedo troca de foto; dois dedos, ou a página ampliada, não. No celular deitado (até 500px de altura), os controles vão para os lados, só com ícone, e a foto usa a altura toda.
+- **Céu no fim da página**: só na página de fotos, depois das fotos ou de Anterior e Próxima. O branco se desfaz em nuvens e vira o azul da home, com o logo no meio, que é um link para o início. Até 599px de largura, a imagem do celular, na proporção dela (390 por 560); de 600 a 1366px, a do computador com 600px de altura, cortada só dos lados; acima disso, a do computador na proporção dela. O alto da imagem é branco puro, encosta na área das fotos e nunca é cortado. A página tem pelo menos a altura da tela: com poucas fotos, a área branca cresce e o céu encosta no fim.
+- **Faixa do navegador**: no celular, a cor em volta da página acompanha o fundo dela. São duas coisas, na mesma cor: a tag `theme-color`, que o Chrome e o Samsung Internet usam, e o fundo de `html` e `body`, de onde o Safari tira a cor. O fundo de cada página se decide num lugar só (`app/lib/fundos.ts`), já no HTML do servidor. O preto vale só quando a foto abre mesmo.
 - **Ícones**: **Phosphor Icons**, biblioteca única, com o desenho de cada ícone colado no código (`app/componentes/icones.tsx`), sem o pacote. Peso bold nos ícones de ação, fill no Play e no coração. Sem o ícone certo? Perguntar.
-- **Coração de álbum**: ícone de coração da Phosphor pintado na cor gravada no álbum. A cor é dado, não token de interface, como a cor do card de edição. O seletor do admin tem 30 cores, em cinco famílias de seis (decisão do Pedro em dezembro de 2026), que moram em `app/lib/coracoes.ts`; cor antiga, fora da paleta, continua valendo. Sobre o azul, a cor com menos de 3:1 de contraste ganha contorno branco. Sobre o branco, a cor com menos de 4,5:1 ganha contorno num tom mais escuro dela mesma. O contorno fica para dentro, e por isso nenhum coração é maior que os outros. Álbum sem cor: só o contorno do ícone, na cor do texto.
+- **Coração de álbum**: ícone de coração da Phosphor pintado na cor gravada no álbum. A cor é dado, não token de interface, como a cor do card de edição. O seletor do admin tem 30 cores, em cinco famílias de seis (decisão do Pedro em dezembro de 2026), que moram em `app/lib/coracoes.ts`; cor antiga, fora da paleta, continua valendo. A regra padrão é a do branco, na capa, no admin e nos álbuns soltos das abas: a cor com menos de 4,5:1 de contraste ganha contorno num tom mais escuro dela mesma. A do azul vale só no álbum escolhido, dentro da pílula azul: a cor com menos de 3:1 ganha contorno branco. No seletor do admin, o anel da cor escolhida é azul. O contorno fica para dentro, e por isso nenhum coração é maior que os outros. Álbum sem cor: só o contorno do ícone, na cor do texto.
 
 ## Copy e microtexto
 
@@ -103,10 +120,10 @@ Texto explicativo de tela não leva enchimento (regra do Pedro, 17/12/2026): tod
 
 ## Acessibilidade (piso de qualidade — sem anunciar)
 
-- Foco de teclado visível, só para quem está usando o teclado: anel branco de 2px, afastado 2px. Em cima de foto, anel branco de 3px com um azul de 3px por dentro, para aparecer em qualquer foto. Dentro de janela branca do admin, o anel é preto.
+- Foco de teclado visível, só para quem está usando o teclado: anel de 2px, afastado 2px, na cor da letra do fundo: azul nas páginas claras e nas janelas do admin, branco na home, na página Retiros e na foto aberta. Nas abas e na faixa o anel vai por dentro (`outline-offset: -5px`), na cor da letra de cada uma. Na linha de baixo das abas ele fica em volta da pílula e é sempre azul, porque está sobre o branco mesmo quando a letra é branca. Em cima de foto, anel branco de 3px com um azul de 3px por dentro, para aparecer em qualquer foto.
 - Áreas de toque ≥ 44px; testar primeiro em 390px de largura.
 - **Alt text automático das fotos derivado das tags do motor**: "Foto: [momento], [dia], [edição]". Acessibilidade de graça a partir do cronograma.
-- `prefers-reduced-motion` respeitado. A única animação decorativa do site é o mascote do modal de envio do admin (ver Proibições); com `reduce` ligado ele não anima: aparece só a pose final, parada. O fantasma da grade é carregamento, não decoração; com `reduce` ligado ele fica parado, com 12% de opacidade.
+- `prefers-reduced-motion` respeitado. A única animação decorativa do site é o mascote do modal de envio do admin (ver Proibições); com `reduce` ligado ele não anima: aparece só a pose final, parada. O fantasma da grade é carregamento, não decoração; com `reduce` ligado ele fica parado, com 12% de opacidade. Também com `reduce`, as abas que voltam aparecem sem deslizar, a linha vai ao escolhido de uma vez, e a espera da troca de aba muda a opacidade sem transição, mas só depois dos mesmos 300 ms.
 
 ## Proibições (fechadas pelo time — valem em toda tela)
 
@@ -115,7 +132,7 @@ Texto explicativo de tela não leva enchimento (regra do Pedro, 17/12/2026): tod
 Nunca usar:
 
 - Paleta neon (cores saturadas artificiais)
-- Gradiente roxo — e gradiente decorativo em geral. Única exceção: o scrim de legibilidade sobre foto de retiro
+- Gradiente roxo, e gradiente decorativo em geral. Única exceção: o scrim de legibilidade sobre foto de retiro. O `radial-gradient` de borda dura que recorta os pés das abas não conta como gradiente: é forma, de uma cor só, sem passagem de tom.
 - Glassmorphism (vidro fosco/blur atrás de painéis e barras)
 - Glow colorido e sombra colorida (box-shadow colorido, brilho ao redor de botões e cards) — incluindo "dark mode glow-up"
 - Sombra pesada e dura (drop shadow forte, elemento "flutuando" com peso)
@@ -127,7 +144,7 @@ Nunca usar:
 - Ícone dentro de quadradinho arredondado (clichê de card de features)
 - Emoji na interface, em qualquer texto do site
 - Elemento branco solto sobre nuvem (texto, logo, contorno): branco vive sobre azul; sobre nuvem ou área clara, só dentro de balão
-- **Animação decorativa: nenhuma** (fade-in ao rolar, parallax, stagger etc.). Se um dia houver alguma animação, será decidida pelo time caso a caso — e não será essas. **Exceção única, decidida pelo Pedro em 20/12/2026:** o mascote em pixel art de são Carlo Acutis, que caminha sobre a barra de progresso enquanto o lote sobe. Vale só para ele, só no modal de envio do admin, só a partir de 768 px de largura de tela e só enquanto o modal está aberto. Não se estende a nenhuma outra tela, nem ao site público, e não reabre a proibição: qualquer outra animação continua sendo decisão caso a caso do time. A respiração do fantasma da grade não entra aqui: é animação de carregamento, decidida pelo Pedro em 21/12/2026 (ver "Fantasma", em "Componentes canônicos").
+- **Animação decorativa: nenhuma** (fade-in ao rolar, parallax, stagger etc.). Se um dia houver alguma animação, será decidida pelo time caso a caso — e não será essas. **Exceção única, decidida pelo Pedro em 20/12/2026:** o mascote em pixel art de são Carlo Acutis, que caminha sobre a barra de progresso enquanto o lote sobe. Vale só para ele, só no modal de envio do admin, só a partir de 768 px de largura de tela e só enquanto o modal está aberto. Não se estende a nenhuma outra tela, nem ao site público, e não reabre a proibição: qualquer outra animação continua sendo decisão caso a caso do time. A respiração do fantasma da grade não entra aqui: é animação de carregamento, decidida pelo Pedro em 21/12/2026 (ver "Fantasma", em "Componentes canônicos"). Também não entram o deslizar das abas que voltam ao alto (200 ms), o da linha até a aba escolhida e a espera da troca de aba (150 ms): são resposta ao toque, não enfeite (decisão do Pedro em 24/12/2026).
 
 Regras de conduta na implementação:
 
@@ -139,7 +156,7 @@ Regras de conduta na implementação:
 
 ## Peças de produção (em `design/assets/`)
 
-As peças finais da home, entregues pelo Tuti em 28/08/2026. **Não entram em código nesta fase** — ficam para a fase de skin; até lá, são referência de composição.
+As peças finais da home, entregues pelo Tuti em 28/08/2026. Os arquivos desta pasta entram em código com a home; até lá, são referência de composição. O fim da página de fotos já usa imagens feitas com a `nuvem.png`, que continua sendo a única nuvem do site, e com o `logo-branco.png`. Elas ficam em `app/imagens/`, em AVIF e WebP: o céu num arquivo para o celular e noutro para o computador, e o logo.
 
 | Arquivo | O que é |
 |---|---|
@@ -155,7 +172,7 @@ O logo existe só em PNG. O SVG que o Tuti enviou é um PNG embutido num SVG, n�
 |---|---|
 | `01-home-hero.png` | Composição da home (deitado): fundo `--azul` sólido, nuvens posicionadas nas bordas, Nossa Senhora central com halo, logo script branco sobreposto, nav em pills de contorno branco no topo, fora das nuvens. |
 | `04-home-institucional.jpeg` | Composição do cartão institucional e o texto (conteúdo real aprovado: usar verbatim). É a versão na paleta nova, no repositório desde 11/12/2026. O balão da imagem é cinza-claro (`#E5E9E8`); na implementação ele é **branco com texto preto**, por escolha do Tuti em 18/12/2026 (regra vence referência). |
-| `05-retiros-cards.jpeg` | Fundo azul confirmado em página de conteúdo; cards por edição com cor própria e padroeiro; título de página em branco sobre azul. |
+| `05-retiros-cards.jpeg` | Fundo azul da página Retiros; cards por edição com cor própria e padroeiro; título de página em branco sobre azul. |
 | `06-home-em-pe.png` | Comportamento mobile da home: pills em **linha única** no topo, fora das nuvens; Nossa Senhora central com halo e logo sobreposto; nuvens nas bordas. |
 
 ## Processo anti-slop (obrigatório em toda tela)

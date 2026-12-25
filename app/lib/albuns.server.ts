@@ -86,6 +86,19 @@ export async function contarFotosDoAlbum(
   return linha ?? { total: 0, videos: 0 };
 }
 
+// Separa o álbum que ficou sem foto do que não existe mais neste retiro. Sem o
+// nome de propósito: o que não tem foto não aparece para fora.
+export const SQL_ALBUM_EXISTE = `SELECT 1 FROM albuns WHERE id = ? AND retiro_id = ?`;
+
+export async function albumExiste(
+  db: D1Database,
+  retiro: Retiro,
+  albumId: number,
+): Promise<boolean> {
+  const linha = await db.prepare(SQL_ALBUM_EXISTE).bind(albumId, retiro.id).first();
+  return linha !== null;
+}
+
 // Lightbox aberto por URL compartilhada: a foto pedida pode estar fora da
 // página atual do álbum — busca isolada, ainda no contexto do álbum.
 export const SQL_FOTO_DO_ALBUM = `SELECT ${COLUNAS_GRADE}

@@ -3,12 +3,12 @@ import {
   DE_FOTOS,
   SEM_ALBUM_EXCLUSIVO,
   SQL_EVENTOS_COM_FOTOS,
+  SQL_EVENTO_EXISTE,
   SQL_IDS_POR_EVENTO,
   SQL_IDS_POR_MOMENTO,
   SQL_MOMENTOS_COM_FOTO_PUBLICA,
   SQL_MOMENTOS_DO_DIA,
   SQL_MOMENTOS_DO_RETIRO,
-  SQL_MUSICAS_COM_FOTOS,
   SQL_TEM_GERAL,
 } from "./retiro-publico.server";
 
@@ -32,11 +32,10 @@ describe("toda consulta temporal pública embute a exclusão", () => {
     "grade única e contagens (DE_FOTOS)": DE_FOTOS,
     "ids por momento (capa e linha do tempo)": SQL_IDS_POR_MOMENTO,
     "ids por evento (amostras da Preparação)": SQL_IDS_POR_EVENTO,
-    "eventos com fotos (seção Preparação e chips)": SQL_EVENTOS_COM_FOTOS,
-    "existe foto Geral (chip Geral)": SQL_TEM_GERAL,
-    "músicas com fotos (chips)": SQL_MUSICAS_COM_FOTOS,
+    "eventos com fotos (seção Preparação e abas)": SQL_EVENTOS_COM_FOTOS,
+    "existe foto Geral (aba Geral, em Extras)": SQL_TEM_GERAL,
     "momentos do dia com fotos (pastas do dia)": SQL_MOMENTOS_DO_DIA,
-    "momentos com foto pública (?momento= e chips da grade)": SQL_MOMENTOS_COM_FOTO_PUBLICA,
+    "momentos com foto pública (?momento= e abas da grade)": SQL_MOMENTOS_COM_FOTO_PUBLICA,
   };
   for (const [nome, sql] of Object.entries(consultas)) {
     test(nome, () => {
@@ -57,5 +56,14 @@ describe("cronograma da edição (faixas dos dias)", () => {
   test("traz dia e início, que são o dia lógico e o turno do momento", () => {
     expect(SQL_MOMENTOS_DO_RETIRO).toContain("dia");
     expect(SQL_MOMENTOS_DO_RETIRO).toContain("inicio");
+  });
+});
+
+// Também estrutural: diz se o evento do endereço, que ficou sem foto pública, ainda
+// existe no retiro. O nome dele não pode sair, então a consulta nem o lê.
+describe("evento que existe", () => {
+  test("não toca em fotos nem lê o nome", () => {
+    expect(SQL_EVENTO_EXISTE).not.toContain("fotos");
+    expect(SQL_EVENTO_EXISTE).not.toContain("nome");
   });
 });

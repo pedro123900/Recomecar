@@ -247,14 +247,14 @@ export interface FiltrosGrade {
   dia?: OrdinalDia;
   turno?: Turno;
   momento?: number | "geral";
-  musica?: string;
   evento?: number;
   album?: number;
 }
 
 // Momento como os filtros precisam dele: o dia a que pertence (data do dia
-// lógico) e o início, de onde sai o turno. Vem do cronograma inteiro da
-// edição, com foto ou sem: a conferência é estrutural.
+// lógico) e o início, de onde sai o turno. Na página de fotos são só os que têm
+// foto pública (momentosComFotoPublica), porque a lista vai inteira para o
+// navegador.
 export interface MomentoDoFiltro {
   id: number;
   nome: string;
@@ -271,14 +271,29 @@ export function ordinalDoDia(
   return dias.find((d) => d.data === data)?.ordinal;
 }
 
+// Os turnos do dia que têm foto, em ordem. Saem dos momentos com foto pública da
+// edição inteira, que a página recebe de uma vez: a aba muda no toque, sem
+// esperar o servidor.
+export function turnosComFoto(dia: DiaDoRetiro, momentos: MomentoDoFiltro[]): Turno[] {
+  const comFoto = momentos
+    .filter((m) => m.dia === dia.data)
+    .map((m) => turnoDoMomento(dia.ordinal, m.dia, m.inicio));
+  return turnosDoDia(dia.ordinal).filter((t) => comFoto.includes(t));
+}
+
+// A faixa dos turnos só existe com dois ou mais turnos com foto (decisão do
+// Pedro em 24/12/2026): com um só, ela repetiria o dia.
+export function temFaixaDeTurnos(dia: DiaDoRetiro, momentos: MomentoDoFiltro[]): boolean {
+  return turnosComFoto(dia, momentos).length > 1;
+}
+
 // Query string crua -> filtros normalizados; valor inválido é descartado em
-// silêncio (chips geram URLs válidas; URL editada à mão não derruba a página).
+// silêncio (as abas geram URLs válidas; URL editada à mão não derruba a página).
 export function analisarFiltros(
   brutos: {
     dia?: string;
     turno?: string;
     momento?: string;
-    musica?: string;
     evento?: string;
     album?: string;
   },
@@ -294,22 +309,29 @@ export function analisarFiltros(
     return { evento: Number(brutos.evento) };
   }
   const filtros: FiltrosGrade = {};
-  if (brutos.dia && dias.some((d) => d.ordinal === brutos.dia)) {
-    filtros.dia = brutos.dia as OrdinalDia;
+  const dia = dias.find((d) => d.ordinal === brutos.dia);
+  if (dia) {
+    filtros.dia = dia.ordinal;
     // turno só vale junto do dia, e só um turno que o dia tem (o dia 1 é todo
-    // Noite: manhã e tarde nele são descartadas como valor inválido)
+    // Noite: manhã e tarde nele são descartadas como valor inválido). Na página
+    // pública, só num dia com a faixa dos turnos: sem ela não haveria onde
+    // mostrar o X.
     if (
       brutos.turno &&
       ehTurno(brutos.turno) &&
-      turnosDoDia(filtros.dia).includes(brutos.turno)
+      turnosDoDia(dia.ordinal).includes(brutos.turno) &&
+      (!momentos || temFaixaDeTurnos(dia, momentos))
     ) {
       filtros.turno = brutos.turno;
     }
   }
   if (brutos.momento === "geral") {
     // foto sem momento não tem turno: com um turno ligado, geral não alcança
-    // foto nenhuma, então cai junto com os momentos de outro turno
-    if (!filtros.turno) filtros.momento = "geral";
+    // foto nenhuma, então cai junto com os momentos de outro turno. Na página
+    // pública ele vale só sem dia (decisão do Pedro em 24/12/2026): quem está
+    // num dia já vê essas fotos no meio das outras. O admin filtra os dois
+    // juntos, e é por ali que a equipe acha a foto que só tem o dia.
+    if (momentos ? !filtros.dia : !filtros.turno) filtros.momento = "geral";
   } else if (brutos.momento && /^[1-9]\d*$/.test(brutos.momento)) {
     const id = Number(brutos.momento);
     if (!momentos) {
@@ -337,7 +359,6 @@ export function analisarFiltros(
       }
     }
   }
-  if (brutos.musica) filtros.musica = brutos.musica;
   return filtros;
 }
 
@@ -395,10 +416,6 @@ export function condicoesGrade(
     partes.push("f.momento_id = ?");
     binds.push(filtros.momento);
   }
-  if (filtros.musica) {
-    partes.push("m.musica = ?");
-    binds.push(filtros.musica);
-  }
   if (filtros.evento) {
     partes.push("f.evento_id = ?");
     binds.push(filtros.evento);
@@ -406,12 +423,13 @@ export function condicoesGrade(
   return { sql: partes.join(" AND "), binds };
 }
 
-// Mudanças na query ao clicar num chip da grade: toda troca volta à página 1
+// Mudanças na query ao tocar numa aba da grade: toda troca volta à página 1
 // e fecha o lightbox. Evento (Preparação) e álbum (curadoria) são excludentes
-// com tudo, inclusive entre si: ligar um desliga todos os outros. A corrente
-// é dia -> turno -> momento: mexer no dia tira os dois que vêm depois, e
-// ligar um turno tira o momento que não é dele. Trocar o momento não mexe em
-// nada (turno e momento se combinam).
+// com tudo, inclusive entre si: ligar um desliga todos os outros. O Geral vale
+// o retiro inteiro: ligar tira o dia e o turno. A corrente é dia -> turno ->
+// momento: tirar um nível tira o que está dentro dele, trocar o dia tira os dois
+// que vêm depois, e ligar um turno tira só o momento que não é dele. Trocar o
+// momento não mexe em nada (turno e momento se combinam).
 export function mudancasDoFiltro(
   chave: string,
   valor: string | null,
@@ -427,22 +445,23 @@ export function mudancasDoFiltro(
       dia: null,
       turno: null,
       momento: null,
-      musica: null,
       pagina: null,
       foto: null,
     };
   }
-  // momento que não sobrevive à troca: ligar ou tirar o dia leva todos, e
-  // ligar um turno leva o que não é daquele turno
+  // momento que não sobrevive à troca: ligar ou tirar o dia leva todos, tirar o
+  // turno leva o que está dentro dele, e ligar um turno leva o que não é daquele
+  // turno
   const perdeMomento =
     chave === "dia" ||
     (chave === "turno" &&
-      valor !== null &&
-      momentoAtivo !== undefined &&
-      momentoAtivo.turno !== valor);
+      (valor === null ||
+        (momentoAtivo !== undefined && momentoAtivo.turno !== valor)));
+  const ligaGeral = chave === "momento" && valor === "geral";
   return {
     [chave]: valor,
-    ...(chave === "dia" ? { turno: null } : {}),
+    ...(ligaGeral ? { dia: null } : {}),
+    ...(chave === "dia" || ligaGeral ? { turno: null } : {}),
     ...(perdeMomento ? { momento: null } : {}),
     evento: null,
     album: null,
@@ -451,62 +470,29 @@ export function mudancasDoFiltro(
   };
 }
 
-// Chips do grupo Momento (decisão do Pedro em 21/12/2026): o momento depende
-// do dia e do turno, porque cada momento é de um dia e de um turno só. Sem
-// dia, nenhum momento é clicável (o caminho das fotos sem data é o Geral);
-// com dia, os daquele dia que têm foto, em ordem de início; com um turno
-// ligado, só os daquele turno. O momento ligado aparece para poder ser
-// desligado, como já vale para o turno ativo. A lista que chega aqui é só a dos
-// momentos com foto pública (o loader descarta o resto antes, PR #20): o nome
-// de momento sem foto pública nunca vira chip.
-export function momentosDosChips(
+// A linha dos momentos (decisão do Pedro em 21/12/2026): o momento depende do
+// dia e do turno, porque cada momento é de um dia e de um turno só. Com dia, os
+// daquele dia, em ordem de início; com um turno ligado, só os daquele turno. A
+// lista que chega aqui é só a dos momentos com foto pública (o loader descarta o
+// resto antes, PR #20): o nome de momento sem foto pública nunca aparece.
+export function momentosDaLinha(
   momentos: MomentoDoFiltro[],
   dia: DiaDoRetiro | undefined,
   turno: Turno | undefined,
-  comFoto: number[],
   ativo: number | "geral" | undefined,
 ): { id: number; nome: string }[] {
-  if (!dia) {
-    // sem dia só há um momento possível: o solto, cujo dia não é dia lógico
-    // nenhum e que por isso vale sem dia. O chip dele aparece para poder ser
-    // desligado, como o do turno ativo.
-    if (typeof ativo !== "number") return [];
-    const solto = momentos.find((m) => m.id === ativo);
-    return solto ? [{ id: solto.id, nome: solto.nome }] : [];
-  }
-  return momentos
-    .filter((m) => m.dia === dia.data)
-    .filter(
-      (m) => !turno || turnoDoMomento(dia.ordinal, m.dia, m.inicio) === turno,
-    )
-    .filter((m) => comFoto.includes(m.id) || m.id === ativo)
+  // sem dia só há um momento possível: o solto, cujo dia não é dia lógico nenhum
+  // e que por isso vale sem dia. Ele aparece para poder ser desligado.
+  const daLinha = dia
+    ? momentos.filter(
+        (m) =>
+          m.dia === dia.data &&
+          (!turno || turnoDoMomento(dia.ordinal, m.dia, m.inicio) === turno),
+      )
+    : momentos.filter((m) => m.id === ativo);
+  return daLinha
     .sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0))
     .map((m) => ({ id: m.id, nome: m.nome }));
-}
-
-// Chip "Geral" do grupo Momento: sem dia, vale a edição inteira (é o único
-// caminho das fotos sem data, que não têm dia); com dia, só se aquele dia
-// tiver foto em Geral; com um turno ligado, nunca, porque foto sem momento
-// não tem turno. Ligado, aparece sempre, para poder ser desligado.
-export function mostrarGeral(
-  dia: OrdinalDia | undefined,
-  turno: Turno | undefined,
-  temGeralNoRetiro: boolean,
-  temGeralNoDia: boolean,
-  ativo: number | "geral" | undefined,
-): boolean {
-  if (!precisaContarGeral(turno, ativo)) return ativo === "geral";
-  return dia ? temGeralNoDia : temGeralNoRetiro;
-}
-
-// Se a resposta de mostrarGeral depende de contar foto no banco: com um turno
-// ligado ela é sempre não, e com geral ligado é sempre sim. Mesma fonte da
-// decisão, para a rota poder pular a contagem sem repetir a regra.
-export function precisaContarGeral(
-  turno: Turno | undefined,
-  ativo: number | "geral" | undefined,
-): boolean {
-  return !turno && ativo !== "geral";
 }
 
 // URL da grade depois de uma mudança. A base são os filtros JÁ NORMALIZADOS,
@@ -525,7 +511,6 @@ export function urlDaGrade(
   if (filtros.dia) valores.dia = filtros.dia;
   if (filtros.turno) valores.turno = filtros.turno;
   if (filtros.momento !== undefined) valores.momento = String(filtros.momento);
-  if (filtros.musica) valores.musica = filtros.musica;
   if (filtros.evento) valores.evento = String(filtros.evento);
   if (filtros.album) valores.album = String(filtros.album);
   if (preservados.pagina) valores.pagina = preservados.pagina;
@@ -534,7 +519,7 @@ export function urlDaGrade(
     if (valor === null) delete valores[chave];
     else valores[chave] = valor;
   }
-  const ordem = ["dia", "turno", "momento", "musica", "evento", "album", "pagina", "foto"];
+  const ordem = ["dia", "turno", "momento", "evento", "album", "pagina", "foto"];
   const q = new URLSearchParams();
   for (const chave of ordem) {
     if (valores[chave] !== undefined) q.set(chave, valores[chave]);
@@ -546,10 +531,10 @@ export function urlDaGrade(
   return s ? `${caminho}?${s}` : caminho;
 }
 
-// Chips do grupo Turno: só com um dia ligado; os turnos do dia que têm foto e,
-// sempre, o turno ativo (para poder ser tirado), na ordem Manhã, Tarde, Noite.
-// Só turnos que o dia tem: no dia 1, só Noite.
-export function turnosDosChips(
+// Os turnos da faixa: só com um dia ligado; os do dia que têm foto e, sempre, o
+// turno ativo (para poder ser tirado), na ordem Manhã, Tarde, Noite. Só turnos
+// que o dia tem: no dia 1, só Noite. Se há faixa, quem diz é temFaixaDeTurnos.
+export function turnosDaFaixa(
   dia: OrdinalDia | undefined,
   comFoto: Turno[],
   ativo: Turno | undefined,
@@ -560,7 +545,7 @@ export function turnosDosChips(
 
 // ---------------------------------------------------------------------------
 // O voltar do navegador (decisão do Pedro em 21/12/2026): abrir uma foto pela
-// grade é o único passo novo no histórico, e fechar desfaz esse passo. Chip,
+// grade é o único passo novo no histórico, e fechar desfaz esse passo. Aba,
 // página, Anterior, Próxima, setas e swipe trocam a URL no lugar. Assim, sem
 // foto aberta, voltar leva à tela de onde a pessoa veio, por mais cliques que
 // ela tenha dado na grade.

@@ -6,11 +6,14 @@ import {
   Outlet,
   Scripts,
   ScrollRestoration,
+  useMatches,
+  useRouteError,
 } from "react-router";
 
 import type { Route } from "./+types/root";
 import "./app.css";
 import fonte from "./fontes/baloo-2-latin-variavel.woff2?url";
+import { COR_DO_FUNDO, fundoDaPagina } from "./lib/fundos";
 
 // O mesmo endereço que o @font-face do app.css usa: a fonte é pedida junto com a
 // página, e não só depois de o CSS chegar.
@@ -19,11 +22,16 @@ export const links: Route.LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  // o fundo da página, a cor de tudo o que está sobre ele (app.css) e a da faixa do
+  // navegador, que no Android vem da tag. O meta das rotas não serve: o da filha
+  // substitui o da mãe
+  const fundo = fundoDaPagina(useMatches(), Boolean(useRouteError()));
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" data-fundo={fundo}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content={COR_DO_FUNDO[fundo]} />
         <Meta />
         <Links />
       </head>

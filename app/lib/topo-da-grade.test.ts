@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { diasDoRetiro } from "./galeria";
-import { tituloDaAba, topoDaGrade, type DadosDoTopo } from "./topo-da-grade";
+import { diasDoRetiro, type FiltrosGrade } from "./galeria";
+import { numeroDaGrade, semFoto, tituloDaPagina } from "./topo-da-grade";
 
 const DIAS = diasDoRetiro({
   data_pre: "2099-09-19",
@@ -9,145 +9,146 @@ const DIAS = diasDoRetiro({
   data_dia3: "2099-09-27",
 });
 
-const dados = (sobrescrever: Partial<DadosDoTopo> = {}): DadosDoTopo => ({
-  filtros: {},
-  dias: DIAS,
-  momento: null,
-  musicas: ["Canção A", "Canção B"],
-  eventos: [{ id: 5, nome: "Ação social", data: "2099-08-23" }],
-  albuns: [
-    { id: 8, nome: "Anjos", grupo: "Equipes", cor: "#7f2639" },
-    { id: 9, nome: "Instagramáveis", grupo: null, cor: null },
-  ],
-  fotos: 0,
-  videos: 0,
-  pagina: 1,
-  paginas: 1,
-  ...sobrescrever,
+describe("numeroDaGrade: o número é o título", () => {
+  test("dada cada linha da tabela, então o número, a palavra ao lado e a linha de baixo são os da tabela, no singular e no plural", () => {
+    const tabela: [number, number, string, string, string][] = [
+      [182, 7, "182", "fotos", "e 7 vídeos"],
+      [12, 1, "12", "fotos", "e 1 vídeo"],
+      [1, 0, "1", "foto", ""],
+      [0, 4, "4", "vídeos", ""],
+      [0, 1, "1", "vídeo", ""],
+      [4312, 63, "4.312", "fotos", "e 63 vídeos"],
+      [4312, 1063, "4.312", "fotos", "e 1.063 vídeos"],
+      [0, 0, "0", "fotos", ""],
+    ];
+    for (const [fotos, videos, numero, palavra, resto] of tabela) {
+      expect(numeroDaGrade(fotos, videos)).toMatchObject({ numero, palavra, resto });
+    }
+  });
+
+  // O tamanho sai pronto do servidor, como conta de CSS. Aqui ela é resolvida com
+  // a largura da tela, como o navegador faz.
+  const tamanhoEm = (tela: number, fotos: number, videos: number) => {
+    const { tamanho } = numeroDaGrade(fotos, videos);
+    const conta = tamanho.match(
+      /^min\((\d+)px, \(100vw - ([\d.]+)px\) \/ ([\d.]+)\)$/,
+    );
+    if (!conta) throw new Error(`conta fora da forma: ${tamanho}`);
+    const [maximo, legenda, algarismos] = conta.slice(1).map(Number);
+    return Math.min(maximo, (tela - legenda) / algarismos).toFixed(1);
+  };
+
+  test("dada cada linha da tabela de tamanhos, então a conta dá o tamanho da tabela em 390 e em 360px", () => {
+    const tabela: [number, number, string, string][] = [
+      [182, 7, "122.0", "122.0"],
+      [888, 88, "122.0", "105.0"],
+      [4312, 63, "88.0", "86.5"],
+      [10482, 88, "77.3", "66.3"],
+    ];
+    for (const [fotos, videos, em390, em360] of tabela) {
+      expect(tamanhoEm(390, fotos, videos)).toBe(em390);
+      expect(tamanhoEm(360, fotos, videos)).toBe(em360);
+    }
+  });
+
+  test("dados todos os algarismos, o ponto e as quatro palavras, então a conta leva a largura medida de cada um", () => {
+    // as contas do protótipo aprovado, inteiras; juntas, passam pelas 28 larguras
+    const tabela: [number, number, string][] = [
+      [1, 0, "min(122px, (100vw - 113.2px) / 0.36)"],
+      [0, 1, "min(122px, (100vw - 127.8px) / 0.36)"],
+      [0, 4, "min(122px, (100vw - 140.7px) / 0.57)"],
+      [888, 50, "min(122px, (100vw - 192.8px) / 1.59)"],
+      [5679, 0, "min(88px, (100vw - 119.0px) / 2.21)"],
+      [9705, 1, "min(88px, (100vw - 149.0px) / 2.26)"],
+      [12345, 12497, "min(88px, (100vw - 214.8px) / 2.61)"],
+    ];
+    for (const [fotos, videos, tamanho] of tabela) {
+      expect(numeroDaGrade(fotos, videos).tamanho).toBe(tamanho);
+    }
+  });
+
+  test("dadas 999 e 1.000 fotos, então o máximo é 122 e 88px, e só a segunda é de milhar", () => {
+    // numa tela larga, em que o bloco cabe inteiro
+    expect(tamanhoEm(1366, 999, 0)).toBe("122.0");
+    expect(numeroDaGrade(999, 0).mil).toBe(false);
+    expect(tamanhoEm(1366, 1000, 0)).toBe("88.0");
+    expect(numeroDaGrade(1000, 0).mil).toBe(true);
+    // quem manda é o número mostrado, e não a soma dos dois
+    expect(numeroDaGrade(999, 1000).mil).toBe(false);
+    expect(numeroDaGrade(0, 1000).mil).toBe(true);
+  });
 });
 
-// Cada linha da tabela vale com e sem vídeo, com uma e com várias páginas, e
-// sem foto: a contagem fecha a linha, e linha vazia não aparece.
-function esperarTopo(entrada: Partial<DadosDoTopo>, titulo: string, antes: string) {
-  const com = antes ? `${antes} · ` : "";
-  const contagens: [Partial<DadosDoTopo>, string][] = [
-    [{ fotos: 12, videos: 2 }, `${com}12 fotos e 2 vídeos`],
-    [{ fotos: 1 }, `${com}1 foto`],
-    [{ videos: 3 }, `${com}3 vídeos`],
-    [
-      { fotos: 1340, videos: 9, pagina: 2, paginas: 12 },
-      `${com}1.340 fotos e 9 vídeos · página 2 de 12`,
-    ],
-    [{ fotos: 0, videos: 0 }, antes],
-  ];
-  for (const [contagem, linha] of contagens) {
-    const topo = topoDaGrade(dados({ ...entrada, ...contagem }));
-    expect({ titulo: topo.titulo, linha: topo.linha }).toEqual({ titulo, linha });
-  }
-}
+describe("numeroDaGrade: o que o leitor de tela ouve", () => {
+  test("dada qualquer contagem, então é uma frase só, com os espaços", () => {
+    expect(numeroDaGrade(182, 7).frase).toBe("182 fotos e 7 vídeos");
+    expect(numeroDaGrade(1, 0).frase).toBe("1 foto");
+    expect(numeroDaGrade(0, 4).frase).toBe("4 vídeos");
+    expect(numeroDaGrade(0, 0).frase).toBe("0 fotos");
+    expect(numeroDaGrade(4312, 1).frase).toBe("4.312 fotos e 1 vídeo");
+  });
+});
 
-describe("topoDaGrade: o que a pessoa está vendo", () => {
-  test("dado nenhum filtro, então Todas as fotos e só a contagem", () => {
-    esperarTopo({}, "Todas as fotos", "");
+describe("semFoto: a frase da página sem foto", () => {
+  test("dado só o dia, então a frase usa o nome da aba dele", () => {
+    expect(semFoto({ dia: "dia-1" }, DIAS)).toEqual({
+      frase: "Sexta ainda não tem fotos.",
+      verTodas: true,
+    });
+    expect(semFoto({ dia: "pre" }, DIAS).frase).toBe("Pré-retiro ainda não tem fotos.");
   });
 
-  test("dado um dia, então o nome público dele", () => {
-    esperarTopo({ filtros: { dia: "dia-2" } }, "Sábado", "");
-    esperarTopo({ filtros: { dia: "pre" } }, "Pré-retiro", "");
+  test("dado um turno, um álbum, um evento ou o Geral, então a frase é Nenhuma foto aqui.", () => {
+    const aqui = { frase: "Nenhuma foto aqui.", verTodas: true };
+    expect(semFoto({ dia: "dia-2", turno: "noite" }, DIAS)).toEqual(aqui);
+    expect(semFoto({ album: 8 }, DIAS)).toEqual(aqui);
+    expect(semFoto({ evento: 5 }, DIAS)).toEqual(aqui);
+    expect(semFoto({ momento: "geral" }, DIAS)).toEqual(aqui);
   });
 
-  test("dado um dia com turno, então o turno por extenso, também no pré-retiro", () => {
-    esperarTopo({ filtros: { dia: "dia-2", turno: "manha" } }, "Sábado de manhã", "");
-    esperarTopo({ filtros: { dia: "dia-2", turno: "tarde" } }, "Sábado à tarde", "");
-    esperarTopo({ filtros: { dia: "dia-2", turno: "noite" } }, "Sábado à noite", "");
-    esperarTopo({ filtros: { dia: "pre", turno: "tarde" } }, "Pré-retiro à tarde", "");
+  test("dado um retiro com todas as fotos em álbum exclusivo, sem filtro, então a frase é a mesma, sem o botão, que não levaria a lugar nenhum", () => {
+    expect(semFoto({}, DIAS)).toEqual({ frase: "Nenhuma foto aqui.", verTodas: false });
   });
+});
 
-  test("dado um momento, então o nome dele e, embaixo, o dia com o turno do próprio momento, com o filtro de turno ligado ou não", () => {
-    const momento = { nome: "Momento A", turno: "noite" as const };
-    esperarTopo({ filtros: { dia: "dia-2", momento: 7 }, momento }, "Momento A", "Sábado à noite");
-    esperarTopo(
-      { filtros: { dia: "dia-2", turno: "noite", momento: 7 }, momento },
-      "Momento A",
-      "Sábado à noite",
-    );
-  });
-
-  test("dado um momento sem dia lógico, então só o nome dele", () => {
-    esperarTopo({ filtros: { momento: 7 }, momento: { nome: "Momento solto", turno: null } }, "Momento solto", "");
-  });
-
-  test("dado o Geral, então Geral e, embaixo, o dia, se houver", () => {
-    esperarTopo({ filtros: { momento: "geral" } }, "Geral", "");
-    esperarTopo({ filtros: { dia: "dia-2", momento: "geral" } }, "Geral", "Sábado");
-  });
-
-  test("dada uma música, então o nome dela e, embaixo, Música com o dia e o turno, se houver", () => {
-    esperarTopo({ filtros: { musica: "Canção A" } }, "Canção A", "Música");
-    esperarTopo({ filtros: { dia: "dia-2", musica: "Canção A" } }, "Canção A", "Música · Sábado");
-    esperarTopo(
-      { filtros: { dia: "dia-2", turno: "noite", musica: "Canção A" } },
-      "Canção A",
-      "Música · Sábado à noite",
-    );
-  });
-
-  test("dado um momento ou o Geral com música, então a linha acrescenta Música: e o nome dela", () => {
-    esperarTopo(
+describe("tituloDaPagina: o <title> diz o filtro, o retiro e o grupo", () => {
+  const titulo = (filtros: FiltrosGrade) =>
+    tituloDaPagina(
       {
-        filtros: { dia: "dia-2", momento: 7, musica: "Canção A" },
-        momento: { nome: "Momento A", turno: "noite" },
+        filtros,
+        dias: DIAS,
+        momentos: [{ id: 7, nome: "Momento A" }],
+        eventos: [{ id: 5, nome: "Ação social" }],
+        albuns: [{ id: 8, nome: "Anjos" }],
       },
-      "Momento A",
-      "Sábado à noite · Música: Canção A",
+      "99 Recomeçar",
     );
-    esperarTopo(
-      { filtros: { momento: "geral", musica: "Canção B" } },
-      "Geral",
-      "Música: Canção B",
-    );
+
+  test("dado nenhum filtro, então Todas as fotos", () => {
+    expect(titulo({})).toBe("Todas as fotos | 99 Recomeçar | Grupo Recomeçar");
   });
 
-  test("dada uma música que nenhuma foto pública tem, então Fotos, e o texto da URL não aparece", () => {
-    esperarTopo({ filtros: { musica: "texto posto no link" } }, "Fotos", "");
-    esperarTopo({ filtros: { dia: "dia-2", musica: "texto posto no link" } }, "Fotos", "");
-    esperarTopo(
-      {
-        filtros: { dia: "dia-2", momento: 7, musica: "texto posto no link" },
-        momento: { nome: "Momento A", turno: "noite" },
-      },
-      "Momento A",
-      "Sábado à noite",
-    );
+  test("dado cada filtro, então o nome dele", () => {
+    const tabela: [FiltrosGrade, string][] = [
+      [{ dia: "dia-2" }, "Sábado"],
+      [{ dia: "pre" }, "Pré-retiro"],
+      [{ dia: "dia-2", turno: "manha" }, "Sábado de manhã"],
+      [{ dia: "dia-2", turno: "tarde" }, "Sábado à tarde"],
+      [{ dia: "dia-2", turno: "noite" }, "Sábado à noite"],
+      [{ dia: "dia-2", momento: 7 }, "Momento A"],
+      [{ dia: "dia-2", turno: "noite", momento: 7 }, "Momento A"],
+      [{ momento: 7 }, "Momento A"],
+      [{ momento: "geral" }, "Geral"],
+      [{ evento: 5 }, "Ação social"],
+      [{ album: 8 }, "Anjos"],
+    ];
+    for (const [filtros, nome] of tabela) {
+      expect(titulo(filtros)).toBe(`${nome} | 99 Recomeçar | Grupo Recomeçar`);
+    }
   });
 
-  test("dado um evento, então o nome dele e, embaixo, Preparação e a data; evento que não existe é Fotos", () => {
-    esperarTopo({ filtros: { evento: 5 } }, "Ação social", "Preparação · 23 de agosto de 2099");
-    esperarTopo({ filtros: { evento: 404 } }, "Fotos", "");
-  });
-
-  test("dado um álbum, então o nome dele e, embaixo, o grupo, se houver; álbum que não existe é Fotos", () => {
-    esperarTopo({ filtros: { album: 8 } }, "Anjos", "Equipes");
-    esperarTopo({ filtros: { album: 9 } }, "Instagramáveis", "");
-    esperarTopo({ filtros: { album: 404 } }, "Fotos", "");
-  });
-
-  test("dado um álbum, então o título leva o coração na cor dele, também quando é sem cor; os outros filtros não levam", () => {
-    expect(topoDaGrade(dados({ filtros: { album: 8 } })).coracao).toEqual({ cor: "#7f2639" });
-    expect(topoDaGrade(dados({ filtros: { album: 9 } })).coracao).toEqual({ cor: null });
-    expect(topoDaGrade(dados({ filtros: { album: 404 } })).coracao).toBeNull();
-    expect(topoDaGrade(dados({ filtros: { dia: "dia-2" } })).coracao).toBeNull();
-  });
-
-  test("dado o h1 de qualquer linha da tabela, então o título da aba é ele, o retiro e o grupo, separados por barra", () => {
-    const { titulo } = topoDaGrade(
-      dados({
-        filtros: { dia: "dia-2", momento: 7 },
-        momento: { nome: "Momento A", turno: "noite" },
-      }),
-    );
-    expect(tituloDaAba(titulo, "99º Recomeçar")).toBe(
-      "Momento A | 99º Recomeçar | Grupo Recomeçar",
-    );
+  test("dado um álbum ou um evento sem foto pública, ou que não existe, então Fotos: o nome dele não sai", () => {
+    expect(titulo({ album: 404 })).toBe("Fotos | 99 Recomeçar | Grupo Recomeçar");
+    expect(titulo({ evento: 404 })).toBe("Fotos | 99 Recomeçar | Grupo Recomeçar");
   });
 });

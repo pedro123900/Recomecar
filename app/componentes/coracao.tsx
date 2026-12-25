@@ -9,12 +9,13 @@ const VAZADO =
 
 // Coração dos álbuns. A cor vem do DADO cor do álbum (exceção decidida à
 // disciplina de tokens, como a cor do card de edição), e o contorno, que a mantém
-// à vista no fundo, sai de contornoDoCoracao. Sem cor, só o vazado, na cor do
-// texto. Emoji na interface é proibido: este componente é o substituto do
-// coração que a Holly digitava no Drive.
+// à vista no fundo, sai de contornoDoCoracao: a regra do branco vale nas páginas
+// claras, que são todas as que têm coração, e a do azul, só dentro de uma peça azul.
+// Sem cor, só o vazado, na cor do texto. Emoji na interface é proibido: este
+// componente é o substituto do coração que a Holly digitava no Drive.
 export function Coracao({
   cor,
-  fundo = "azul",
+  fundo = "branco",
   tamanho = "1em",
 }: {
   cor: string | null;

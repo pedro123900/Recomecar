@@ -17,27 +17,56 @@
 
 :root {
   /* base */
-  --azul: #002860; /* exclusivamente fundo — nunca texto ou ação */
+  --azul: #002860; /* a cor do site: a tinta das páginas claras, e o fundo da home e da página Retiros */
   --branco: #ffffff;
   --preto: #000000;
+  --nuvem: #eaf1f8; /* o fundo das páginas claras */
 
-  /* semânticos */
-  --pagina-fundo: var(--azul);
-  --balao-fundo: var(--branco); /* balão: texto sobre nuvem/área clara */
-  --superficie-fundo: var(--branco); /* chip ligado, botão cheio, cartões e painéis que não são balão */
-  --texto-sobre-azul: var(--branco);
-  --texto-sobre-balao: var(--preto);
-  --texto-sobre-superficie: var(--preto);
-  --acao-sobre-azul: var(--branco);
-  --acao-sobre-balao: var(--preto);
-  --acao-sobre-superficie: var(--preto);
-  --foto-espera: var(--branco); /* fantasma da foto que ainda não chegou: de 8% a 17% de opacidade */
+  /* iguais em qualquer fundo */
+  --superficie: var(--branco); /* a área das fotos, painel e janela */
+  --linha: #cfdbe7;
+  --aba-solta: #dae5f2;
+  --aba-aberta: #bfd7f1; /* a aba só aberta, que ainda não filtra */
+  --fio-da-foto: rgba(0, 24, 64, 0.12); /* por dentro da foto: a quase branca não some no branco */
 }
 
+/* Os três fundos do site (DESIGN.md, "Tokens"). Cada um troca o valor dos mesmos
+   nomes, e o componente não precisa saber em qual está. Quem diz o fundo é a rota
+   (lib/fundos.ts), e o root.tsx o põe no <html>. Dentro de uma peça azul, como a aba
+   ligada e a marca de vídeo, a letra é --branco direto, em qualquer página. */
+:root,
+[data-fundo="claro"] {
+  --fundo: var(--nuvem);
+  --letra: var(--azul); /* texto, link, ícone, contorno e anel de foco */
+  --letra-secundaria: #3e5471;
+  --botao-cheio: var(--azul);
+  --letra-no-botao-cheio: var(--branco);
+  --fantasma: var(--azul); /* a foto que ainda não chegou: de 8% a 17% de opacidade */
+}
+
+/* a home e a página Retiros ainda não têm botão cheio nem foto */
+[data-fundo="azul"] {
+  --fundo: var(--azul);
+  --letra: var(--branco);
+  --letra-secundaria: var(--branco);
+}
+
+/* a foto aberta e, enquanto ela está aberta, a página atrás dela */
+[data-fundo="preto"],
+.aberta {
+  --fundo: var(--preto);
+  --letra: var(--branco);
+  --letra-secundaria: var(--branco);
+  --botao-cheio: var(--branco);
+  --letra-no-botao-cheio: var(--preto);
+  --fantasma: var(--branco);
+}
+
+/* os dois na mesma cor: é daqui que o Safari do iOS 26 tira a cor da faixa dele */
 html,
 body {
-  background: var(--pagina-fundo);
-  color: var(--texto-sobre-azul);
+  background: var(--fundo);
+  color: var(--letra);
 }
 
 body {
@@ -45,26 +74,31 @@ body {
 }
 
 /* O que é global: a cor e o sublinhado do link, e o anel de foco. Fica na camada
-   base para as classes abaixo e as utilities poderem mudar. Botão e chip nunca
-   entram aqui: o admin só troca de fonte.
+   base para as classes abaixo e as utilities poderem mudar. Botão nunca entra
+   aqui: o admin só muda de fonte e de cor.
    A espessura do sublinhado vai sempre à parte: antes do 26.2, o Safari não
    entende "underline 1px" e ficaria sem sublinhado nenhum. */
 @layer base {
   a {
-    color: var(--acao-sobre-azul);
+    color: var(--letra);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 4px;
   }
 
   :focus-visible {
-    outline: 2px solid var(--acao-sobre-azul);
+    outline: 2px solid var(--letra);
     outline-offset: 2px;
   }
 
-  /* as janelas do admin são brancas: o anel branco sumiria */
-  dialog :focus-visible {
-    outline-color: var(--acao-sobre-superficie);
+  /* o texto de exemplo do campo: na metade da opacidade do Tailwind, some no claro */
+  ::placeholder {
+    color: var(--letra-secundaria);
+  }
+
+  dialog {
+    background: var(--superficie);
+    color: var(--letra);
   }
 
   @media (hover: hover) {
@@ -77,14 +111,16 @@ body {
 @layer components {
   /* ---------- link de voltar: o ícone e o nome do destino sublinhado ----------
      Vai por cima do título: as letras da Baloo 2 passam da altura da linha delas
-     e tomariam uns 10px dos 44px do toque. */
+     e tomariam uma parte dos 44px do toque. */
   .voltar {
     position: relative;
+    z-index: 1;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-height: 44px;
     margin-left: -2px;
+    font-weight: 600;
     text-decoration: none;
   }
 
@@ -101,20 +137,29 @@ body {
     justify-content: center;
     gap: 8px;
     height: 48px;
-    padding: 0 20px;
-    border: 1px solid var(--acao-sobre-azul);
+    padding: 0 18px;
+    border: 1.5px solid;
     border-radius: 99px;
-    color: var(--acao-sobre-azul);
+    color: var(--letra);
     font-size: 16px;
     font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
   }
 
+  @media (min-width: 768px) {
+    .botao {
+      padding: 0 20px;
+      font-size: 17px;
+    }
+  }
+
   /* só a ação principal, no máximo um por tela */
   .botao-cheio {
-    background: var(--superficie-fundo);
-    color: var(--acao-sobre-superficie);
+    border-color: var(--botao-cheio);
+    background: var(--botao-cheio);
+    color: var(--letra-no-botao-cheio);
+    font-size: 16px;
   }
 
   /* só o ícone, com o nome no aria-label */
@@ -124,113 +169,392 @@ body {
     padding: 0;
   }
 
-  /* ---------- página de conteúdo: o topo ---------- */
+  /* ---------- página de fotos ----------
+     Ocupa pelo menos a tela: com poucas fotos num monitor alto, a área branca cresce
+     e o céu encosta no fim. Quem tem a altura da tela é o body, porque o menu fica
+     fora da .pagina. */
+  body:has(.pagina) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .pagina,
+  .pagina-dentro {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
   .pagina {
+    --margem: 24px;
     line-height: 1.35;
   }
 
   .topo {
-    padding: 8px 16px 0;
+    padding: 10px var(--margem) 0;
   }
 
-  .titulo {
+  .topo .voltar {
+    margin-left: 0;
+  }
+
+  /* O número é o título. O bloco tem sempre 94px, e as abas não pulam quando ele muda.
+     --numero, o tamanho do número, vem pronto do servidor (numeroDaGrade). O respiro
+     embaixo dele o deixa na linha de base da legenda em qualquer tamanho. */
+  .numero {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 32px;
+    align-items: flex-end;
+    gap: 12px;
+    height: 94px;
+    margin-top: 8px;
+  }
+
+  .numero-algarismos {
+    margin-left: -4px;
+    padding-bottom: calc((122px - var(--numero)) * 0.066);
+    font-size: var(--numero);
     font-weight: 800;
-    line-height: 1.08;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
+    letter-spacing: -0.035em;
+    line-height: 0.7705;
   }
 
-  .subtitulo {
-    margin-top: 4px;
+  .numero-legenda {
+    padding-bottom: 6px;
+    font-size: 27px;
+    font-weight: 700;
+    line-height: 29px;
+    white-space: nowrap;
   }
 
-  /* ---------- filtros ----------
-     O chip desenhado tem 36px, e a área de toque, 44px. Por isso a linha também
-     tem 44px, com 4px de respiro em cima e embaixo: overflow-x corta o que passa
-     dela, e sem o respiro o alvo voltaria a 36px e a linha ainda rolaria 4px na
-     vertical. */
-  .filtros {
-    display: flex;
-    flex-direction: column;
-    margin-top: 10px;
+  .numero[data-mil] .numero-legenda {
+    font-size: 24px;
+    line-height: 26px;
   }
 
-  .filtros-linha {
-    position: relative; /* é dela que o offsetLeft do chip é medido */
-    overflow-x: auto;
-    padding: 4px 16px;
-    scroll-padding-inline: 16px;
+  .numero-legenda span {
+    display: block;
+    color: var(--letra-secundaria);
+    font-weight: 500;
+  }
+
+  /* retiro sem foto nenhuma: a frase é o título */
+  .titulo-vazio {
+    margin: 18px 0 34px;
+    font-size: 50px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 50px;
+  }
+
+  /* A espera da troca de aba: o que ainda é do filtro de antes só fica claro se a
+     resposta passar de 300ms. */
+  .troca {
+    transition: opacity 150ms linear;
+  }
+
+  .troca[data-esperando] {
+    opacity: 0.4;
+    transition-delay: 300ms;
+  }
+
+  /* ---------- abas ----------
+     Uma dentro da outra: a do dia se junta à faixa dos turnos, e a do turno, à área
+     branca, onde estão os momentos e as fotos. Azul cheio está filtrando; azul claro
+     está só aberta. --peca é a cor de cada uma, que os pés repetem. */
+  .abas-lugar {
+    margin-top: 34px;
+  }
+
+  .abas-dias,
+  .abas-linha {
+    position: relative; /* é dela que o offsetLeft do escolhido é medido */
+    overflow: auto hidden;
+    overscroll-behavior-x: contain; /* no Chrome, puxar além do começo voltaria no histórico */
     scrollbar-width: none;
   }
 
-  .filtros-linha::-webkit-scrollbar {
+  .abas-dias::-webkit-scrollbar,
+  .abas-linha::-webkit-scrollbar {
     display: none;
   }
 
-  .filtros-linha ul {
-    display: flex;
-    gap: 8px;
-    width: max-content;
-    padding-right: 16px;
+  /* A aba ligada desce 1px sobre a faixa, senão aparece um fio claro entre as duas com
+     a tela em zoom. Como overflow corta o que passa da caixa, a linha tem 53px: os 52
+     da aba e esse 1, que entra na faixa. */
+  .abas-dias {
+    z-index: 1;
+    margin-bottom: -1px;
   }
 
-  .chip {
+  .abas-dias ul {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    width: max-content;
+    min-width: 100%;
+    height: 53px;
+    padding: 0 12px 1px;
+  }
+
+  /* até quatro abas dividem a largura da tela */
+  .abas-dias li {
+    flex: 1 0 auto;
+  }
+
+  .aba {
     position: relative;
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 14px;
-    border: 1px solid var(--acao-sobre-azul);
-    border-radius: 99px;
-    color: var(--acao-sobre-azul);
-    font-size: 15px;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    height: 46px;
+    padding: 0 12px;
+    border-radius: 12px 12px 0 0;
+    background: var(--peca);
+    font-size: 17px;
     font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    --peca: var(--aba-solta);
+  }
+
+  .aba[data-estado="so-aberta"],
+  .aba[data-estado="filtra"] {
+    z-index: 1;
+    height: 52px;
+    font-weight: 700;
+  }
+
+  .aba[data-estado="so-aberta"] {
+    padding: 0 14px;
+    --peca: var(--aba-aberta);
+  }
+
+  .aba[data-estado="filtra"] {
+    padding: 0 12px 0 14px;
+    color: var(--branco);
+    --peca: var(--azul);
+  }
+
+  /* os pés: as duas curvas que juntam a aba com o que está embaixo dela. O gradiente é só
+     o jeito de recortar a curva: a borda é dura, de uma cor só, sem passagem de tom. */
+  .com-pes {
+    margin-bottom: -1px;
+  }
+
+  .com-pes::before,
+  .com-pes::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: var(--pe);
+    height: var(--pe);
+    pointer-events: none; /* ele passa por cima do canto da aba vizinha */
+  }
+
+  .com-pes::before {
+    right: 100%;
+    background: radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--pe) - 0.5px),
+      var(--peca) var(--pe)
+    );
+  }
+
+  .com-pes::after {
+    left: 100%;
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--pe) - 0.5px),
+      var(--peca) var(--pe)
+    );
+  }
+
+  .aba.com-pes {
+    height: 53px;
+    --pe: 12px;
+  }
+
+  /* a faixa: os turnos do dia, ou as opções de Extras */
+  .faixa {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 54px;
+    padding: 0 9px;
+    background: var(--azul);
+    color: var(--branco);
+  }
+
+  .faixa[data-estado="so-aberta"] {
+    background: var(--aba-aberta);
+    color: var(--letra);
+  }
+
+  .opcao {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 44px;
+    padding: 0 15px;
+    border-radius: 10px 10px 0 0;
+    color: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .opcao.com-pes {
+    z-index: 1;
+    height: 45px;
+    background: var(--peca);
+    color: var(--letra);
+    font-weight: 700;
+    --pe: 10px;
+    --peca: var(--superficie);
+  }
+
+  .opcao[data-estado="filtra"] {
+    padding-right: 12px;
+  }
+
+  /* dia sem faixa: um fio no lugar dela liga a aba ao que vem embaixo */
+  .abas-fio {
+    height: 6px;
+    background: var(--azul);
+  }
+
+  /* a linha de baixo: o alvo do toque tem 44px, e a pílula desenhada, 36 */
+  .abas-linha {
+    padding: 7px 0;
+    background: var(--superficie);
+  }
+
+  .abas-linha ul {
+    display: flex;
+    gap: 4px;
+    width: max-content;
+    padding: 0 14px;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    min-width: 44px; /* nome de até três letras */
+    height: 44px;
+    font-size: 16px;
+    line-height: 1;
     text-decoration: none;
     white-space: nowrap;
   }
 
-  .chip::after {
+  .pilula {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 99px;
+  }
+
+  .item[data-estado="filtra"] {
+    color: var(--branco);
+    font-weight: 700;
+  }
+
+  .item[data-estado="filtra"] .pilula {
+    max-width: calc(100vw - 28px);
+    padding: 0 12px 0 14px;
+    background: var(--azul);
+  }
+
+  .item[data-estado="filtra"] .pilula-com-coracao {
+    padding-left: 12px;
+  }
+
+  /* nome comprido não quebra: ganha reticências, com o X à vista */
+  .pilula .nome {
+    overflow: hidden;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+  }
+
+  /* por dentro nas abas e na faixa, na cor da letra de cada uma; na linha de baixo, em
+     volta da pílula, e azul mesmo quando a letra dela é branca */
+  .aba:focus-visible,
+  .opcao:focus-visible {
+    outline-color: currentColor;
+    outline-offset: -5px;
+  }
+
+  .item:focus-visible {
+    outline: none;
+  }
+
+  .item:focus-visible .pilula {
+    outline: 2px solid var(--azul);
+    outline-offset: 2px;
+  }
+
+  /* as abas que voltam ao alto quando a pessoa sobe (abas-que-voltam.ts): o sticky
+     guarda o lugar delas na página, e nada pula */
+  .abas[data-presas] {
+    position: sticky;
+    top: 6px;
+    z-index: 3;
+    background: var(--fundo);
+    box-shadow: 0 1px 0 var(--linha);
+  }
+
+  /* O respiro de cima tem 6px, e aqui há 1 a mais, que fica fora da tela: em parte dos
+     Androids o arredondamento o desceria, e a foto de trás apareceria num fio. */
+  .abas[data-presas]::before {
     content: "";
     position: absolute;
-    inset: -5px;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 7px;
+    background: var(--fundo);
   }
 
-  .chip-ligado {
-    padding-right: 11px;
-    background: var(--superficie-fundo);
-    color: var(--acao-sobre-superficie);
+  /* quatro abas cabem em 360px com qualquer uma ligada. Cinco não cabem: a linha rola,
+     e a última aparece cortada no meio do nome, para mostrar que há mais. */
+  @media (max-width: 767px) {
+    .abas-dias-cinco li {
+      flex: none;
+    }
+
+    .abas-dias-cinco .aba[data-estado="solta"] {
+      padding: 0 11px;
+    }
   }
 
-  .filtros-grupos {
-    display: flex;
-    gap: 22px;
-    padding: 2px 16px;
-  }
+  @media (max-width: 374px) {
+    .abas-dias-cinco .aba[data-estado="solta"] {
+      padding: 0 17px;
+    }
 
-  .filtros-grupos button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 1;
-    cursor: pointer;
-  }
+    .abas-dias:not(.abas-dias-cinco) .aba {
+      padding: 0 10px;
+    }
 
-  .filtros-grupos button span {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 4px;
-  }
+    .abas-dias:not(.abas-dias-cinco) .aba[data-estado="so-aberta"] {
+      padding: 0 12px;
+    }
 
-  .filtros-grupos [aria-expanded="true"] svg {
-    transform: rotate(180deg);
+    .abas-dias:not(.abas-dias-cinco) .aba[data-estado="filtra"] {
+      padding: 0 10px 0 12px;
+    }
   }
 
   /* ---------- grade em fileiras ----------
@@ -246,9 +570,12 @@ body {
     margin-top: 12px;
   }
 
+  /* a proporção é do item, e a miniatura o preenche: assim as fotos da fileira terminam
+     todas no mesmo pixel */
   .grade > li {
     flex: calc(var(--r) * 100) 1 calc(var(--r) * var(--alt));
     min-width: 0;
+    aspect-ratio: var(--r);
   }
 
   /* ocupa o resto da última fileira, para ela não esticar */
@@ -275,7 +602,8 @@ body {
   .miniatura {
     position: relative;
     display: block;
-    aspect-ratio: var(--r);
+    height: 100%;
+    overflow: hidden; /* a marca de um vídeo longo não alarga a página */
   }
 
   .miniatura img {
@@ -283,6 +611,8 @@ body {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    outline: 1px solid var(--fio-da-foto);
+    outline-offset: -1px;
   }
 
   /* em cima de foto, o anel branco sozinho some numa foto clara */
@@ -307,7 +637,7 @@ body {
     content: "";
     position: absolute;
     inset: 0;
-    background: var(--foto-espera);
+    background: var(--fantasma);
     opacity: 0.12;
     animation: respira 2.4s ease-in-out infinite;
   }
@@ -340,11 +670,12 @@ body {
     line-height: 1.25;
   }
 
-  /* ---------- marca de vídeo ---------- */
+  /* ---------- marca de vídeo ----------
+     Na miniatura mais estreita, a de um vídeo em pé em 320px, ela encosta na borda. */
   .selo {
     position: absolute;
     bottom: 6px;
-    left: 6px;
+    left: clamp(1px, 100% - 60px, 6px);
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -352,7 +683,7 @@ body {
     padding: 0 8px 0 7px;
     border-radius: 99px;
     background: var(--azul);
-    color: var(--texto-sobre-azul);
+    color: var(--branco);
     font-size: 13px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -364,49 +695,126 @@ body {
     padding: 0 7px;
   }
 
-  /* ---------- página da grade: em volta das fotos ---------- */
-  .fotos {
-    margin-top: 8px;
+  /* ---------- a área branca: fotos e páginas ---------- */
+  .branco {
+    flex: 1 0 auto;
+    background: var(--superficie);
   }
 
   .fotos > .grade {
     margin-top: 0;
   }
 
+  /* sem a linha de baixo, um respiro igual ao que há entre as fotos */
+  .sem-linha {
+    margin-top: 4px;
+  }
+
   .paginas {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: 8px;
-    padding: 20px 16px 32px;
-  }
-
-  .paginas > :last-child {
-    justify-self: end;
+    padding: 22px var(--margem) 6px;
+    white-space: nowrap;
   }
 
   .paginas > :first-child {
     justify-self: start;
   }
 
-  /* nas telas mais estreitas os dois botões e a contagem não caberiam na linha */
-  @media (max-width: 359px) {
+  .paginas > :last-child {
+    justify-self: end;
+  }
+
+  .paginas-conta {
+    font-size: 17px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Os dois botões e a contagem numa linha só, também em 320px. A seta já tem um vazio
+     próprio: 8px do lado dela e 12 do lado do nome parecem iguais. */
+  @media (max-width: 389px) {
     .paginas {
-      padding-inline: 8px;
+      padding-inline: 12px;
     }
 
     .paginas .botao {
-      padding: 0 14px;
+      gap: 6px;
+      padding: 0 12px 0 8px;
+    }
+
+    .paginas .botao:last-child {
+      padding: 0 8px 0 12px;
     }
   }
 
   .vazia {
-    padding: 24px 16px;
+    padding: 30px var(--margem) 18px;
   }
 
   .vazia p {
-    margin-bottom: 16px;
-    font-size: 18px;
+    margin-bottom: 18px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 26px;
+  }
+
+  .vazia .botao {
+    padding: 0 20px;
+    font-size: 17px;
+  }
+
+  /* ---------- o céu no fim da página ----------
+     Até 599px, a imagem do celular na proporção dela. De 600 a 1366px, a do computador
+     com 600px de altura, cortada só dos lados; acima, na proporção dela. O alto da
+     imagem é branco puro e encosta na área branca: cortado, apareceria uma emenda. */
+  .ceu {
+    position: relative;
+    flex: none;
+    /* sem as duas, no Safari a altura mínima abaixo alargaria o céu além da tela */
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: 390 / 560;
+    background: var(--fundo);
+  }
+
+  .ceu > picture > img {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* o logo cresce com a imagem */
+  .ceu > a {
+    position: absolute;
+    top: 58.6%;
+    left: 50%;
+    width: 54.4%;
+    transform: translateX(-50%);
+  }
+
+  .ceu > a img {
+    width: 100%;
+  }
+
+  @media (min-width: 600px) {
+    .ceu {
+      min-height: 600px;
+      aspect-ratio: 1366 / 600;
+    }
+
+    .ceu > a {
+      top: 58.33%;
+      width: 300px;
+    }
+  }
+
+  @media (min-width: 1367px) {
+    .ceu > a {
+      width: 22%;
+    }
   }
 
   /* ---------- foto aberta ----------
@@ -422,7 +830,8 @@ body {
       "palco" minmax(0, 1fr)
       "legenda" auto
       "acoes" auto / 100%;
-    background: var(--pagina-fundo);
+    background: var(--fundo);
+    color: var(--letra);
   }
 
   /* No Chrome com tela de toque, puxar a página para a direita volta no histórico:
@@ -648,20 +1057,26 @@ body {
   }
 
   .cores input:checked {
-    border-color: var(--acao-sobre-azul);
+    border-color: var(--letra);
   }
 
-  /* O contorno e o sublinhado passam a 2px sem mudar o tamanho de nada: o
-     segundo pixel do contorno é uma sombra para dentro, na cor do texto. */
+  /* O contorno engrossa 1px sem mudar o tamanho de nada: o que ele ganha é uma sombra
+     para dentro, na cor do texto. */
   @media (hover: hover) {
-    .botao:hover,
-    .chip:hover {
+    .botao:hover {
       box-shadow: inset 0 0 0 1px currentColor;
     }
 
-    .voltar:hover span,
-    .filtros-grupos button:hover span {
+    .voltar:hover span {
       text-decoration-thickness: 2px;
+    }
+
+    .aba:hover .nome,
+    .opcao:hover .nome,
+    .item:hover .nome {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
     }
   }
 
@@ -670,52 +1085,134 @@ body {
     .quadro::before {
       animation: none;
     }
+
+    /* com "transition: none" os 300ms sairiam junto, e a tela piscaria a cada toque */
+    .troca {
+      transition-duration: 0s;
+    }
   }
 
   @media (min-width: 768px) {
+    /* Conteúdo de até 1280px. Porcentagem, e não vw: no Windows a barra de rolagem
+       entra na conta do vw e descentraria a página. */
     .pagina {
-      max-width: 1344px;
-      margin: 0 auto;
+      --margem: max(32px, (100% - 1280px) / 2);
     }
 
     .topo {
-      padding: 14px 32px 0;
+      padding-top: 6px;
     }
 
-    .titulo {
-      font-size: 44px;
+    .numero {
+      gap: 14px;
+      margin-top: 4px;
     }
 
-    .subtitulo {
+    .titulo-vazio {
+      margin: 14px 0 26px;
+    }
+
+    .abas-lugar {
+      margin-top: 26px;
+    }
+
+    /* as abas têm a largura do nome e começam na linha das fotos */
+    .abas-dias ul {
+      padding: 0 var(--margem) 1px;
+    }
+
+    .abas-dias li {
+      flex: none;
+    }
+
+    .aba,
+    .aba[data-estado="so-aberta"] {
+      padding: 0 26px;
       font-size: 18px;
     }
 
-    /* a linha quebra em vez de rolar */
-    .filtros-linha {
+    .aba[data-estado="filtra"] {
+      gap: 9px;
+      padding: 0 20px 0 26px;
+    }
+
+    .aba > svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .opcao > svg,
+    .pilula > .nome + svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* o texto da faixa e o dos momentos também começam na linha das fotos */
+    .faixa {
+      padding: 0 calc(var(--margem) - 20px);
+    }
+
+    .opcao {
+      padding: 0 20px;
+      font-size: 17px;
+    }
+
+    .opcao[data-estado="filtra"] {
+      gap: 8px;
+      padding-right: 16px;
+    }
+
+    /* os momentos quebram de linha em vez de rolar */
+    .abas-linha {
       overflow: visible;
-      padding: 4px 32px;
+      padding: 8px calc(var(--margem) - 13px) 10px;
     }
 
-    .filtros-linha ul {
+    .abas-linha ul {
       flex-wrap: wrap;
+      gap: 4px 6px;
       width: auto;
-      padding-right: 0;
+      padding: 0;
     }
 
-    .filtros-grupos {
-      padding: 2px 32px;
+    /* aqui a linha não rola, e o nome comprido para na largura dela, ligado ou não */
+    .abas-linha li {
+      max-width: 100%;
+    }
+
+    .item {
+      font-size: 17px;
+    }
+
+    .pilula {
+      gap: 8px;
+      max-width: 100%;
+      padding: 0 13px;
+    }
+
+    .item[data-estado="filtra"] .pilula {
+      max-width: 100%;
+      padding: 0 13px 0 16px;
+    }
+
+    .item[data-estado="filtra"] .pilula-com-coracao {
+      padding-left: 13px;
     }
 
     .fotos {
-      margin: 16px 32px 0;
-    }
-
-    .paginas {
-      padding: 24px 32px 40px;
+      padding-inline: var(--margem);
     }
 
     .vazia {
-      padding: 24px 32px;
+      padding-inline: 0;
+    }
+
+    .paginas {
+      padding: 26px 0 6px;
+    }
+
+    .paginas-conta {
+      font-size: 18px;
     }
   }
 }
@@ -731,11 +1228,10 @@ body {
   }
 }
 
-/* A lista aberta de um select é desenhada pelo navegador em fundo claro. Sem
-   cor própria, as opções herdam o texto branco da página e somem: só a opção
-   destacada aparece. */
+/* A lista aberta de um select é desenhada pelo navegador: as cores daqui valem mais
+   que as do tema do sistema de quem abre. */
 select option,
 select optgroup {
-  background-color: var(--balao-fundo);
-  color: var(--texto-sobre-balao);
+  background-color: var(--superficie);
+  color: var(--letra);
 }

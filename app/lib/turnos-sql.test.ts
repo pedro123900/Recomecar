@@ -13,8 +13,17 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { faixasDosDias } from "./faixas";
-import { analisarFiltros, condicoesGrade, diasDoRetiro } from "./galeria";
-import { DE_FOTOS, SQL_MOMENTOS_DO_DIA } from "./retiro-publico.server";
+import {
+  analisarFiltros,
+  condicoesGrade,
+  diasDoRetiro,
+  type MomentoDoFiltro,
+} from "./galeria";
+import {
+  DE_FOTOS,
+  SQL_MOMENTOS_COM_FOTO_PUBLICA,
+  SQL_MOMENTOS_DO_DIA,
+} from "./retiro-publico.server";
 import { agruparPorTurno, type Turno } from "./turnos";
 
 const RETIRO = {
@@ -120,7 +129,10 @@ function idsDaGrade(db: DatabaseSync, brutos: Record<string, string>): number[] 
     DIAS.map((d) => d.data),
     momentos,
   );
-  const cond = condicoesGrade(analisarFiltros(brutos, DIAS), faixas, DIAS);
+  const comFoto = db
+    .prepare(SQL_MOMENTOS_COM_FOTO_PUBLICA)
+    .all(1) as unknown as MomentoDoFiltro[];
+  const cond = condicoesGrade(analisarFiltros(brutos, DIAS, comFoto), faixas, DIAS);
   const onde = cond.sql ? ` AND ${cond.sql}` : "";
   const linhas = db
     .prepare(`SELECT f.id ${DE_FOTOS}${onde} ORDER BY f.id`)
@@ -241,8 +253,8 @@ describe("turnos da pasta do dia e da grade, contra o banco", () => {
   });
 });
 
-// Dia 1 é todo Noite: o recorte não tem corte de hora, e só m.dia = ? separa
-// as fotos de momento das sem momento.
+// Dia 1 é todo Noite: com um turno só não há faixa, e o turno do endereço cai em
+// silêncio, qualquer que seja.
 describe("dia 1 contra o banco", () => {
   const DIA1 = "2099-09-25";
   let db: DatabaseSync;
@@ -263,11 +275,13 @@ describe("dia 1 contra o banco", () => {
     };
   });
 
-  it("dado ?dia=dia-1&turno=noite, então entram os momentos de qualquer hora, inclusive antes de 18:00 e na madrugada, e ficam fora as fotos sem momento", () => {
+  it("dado ?dia=dia-1&turno=noite, então o turno cai e entra o dia inteiro, também com as fotos sem momento", () => {
     expect(idsDaGrade(db, { dia: "dia-1", turno: "noite" })).toEqual([
       ids.chegada,
       ids.abertura,
       ids.madrugada,
+      ids.geralHerdada,
+      ids.maoSoNoDia,
     ]);
   });
 

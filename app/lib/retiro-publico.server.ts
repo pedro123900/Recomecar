@@ -7,14 +7,12 @@
 
 import { faixasDosDias, type FaixaDia } from "./faixas";
 import {
-  condicoesGrade,
   diasDoRetiro,
   itemGaleria,
   type DiaDoRetiro,
   type ItemGaleria,
   type LinhaFotoGaleria,
   type MomentoDoFiltro,
-  type OrdinalDia,
 } from "./galeria";
 import { agruparPorTurno, type GrupoDoTurno } from "./turnos";
 import type { Retiro } from "./tipos";
@@ -50,7 +48,7 @@ export const SQL_MOMENTOS_DO_RETIRO = `SELECT id, nome, dia, inicio FROM momento
 
 // Momentos com pelo menos uma foto pública (fora de álbum exclusivo): os únicos
 // que a grade conhece para conferir o ?momento= da URL, completar o dia e
-// montar os chips (decisão do Pedro em 21/12/2026, no PR #20). Momento sem foto
+// montar as abas (decisão do Pedro em 21/12/2026, no PR #20). Momento sem foto
 // pública não existe para fora, nem o nome: numa edição publicada antes do
 // retiro, o cronograma inteiro revelaria as surpresas.
 export const SQL_MOMENTOS_COM_FOTO_PUBLICA = `SELECT m.id, m.nome, m.dia, m.inicio
@@ -153,6 +151,19 @@ export async function eventosComFotos(
   return results;
 }
 
+// Separa o evento que ficou sem foto do que não existe mais neste retiro. Sem o
+// nome de propósito: o que não tem foto não aparece para fora.
+export const SQL_EVENTO_EXISTE = `SELECT 1 FROM eventos WHERE id = ? AND retiro_id = ?`;
+
+export async function eventoExiste(
+  db: D1Database,
+  retiro: Retiro,
+  eventoId: number,
+): Promise<boolean> {
+  const linha = await db.prepare(SQL_EVENTO_EXISTE).bind(eventoId, retiro.id).first();
+  return linha !== null;
+}
+
 // Ids das fotos de evento em ordem cronológica — base barata (só inteiros)
 // para as amostras estáveis da seção Preparação da capa.
 export const SQL_IDS_POR_EVENTO = `SELECT f.id, f.evento_id FROM fotos f
@@ -188,7 +199,7 @@ export async function idsPorMomento(
 }
 
 // ---------------------------------------------------------------------------
-// Dados dos chips e das pastas — só o que existe no acervo público.
+// Dados das abas e das pastas: só o que existe no acervo público.
 
 // Geral = fora dos DOIS sistemas temporais (foto de evento não conta)
 export const SQL_TEM_GERAL = `SELECT COUNT(*) AS total FROM fotos f
@@ -201,54 +212,6 @@ export async function temGeral(db: D1Database, retiro: Retiro): Promise<boolean>
     .bind(retiro.id)
     .first<{ total: number }>();
   return (linha?.total ?? 0) > 0;
-}
-
-// "Geral" de um dia: as fotos fora de momento e de evento que aquele dia
-// mostra, que são a Geral herdada pela faixa e a colocada à mão só no dia. Sai
-// da MESMA condicoesGrade da grade com ?dia= e ?momento=geral, então o chip
-// nunca aparece sem foto nem some com foto. A exclusão de álbum exclusivo vem
-// do DE_FOTOS.
-export function consultaGeralDoDia(
-  retiroId: number,
-  dia: OrdinalDia,
-  faixas: FaixaDia[],
-  dias: DiaDoRetiro[],
-): { sql: string; binds: (string | number)[] } {
-  const cond = condicoesGrade({ dia, momento: "geral" }, faixas, dias);
-  return {
-    sql: `SELECT COUNT(*) AS total ${DE_FOTOS} AND ${cond.sql}`,
-    binds: [retiroId, ...cond.binds],
-  };
-}
-
-export async function temGeralDoDia(
-  db: D1Database,
-  retiro: Retiro,
-  dia: OrdinalDia,
-  faixas: FaixaDia[],
-  dias: DiaDoRetiro[],
-): Promise<boolean> {
-  const consulta = consultaGeralDoDia(retiro.id, dia, faixas, dias);
-  const linha = await db
-    .prepare(consulta.sql)
-    .bind(...consulta.binds)
-    .first<{ total: number }>();
-  return (linha?.total ?? 0) > 0;
-}
-
-export const SQL_MUSICAS_COM_FOTOS = `SELECT DISTINCT m.musica
-   FROM momentos m JOIN fotos f ON f.momento_id = m.id AND ${SEM_ALBUM_EXCLUSIVO}
-  WHERE m.retiro_id = ? AND m.musica IS NOT NULL ORDER BY m.musica`;
-
-export async function musicasComFotos(
-  db: D1Database,
-  retiro: Retiro,
-): Promise<string[]> {
-  const { results } = await db
-    .prepare(SQL_MUSICAS_COM_FOTOS)
-    .bind(retiro.id)
-    .all<{ musica: string }>();
-  return results.map((m) => m.musica);
 }
 
 // pastas de momento do dia: só as que têm fotos (o público mostra o que tem)
@@ -270,9 +233,9 @@ export async function momentosDoDiaComFotos(
   return results;
 }
 
-// Turnos da pasta do dia (e dos chips de turno da grade): os mesmos momentos
-// com foto, agrupados por turnoDoMomento. Sem SQL próprio: a exclusão de
-// álbum exclusivo vem de SQL_MOMENTOS_DO_DIA.
+// Turnos da pasta do dia: os mesmos momentos com foto, agrupados por
+// turnoDoMomento. Sem SQL próprio: a exclusão de álbum exclusivo vem de
+// SQL_MOMENTOS_DO_DIA.
 export async function turnosDoDiaComFotos(
   db: D1Database,
   retiro: Retiro,

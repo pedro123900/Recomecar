@@ -13,17 +13,15 @@ import {
   diasDoRetiro,
   itemGaleria,
   estadoAoAbrirFoto,
-  momentosDosChips,
-  mostrarGeral,
+  momentosDaLinha,
   mudancasDoFiltro,
   nomePublicoDoDia,
   ordinalDoDia,
   novaMarcaDeAba,
   paginar,
-  precisaContarGeral,
   razaoNaGrade,
   textoAlternativo,
-  turnosDosChips,
+  turnosDaFaixa,
   urlDaGrade,
   type LinhaFotoGaleria,
   type MomentoDoFiltro,
@@ -314,8 +312,8 @@ describe("analisarFiltros", () => {
 
   test("valores válidos passam normalizados", () => {
     expect(
-      analisarFiltros({ dia: "dia-2", momento: "14", musica: "Aleluia" }, dias),
-    ).toEqual({ dia: "dia-2", momento: 14, musica: "Aleluia" });
+      analisarFiltros({ dia: "dia-2", momento: "14" }, dias),
+    ).toEqual({ dia: "dia-2", momento: 14 });
   });
 
   test("momento geral é o valor especial", () => {
@@ -326,7 +324,7 @@ describe("analisarFiltros", () => {
 
   test("valores inválidos são descartados em silêncio", () => {
     expect(
-      analisarFiltros({ dia: "dia-9", momento: "abc", musica: "" }, dias),
+      analisarFiltros({ dia: "dia-9", momento: "abc" }, dias),
     ).toEqual({});
   });
 
@@ -340,12 +338,9 @@ describe("analisarFiltros", () => {
     expect(analisarFiltros({ evento: "51" }, dias)).toEqual({ evento: 51 });
   });
 
-  test("evento é excludente: descarta dia, momento e música", () => {
+  test("evento é excludente: descarta dia e momento", () => {
     expect(
-      analisarFiltros(
-        { evento: "51", dia: "dia-2", momento: "14", musica: "Aleluia" },
-        dias,
-      ),
+      analisarFiltros({ evento: "51", dia: "dia-2", momento: "14" }, dias),
     ).toEqual({ evento: 51 });
   });
 
@@ -367,7 +362,6 @@ describe("analisarFiltros", () => {
           evento: "51",
           dia: "dia-2",
           momento: "14",
-          musica: "Aleluia",
         },
         dias,
       ),
@@ -489,10 +483,10 @@ describe("condicoesGrade", () => {
 
   test("filtros combinam com AND", () => {
     expect(
-      condicoesGrade({ momento: 14, musica: "Aleluia" }, faixas, dias),
+      condicoesGrade({ dia: "dia-2", momento: 14 }, faixas, dias),
     ).toEqual({
-      sql: "f.momento_id = ? AND m.musica = ?",
-      binds: [14, "Aleluia"],
+      sql: "(m.dia = ? OR (f.momento_id IS NULL AND f.dia_manual = ?)) AND f.momento_id = ?",
+      binds: ["2099-09-26", "dia-2", 14],
     });
   });
 });
@@ -566,7 +560,7 @@ describe("filtro de turno", () => {
     });
   });
 
-  test("dado ?dia=dia-1 com manhã ou tarde, então só o dia fica; com noite, o turno fica", () => {
+  test("sem os momentos informados, como no admin: dado ?dia=dia-1 com manhã ou tarde, então só o dia fica; com noite, o turno fica", () => {
     expect(analisarFiltros({ dia: "dia-1", turno: "manha" }, dias)).toEqual({ dia: "dia-1" });
     expect(analisarFiltros({ dia: "dia-1", turno: "tarde" }, dias)).toEqual({ dia: "dia-1" });
     expect(analisarFiltros({ dia: "dia-1", turno: "noite" }, dias)).toEqual({
@@ -634,7 +628,7 @@ describe("filtro de turno", () => {
   });
 });
 
-describe("mudancasDoFiltro (URL dos chips)", () => {
+describe("mudancasDoFiltro (URL das abas)", () => {
   test("ligar, tirar ou trocar o dia tira o turno", () => {
     expect(mudancasDoFiltro("dia", "dia-2").turno).toBeNull();
     expect(mudancasDoFiltro("dia", null).turno).toBeNull();
@@ -645,6 +639,11 @@ describe("mudancasDoFiltro (URL dos chips)", () => {
     expect(mudancasDoFiltro("album", "7").turno).toBeNull();
   });
 
+  test("ligar um álbum tira o evento, e ligar um evento tira o álbum", () => {
+    expect(mudancasDoFiltro("album", "7")).toMatchObject({ album: "7", evento: null });
+    expect(mudancasDoFiltro("evento", "5")).toMatchObject({ evento: "5", album: null });
+  });
+
   test("trocar o turno mantém o dia; trocar o momento mantém o turno", () => {
     const turno = mudancasDoFiltro("turno", "tarde");
     expect(turno.turno).toBe("tarde");
@@ -653,7 +652,7 @@ describe("mudancasDoFiltro (URL dos chips)", () => {
   });
 
   test("toda troca volta à página 1 e fecha o lightbox", () => {
-    for (const chave of ["dia", "turno", "momento", "musica", "evento", "album"]) {
+    for (const chave of ["dia", "turno", "momento", "evento", "album"]) {
       const m = mudancasDoFiltro(chave, "x");
       expect(m.pagina).toBeNull();
       expect(m.foto).toBeNull();
@@ -661,24 +660,24 @@ describe("mudancasDoFiltro (URL dos chips)", () => {
   });
 });
 
-describe("turnosDosChips", () => {
-  test("sem dia, nenhum chip", () => {
-    expect(turnosDosChips(undefined, ["manha"], undefined)).toEqual([]);
+describe("turnosDaFaixa", () => {
+  test("sem dia, nenhum turno", () => {
+    expect(turnosDaFaixa(undefined, ["manha"], undefined)).toEqual([]);
   });
 
   test("dado o dia 2 com fotos de manhã e de noite, então Manhã e Noite", () => {
-    expect(turnosDosChips("dia-2", ["manha", "noite"], undefined)).toEqual([
+    expect(turnosDaFaixa("dia-2", ["manha", "noite"], undefined)).toEqual([
       "manha",
       "noite",
     ]);
   });
 
   test("dado o dia 1, então só Noite, mesmo que manhã ou tarde cheguem na lista", () => {
-    expect(turnosDosChips("dia-1", ["manha", "noite"], "tarde")).toEqual(["noite"]);
+    expect(turnosDaFaixa("dia-1", ["manha", "noite"], "tarde")).toEqual(["noite"]);
   });
 
   test("dado ?turno=tarde ativo sem foto na tarde, então Manhã, Tarde e Noite, em ordem", () => {
-    expect(turnosDosChips("dia-2", ["manha", "noite"], "tarde")).toEqual([
+    expect(turnosDaFaixa("dia-2", ["manha", "noite"], "tarde")).toEqual([
       "manha",
       "tarde",
       "noite",
@@ -737,8 +736,14 @@ describe("analisarFiltros: o momento depende do dia", () => {
     });
   });
 
-  test("dado o dia 2 com geral, então os dois valem", () => {
+  test("dado o dia 2 com geral, então só o dia vale", () => {
     expect(analisarFiltros({ dia: "dia-2", momento: "geral" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+    });
+  });
+
+  test("dado o dia 2 com geral e nenhum momento informado (grade do apagar, no admin), então os dois valem", () => {
+    expect(analisarFiltros({ dia: "dia-2", momento: "geral" }, dias)).toEqual({
       dia: "dia-2",
       momento: "geral",
     });
@@ -774,10 +779,31 @@ describe("analisarFiltros: o momento depende do dia", () => {
     ).toEqual({ dia: "dia-2", turno: "manha" });
   });
 
-  test("dado o dia 1, que é todo noite, então o momento dele vale com o turno da noite", () => {
+  // Um dia com foto num turno só não tem a faixa dos turnos (decisão do Pedro em
+  // 24/12/2026): não haveria onde mostrar o X do turno.
+  test("dado um dia com foto num turno só, então ?turno= cai em silêncio", () => {
+    expect(analisarFiltros({ dia: "dia-3", turno: "manha" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-3",
+    });
+  });
+
+  test("dado esse dia, com ?turno= e um momento dele, então o turno cai e o momento fica", () => {
     expect(
       analisarFiltros({ dia: "dia-1", turno: "noite", momento: "21" }, dias, MOMENTOS),
-    ).toEqual({ dia: "dia-1", turno: "noite", momento: 21 });
+    ).toEqual({ dia: "dia-1", momento: 21 });
+  });
+
+  test("dado um dia com foto em dois turnos e ?turno= do terceiro, que ficou sem foto, então o turno vale", () => {
+    expect(analisarFiltros({ dia: "dia-2", turno: "tarde" }, dias, MOMENTOS)).toEqual({
+      dia: "dia-2",
+      turno: "tarde",
+    });
+  });
+
+  test("dado um dia que não existe com geral, então o geral vale sem dia", () => {
+    expect(analisarFiltros({ dia: "dia-9", momento: "geral" }, dias, MOMENTOS)).toEqual({
+      momento: "geral",
+    });
   });
 
   test("dado nenhum momento informado (grade do apagar, no admin), então dia e momento valem como antes", () => {
@@ -811,8 +837,22 @@ describe("mudancasDoFiltro: o momento cai junto com o dia e com o turno", () => 
     expect(mudancasDoFiltro("turno", "noite", { turno: null }).momento).toBeNull();
   });
 
-  test("dado um momento ligado, quando desligo o turno, então o momento fica", () => {
-    expect("momento" in mudancasDoFiltro("turno", null, { turno: "manha" })).toBe(false);
+  // O X desliga aquele nível e o que está dentro dele (decisão do Pedro em
+  // 24/12/2026).
+  test("dado um momento ligado, quando desligo o turno, então o momento sai", () => {
+    expect(mudancasDoFiltro("turno", null, { turno: "manha" }).momento).toBeNull();
+  });
+
+  // O Geral é do retiro inteiro: vale só sem dia (decisão do Pedro em 24/12/2026).
+  test("dados um dia, um turno e um momento ligados, quando ligo o Geral, então os três saem", () => {
+    expect(
+      urlDaGrade(
+        "/retiros/99-recomecar/fotos",
+        { dia: "dia-2", turno: "manha", momento: 31 },
+        {},
+        mudancasDoFiltro("momento", "geral", { turno: "manha" }),
+      ),
+    ).toBe("/retiros/99-recomecar/fotos?momento=geral");
   });
 
   test("dado nenhum momento ligado, quando ligo um turno, então a mudança nem cita o momento", () => {
@@ -826,79 +866,36 @@ describe("mudancasDoFiltro: o momento cai junto com o dia e com o turno", () => 
   });
 });
 
-describe("momentosDosChips", () => {
+describe("momentosDaLinha", () => {
   const dias = diasDoRetiro(RETIRO_DIAS);
   const dia2 = dias.find((d) => d.ordinal === "dia-2")!;
-  const comFoto = [11, 21, 31, 32, 41];
 
-  test("sem dia, nenhum chip de momento: sem dia só o Geral é caminho", () => {
-    expect(momentosDosChips(MOMENTOS, undefined, undefined, comFoto, undefined)).toEqual(
-      [],
-    );
+  test("sem dia, nenhum momento", () => {
+    expect(momentosDaLinha(MOMENTOS, undefined, undefined, undefined)).toEqual([]);
   });
 
-  test("dado o dia 2, então só os momentos do dia 2 com foto, em ordem de início", () => {
-    expect(momentosDosChips(MOMENTOS, dia2, undefined, comFoto, undefined)).toEqual([
+  test("dado o dia 2, então só os momentos do dia 2, em ordem de início", () => {
+    // fora de ordem, para a ordem sair da função e não de quem chama
+    expect(momentosDaLinha([...MOMENTOS].reverse(), dia2, undefined, undefined)).toEqual([
       { id: 31, nome: "Manhã do dia 2" },
       { id: 32, nome: "Noite do dia 2" },
     ]);
   });
 
-  test("dado um momento do dia sem foto, então ele não aparece", () => {
-    expect(
-      momentosDosChips(MOMENTOS, dia2, undefined, [31], undefined).map((m) => m.id),
-    ).toEqual([31]);
-  });
-
-  test("dado um momento sem foto que está ligado, então ele aparece, para poder ser desligado", () => {
-    expect(momentosDosChips(MOMENTOS, dia2, undefined, [31], 32).map((m) => m.id)).toEqual(
-      [31, 32],
-    );
-  });
-
   test("dado o turno da manhã, então só os momentos da manhã daquele dia", () => {
-    expect(momentosDosChips(MOMENTOS, dia2, "manha", comFoto, undefined)).toEqual([
+    expect(momentosDaLinha(MOMENTOS, dia2, "manha", undefined)).toEqual([
       { id: 31, nome: "Manhã do dia 2" },
     ]);
   });
 
-  test("dado um momento solto ligado, sem dia nenhum, então o chip dele aparece para ser desligado", () => {
-    expect(momentosDosChips(MOMENTOS, undefined, undefined, comFoto, 99)).toEqual([
+  test("dado um momento solto ligado, sem dia nenhum, então ele aparece sozinho, para poder ser desligado", () => {
+    expect(momentosDaLinha(MOMENTOS, undefined, undefined, 99)).toEqual([
       { id: 99, nome: "Momento solto" },
     ]);
   });
 
-  test("dado geral ligado, então ele não vira chip de momento", () => {
-    expect(
-      momentosDosChips(MOMENTOS, dia2, undefined, comFoto, "geral").map((m) => m.id),
-    ).toEqual([31, 32]);
-  });
-});
-
-describe("mostrarGeral", () => {
-  test("sem dia, aparece quando a edição tem foto em Geral", () => {
-    expect(mostrarGeral(undefined, undefined, true, false, undefined)).toBe(true);
-    expect(mostrarGeral(undefined, undefined, false, false, undefined)).toBe(false);
-  });
-
-  test("com dia, aparece só quando aquele dia tem foto em Geral", () => {
-    expect(mostrarGeral("dia-2", undefined, true, true, undefined)).toBe(true);
-    expect(mostrarGeral("dia-2", undefined, true, false, undefined)).toBe(false);
-  });
-
-  test("com um turno ligado, nunca aparece: foto sem momento não tem turno", () => {
-    expect(mostrarGeral("dia-2", "manha", true, true, undefined)).toBe(false);
-  });
-
-  test("dado geral ligado, aparece de todo jeito, para poder ser desligado", () => {
-    expect(mostrarGeral("dia-2", undefined, false, false, "geral")).toBe(true);
-  });
-
-  test("a resposta só depende de contagem quando não há turno ligado nem geral ligado", () => {
-    expect(precisaContarGeral(undefined, undefined)).toBe(true);
-    expect(precisaContarGeral("manha", undefined)).toBe(false);
-    expect(precisaContarGeral(undefined, "geral")).toBe(false);
-    expect(precisaContarGeral(undefined, 31)).toBe(true);
+  test("dado geral ligado, então nenhum momento aparece", () => {
+    expect(momentosDaLinha(MOMENTOS, undefined, undefined, "geral")).toEqual([]);
   });
 });
 
@@ -950,7 +947,7 @@ describe("ordinalDoDia", () => {
   });
 });
 
-// A URL dos chips sai dos filtros JÁ NORMALIZADOS, não da query crua: senão o
+// A URL das abas sai dos filtros JÁ NORMALIZADOS, não da query crua: senão o
 // que a grade descartou (momento de outro turno) ou completou (o dia que veio
 // do momento) continua na query e reaparece no clique seguinte.
 describe("urlDaGrade", () => {
@@ -990,10 +987,21 @@ describe("urlDaGrade", () => {
     expect(urlDaGrade(CAMINHO, {}, {}, {})).toBe(CAMINHO);
   });
 
-  test("geral e música entram como estão nos filtros", () => {
-    expect(
-      urlDaGrade(CAMINHO, { dia: "dia-2", momento: "geral", musica: "Canção Aurora" }, {}, {}),
-    ).toBe(`${CAMINHO}?dia=dia-2&momento=geral&musica=Can%C3%A7%C3%A3o+Aurora`);
+  test("geral entra como está nos filtros", () => {
+    expect(urlDaGrade(CAMINHO, { momento: "geral" }, {}, {})).toBe(`${CAMINHO}?momento=geral`);
+  });
+
+  // O filtro de música saiu do site (decisão do Pedro em 24/12/2026). Um link
+  // antigo com ele abre a página, sem erro.
+  test("dado ?musica= no endereço, então ele é ignorado e não volta em nenhum link", () => {
+    const query = Object.fromEntries(
+      new URLSearchParams("dia=dia-2&musica=Canção Aurora"),
+    );
+    const filtros = analisarFiltros(query, diasDoRetiro(RETIRO_DIAS), MOMENTOS);
+    expect(filtros).toEqual({ dia: "dia-2" });
+    expect(urlDaGrade(CAMINHO, filtros, {}, mudancasDoFiltro("turno", "manha"))).toBe(
+      `${CAMINHO}?dia=dia-2&turno=manha`,
+    );
   });
 });
 
