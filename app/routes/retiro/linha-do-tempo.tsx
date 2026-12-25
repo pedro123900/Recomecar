@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/linha-do-tempo";
 import { GradeFotos } from "~/componentes/grade-fotos";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   amostraEstavel,
@@ -21,7 +22,7 @@ const AMOSTRA = 3;
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
     {
-      title: `Linha do tempo — ${loaderData?.retiro.titulo ?? "Retiro"} — Grupo Recomeçar`,
+      title: `Linha do tempo | ${loaderData?.retiro.titulo ?? "Retiro"} | Grupo Recomeçar`,
     },
     { name: "robots", content: "noindex" },
   ];
@@ -92,9 +93,7 @@ export default function LinhaDoTempo({ loaderData }: Route.ComponentProps) {
   return (
     <main className="mx-auto max-w-5xl p-4">
       <p>
-        <Link to={base} className="underline">
-          ← {retiro.titulo}
-        </Link>
+        <LinkDeVoltar para={base} destino={retiro.titulo} />
       </p>
       <h1 className="text-2xl font-bold">Linha do tempo</h1>
       {blocos.length === 0 && <p>Nenhuma foto nos momentos ainda.</p>}

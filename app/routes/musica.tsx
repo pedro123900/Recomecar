@@ -1,5 +1,5 @@
 export function meta() {
-  return [{ title: "Música — Grupo Recomeçar" }];
+  return [{ title: "Música | Grupo Recomeçar" }];
 }
 
 export default function Musica() {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  SQL_ALBUM_EXISTE,
   SQL_ALBUNS_COM_FOTOS,
   SQL_CONTAR_FOTOS_DO_ALBUM,
   SQL_FOTOS_DO_ALBUM,
@@ -14,7 +15,8 @@ import {
 
 describe("consulta curada não embute a exclusão de álbum exclusivo", () => {
   const consultas: Record<string, string> = {
-    "álbuns com fotos (seção da capa e chips)": SQL_ALBUNS_COM_FOTOS,
+    "álbuns com fotos (seção da capa e abas)": SQL_ALBUNS_COM_FOTOS,
+    "álbum que existe, com foto ou sem (página sem foto)": SQL_ALBUM_EXISTE,
     "fotos do álbum (grade ?album= e destaques)": SQL_FOTOS_DO_ALBUM,
     "contagem do álbum (paginação)": SQL_CONTAR_FOTOS_DO_ALBUM,
     "foto isolada do álbum (lightbox por URL)": SQL_FOTO_DO_ALBUM,
@@ -35,5 +37,9 @@ describe("regras próprias das consultas curadas", () => {
   test("álbum vazio some do público (JOIN estrito, não LEFT JOIN)", () => {
     expect(SQL_ALBUNS_COM_FOTOS).toContain("JOIN album_fotos");
     expect(SQL_ALBUNS_COM_FOTOS).not.toContain("LEFT JOIN");
+  });
+
+  test("a consulta que diz se o álbum existe não lê o nome dele, que não pode sair", () => {
+    expect(SQL_ALBUM_EXISTE).not.toContain("nome");
   });
 });

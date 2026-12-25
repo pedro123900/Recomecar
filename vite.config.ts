@@ -12,4 +12,7 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  // Os navegadores padrão, com o Safari do 16.4 para o 15: sem isto o build escreve
+  // (width<=767px), que o iPhone antes do iOS 16.4 ignora.
+  build: { cssTarget: ["chrome111", "edge111", "firefox114", "safari15"] },
 });

@@ -7,7 +7,7 @@ import { slugify } from "~/lib/slug";
 import type { Momento, Retiro } from "~/lib/tipos";
 
 export function meta() {
-  return [{ title: "Gestão de retiros — Grupo Recomeçar" }];
+  return [{ title: "Gestão de retiros | Grupo Recomeçar" }];
 }
 
 export async function loader({ context }: Route.LoaderArgs) {
@@ -186,7 +186,7 @@ export default function AdminRetiros({
           {loaderData.retiros.map((r) => (
             <tr key={r.id}>
               <td>
-                {r.numero} {r.serie} — {r.titulo}
+                {r.numero} {r.serie} · {r.titulo}
               </td>
               <td>{r.slug}</td>
               <td>

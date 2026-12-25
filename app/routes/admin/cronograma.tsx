@@ -41,7 +41,7 @@ import { aplicarRetag } from "~/lib/retag.server";
 import type { Momento, Retiro } from "~/lib/tipos";
 
 export function meta() {
-  return [{ title: "Cronograma — Grupo Recomeçar" }];
+  return [{ title: "Cronograma | Grupo Recomeçar" }];
 }
 
 // Por padrão, uma ação recusada (resposta 400) não recarrega a lista. Aqui
@@ -659,7 +659,7 @@ export default function AdminCronograma({
 
   return (
     <main>
-      <h1>Cronograma — {retiro.titulo}</h1>
+      <h1>Cronograma do {retiro.titulo}</h1>
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>

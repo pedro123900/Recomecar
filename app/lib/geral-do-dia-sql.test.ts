@@ -1,10 +1,10 @@
-// O chip "Geral" do dia, no nível do SQL: ele só aparece quando aquele dia
-// tem foto fora de momento e de evento, e a contagem que decide isso é a mesma
-// consulta da grade com ?dia= e ?momento=geral. Aqui se prova, com linhas de
-// verdade, que as duas contam as mesmas fotos e que o número bate com o que se
-// conta na mão: entram a Geral herdada pela faixa do dia e a foto colocada à
-// mão só no dia; ficam fora a foto de evento, a de álbum exclusivo, a Geral de
-// outro dia e a que não tem data nenhuma.
+// O Geral de um dia, no nível do SQL: a grade com ?dia= e ?momento=geral juntos,
+// que a tela de apagar foto do admin usa para achar a foto que só tem o dia (na
+// página pública, desde dezembro de 2026, o Geral vale só sem dia). Aqui se prova,
+// com linhas de verdade e com a própria consulta dela, que a grade traz o que se conta
+// na mão: entram a Geral herdada pela faixa do dia, a foto colocada à mão só no dia e a
+// de álbum exclusivo, porque quem apaga vê tudo; ficam fora a foto de evento, a Geral
+// de outro dia e a que não tem data nenhuma.
 //
 // O banco é um SQLite em memória construído pelas PRÓPRIAS migrations, como em
 // turnos-sql.test.ts (node:sqlite é do Node 22, não é dependência nova).
@@ -14,18 +14,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, test } from "vitest";
+import { consultaAcervoAdmin } from "./acervo-admin.server";
 import { faixasDosDias } from "./faixas";
-import {
-  analisarFiltros,
-  condicoesGrade,
-  diasDoRetiro,
-  type MomentoDoFiltro,
-} from "./galeria";
-import {
-  DE_FOTOS,
-  SQL_MOMENTOS_DO_RETIRO,
-  consultaGeralDoDia,
-} from "./retiro-publico.server";
+import { diasDoRetiro, type MomentoDoFiltro } from "./galeria";
+import { SQL_MOMENTOS_DO_RETIRO } from "./retiro-publico.server";
 
 const RETIRO = {
   data_pre: null,
@@ -100,24 +92,15 @@ function faixas(db: DatabaseSync) {
   );
 }
 
-// Quantas fotos em Geral o dia tem, pela consulta que decide o chip.
-function contagemDoChip(db: DatabaseSync, dia: "dia-1" | "dia-2" | "dia-3"): number {
-  const consulta = consultaGeralDoDia(1, dia, faixas(db), DIAS);
-  const linha = db.prepare(consulta.sql).get(...consulta.binds) as { total: number };
-  return linha.total;
-}
-
-// O que a grade mostra, pelo mesmo caminho da rota pública.
-function idsDaGrade(db: DatabaseSync, brutos: Record<string, string>): number[] {
-  const cond = condicoesGrade(
-    analisarFiltros(brutos, DIAS, cronograma(db)),
-    faixas(db),
-    DIAS,
-  );
-  const onde = cond.sql ? ` AND ${cond.sql}` : "";
+// O que a grade do apagar mostra, pela consulta dela.
+function idsDaGrade(
+  db: DatabaseSync,
+  brutos: { dia?: string; momento?: string },
+): number[] {
+  const { de, binds } = consultaAcervoAdmin(1, brutos, faixas(db), DIAS);
   const linhas = db
-    .prepare(`SELECT f.id ${DE_FOTOS}${onde} ORDER BY f.id`)
-    .all(1, ...cond.binds) as unknown as { id: number }[];
+    .prepare(`SELECT f.id ${de} ORDER BY f.id`)
+    .all(...binds) as unknown as { id: number }[];
   return linhas.map((l) => l.id);
 }
 
@@ -149,8 +132,8 @@ describe("Geral do dia, contra o banco", () => {
       deEvento: plantarFoto(db, { capturada: `${DIA2} 14:00:00`, eventoId: evento }),
       geralDoDia3: plantarFoto(db, { capturada: `${DIA3} 11:00:00` }),
       semData: plantarFoto(db, {}),
+      exclusiva: plantarFoto(db, { capturada: `${DIA2} 12:00:00` }),
     };
-    const exclusiva = plantarFoto(db, { capturada: `${DIA2} 12:00:00` });
     db.prepare(
       `INSERT INTO albuns (retiro_id, nome, exclusivo) VALUES (1, 'Partilhas', 1)`,
     ).run();
@@ -159,27 +142,21 @@ describe("Geral do dia, contra o banco", () => {
     ).id;
     db.prepare(`INSERT INTO album_fotos (album_id, foto_id) VALUES (?, ?)`).run(
       album,
-      exclusiva,
+      ids.exclusiva,
     );
   });
 
-  test("a grade do dia 2 em Geral traz a herdada pela faixa e a colocada à mão só no dia", () => {
+  test("a grade do dia 2 em Geral traz a herdada pela faixa, a colocada à mão só no dia e a de álbum exclusivo", () => {
     expect(idsDaGrade(db, { dia: "dia-2", momento: "geral" })).toEqual([
       ids.geralNaFaixa,
       ids.geralAMao,
+      ids.exclusiva,
     ]);
   });
 
-  test("a contagem que decide o chip é a mesma coisa que a grade mostra", () => {
-    expect(contagemDoChip(db, "dia-2")).toBe(2);
-    expect(contagemDoChip(db, "dia-2")).toBe(
-      idsDaGrade(db, { dia: "dia-2", momento: "geral" }).length,
-    );
-  });
-
-  test("dado um dia sem foto em Geral, então a contagem é zero, mesmo com Geral em outro dia", () => {
-    expect(contagemDoChip(db, "dia-1")).toBe(0);
-    expect(contagemDoChip(db, "dia-3")).toBe(1);
+  test("dado um dia sem foto em Geral, então a grade dele vem vazia, mesmo com Geral em outro dia", () => {
+    expect(idsDaGrade(db, { dia: "dia-1", momento: "geral" })).toEqual([]);
+    expect(idsDaGrade(db, { dia: "dia-3", momento: "geral" })).toEqual([ids.geralDoDia3]);
   });
 
   test("foto de evento na data do dia não entra no Geral do dia", () => {
@@ -188,8 +165,9 @@ describe("Geral do dia, contra o banco", () => {
     );
   });
 
-  test("foto em álbum exclusivo não entra, nem na contagem nem na grade", () => {
-    expect(contagemDoChip(db, "dia-2")).toBe(2);
+  test("foto em álbum exclusivo entra, porque quem apaga vê tudo", () => {
+    expect(idsDaGrade(db, { dia: "dia-2", momento: "geral" })).toContain(ids.exclusiva);
+    expect(idsDaGrade(db, { momento: "geral" })).toContain(ids.exclusiva);
   });
 
   test("foto sem data nenhuma fica fora do dia e só aparece em Geral sem dia", () => {

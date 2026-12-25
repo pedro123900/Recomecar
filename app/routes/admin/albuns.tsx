@@ -1,27 +1,16 @@
+import { useEffect, useRef, useState } from "react";
 import { Form, Link, data } from "react-router";
 import type { Route } from "./+types/albuns";
 import { Coracao } from "~/componentes/coracao";
+import { IconeCaretDown } from "~/componentes/icones";
 import { validarCor, validarNome } from "~/lib/albuns";
 import { contextoCloudflare } from "~/lib/contexto";
+import { PALETA, opcoesDeCor, type OpcaoDeCor } from "~/lib/coracoes";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
-  return [{ title: "Álbuns — Grupo Recomeçar" }];
+  return [{ title: "Álbuns | Grupo Recomeçar" }];
 }
-
-// Paleta dos corações (dado gravado no campo cor, não token de interface —
-// exceção decidida, como a cor do card de edição). Valores PROVISÓRIOS:
-// a paleta será revisada com o Tuti na fase de skin.
-const PALETA: { valor: string; rotulo: string }[] = [
-  { valor: "#e02f2f", rotulo: "Vermelho" },
-  { valor: "#f57c1f", rotulo: "Laranja" },
-  { valor: "#f2c21f", rotulo: "Amarelo" },
-  { valor: "#43a047", rotulo: "Verde" },
-  { valor: "#1e6fd9", rotulo: "Azul" },
-  { valor: "#8e44ad", rotulo: "Roxo" },
-  { valor: "#e91e8c", rotulo: "Rosa" },
-  { valor: "#8d6e63", rotulo: "Marrom" },
-];
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   const retiro = await db
@@ -124,28 +113,58 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   }
 }
 
-// Seletor visual da cor: radios com o coração pintado — quem digitava ❤️ no
-// nome de pasta do Drive escolhe aqui a cor do coração do álbum.
+// Seletor da cor do coração: quem digitava ❤️ no nome de pasta do Drive escolhe
+// aqui. Vem fechado, com a cor escolhida à vista, porque a página tem um
+// formulário por álbum, e 30 cores abertas em cada um a deixariam enorme.
 function SeletorCor({ atual }: { atual: string | null }) {
+  const opcoes = opcoesDeCor(atual);
+  const [valor, setValor] = useState(opcoes.find((o) => o.marcada)!.valor);
+  const escolhida = opcoes.find((o) => o.valor === valor)!;
+  // Quem escolhe, sai sem salvar e volta à página recebe do navegador a escolha
+  // de volta, antes de o React assumir: o resumo tem que dizer a mesma cor.
+  const caixa = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const marcado = caixa.current!.querySelector<HTMLInputElement>("input:checked");
+    if (marcado) setValor(marcado.value);
+  }, []);
+  const radio = (opcao: OpcaoDeCor) => (
+    <>
+      <input
+        type="radio"
+        name="cor"
+        value={opcao.valor}
+        aria-label={opcao.nome}
+        defaultChecked={opcao.marcada}
+        onChange={() => setValor(opcao.valor)}
+      />
+      <Coracao cor={opcao.valor || null} tamanho={30} />
+    </>
+  );
   return (
-    <span>
-      Cor:{" "}
-      <label title="Sem cor">
-        <input type="radio" name="cor" value="" defaultChecked={atual === null} />
-        <Coracao cor={null} />
-      </label>{" "}
-      {PALETA.map((c) => (
-        <label key={c.valor} title={c.rotulo}>
-          <input
-            type="radio"
-            name="cor"
-            value={c.valor}
-            defaultChecked={atual !== null && atual.toLowerCase() === c.valor}
-          />
-          <Coracao cor={c.valor} />
-        </label>
-      ))}
-    </span>
+    <details className="cores" ref={caixa}>
+      <summary>
+        Cor: <Coracao cor={escolhida.valor || null} tamanho={20} />
+        {escolhida.nome}
+        <IconeCaretDown tamanho={13} />
+      </summary>
+      <div role="radiogroup" aria-label="Cor do coração">
+        {/* uma família de seis cores por linha */}
+        <div className="cores-familias">
+          {opcoes.slice(0, PALETA.length).map((opcao) => (
+            <label key={opcao.valor} title={opcao.nome}>
+              {radio(opcao)}
+            </label>
+          ))}
+        </div>
+        {/* a cor antiga, fora da paleta, quando é ela a do álbum, e o Sem cor */}
+        {opcoes.slice(PALETA.length).map((opcao) => (
+          <label key={opcao.valor} className="cores-solta">
+            {radio(opcao)}
+            {opcao.nome}
+          </label>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -180,7 +199,6 @@ function CamposAlbum({ album }: { album?: AlbumComTotal }) {
           defaultChecked={album ? album.exclusivo === 1 : false}
         />
       </label>
-      <br />
       <SeletorCor atual={album?.cor ?? null} />
     </>
   );
@@ -196,7 +214,7 @@ export default function AdminAlbuns({
 
   return (
     <main>
-      <h1>Álbuns — {retiro.titulo}</h1>
+      <h1>Álbuns do {retiro.titulo}</h1>
       <p>
         <Link to="/admin/retiros">← Retiros</Link>
       </p>
@@ -272,9 +290,9 @@ export default function AdminAlbuns({
       <h2>Novo álbum</h2>
       <Form method="post">
         <input type="hidden" name="intent" value="adicionar" />
-        <p>
+        <div>
           <CamposAlbum />
-        </p>
+        </div>
         <p>
           <button type="submit">Adicionar</button>
         </p>

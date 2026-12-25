@@ -1,10 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode, type Touch } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { levarOFoco } from "~/lib/foco";
 import { criarTravaDoVoltar, type AcaoDeFechar, type ItemGaleria } from "~/lib/galeria";
+import { criarGesto, type Ponto } from "~/lib/gesto";
+import { useChegada } from "./chegada";
+import { IconeCaretLeft, IconeCaretRight, IconeDownloadSimple, IconeX } from "./icones";
 
-// Lightbox da grade (?foto=<id>): média 1600 para fotos, player para vídeos,
-// download do original. Navegação por botões, setas do teclado e swipe;
-// Esc fecha. URLs de anterior/próximo preservam os filtros da grade.
+// A foto aberta (?foto=<id>), por cima da grade: a versão de 1600px, ou o player
+// do vídeo, a legenda e o download do original. Navegação pelas setas da tela e
+// do teclado e com o dedo; Esc fecha. As URLs de anterior e próxima preservam os
+// filtros da grade.
 //
 // Histórico (decisão do Pedro em 21/12/2026): trocar de foto NÃO cria passo, e
 // leva adiante o estado do passo em que a foto foi aberta, senão a primeira
@@ -30,7 +35,7 @@ export function Lightbox({
 }) {
   const navigate = useNavigate();
   const { key } = useLocation();
-  const toqueX = useRef<number | null>(null);
+  const gesto = useRef(criarGesto()).current;
   // um voltar só por passo: Esc e Fechar repetidos antes de a rota mudar não
   // podem tirar a pessoa da grade (a trava solta quando a rota muda)
   const trava = useRef(criarTravaDoVoltar()).current;
@@ -39,7 +44,7 @@ export function Lightbox({
   // teclado não pode ficar num elemento que não responde mais
   const fecharRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    fecharRef.current?.focus();
+    if (fecharRef.current) levarOFoco(fecharRef.current);
   }, []);
 
   useEffect(() => {
@@ -61,101 +66,142 @@ export function Lightbox({
     return () => window.removeEventListener("keydown", aoTeclar);
   }, [navigate, urlFechar, urlAnterior, urlProxima, acaoFechar, estado, trava]);
 
+  // Na primeira e na última foto o lugar da seta que falta continua reservado,
+  // para o botão do meio não mudar de lugar.
+  const seta = (url: string | null, nome: string, lugar: string, icone: ReactNode) =>
+    url ? (
+      <Link
+        to={url}
+        replace
+        state={estado}
+        preventScrollReset
+        onClick={(e) => {
+          if (trava.presa()) e.preventDefault();
+        }}
+        aria-label={nome}
+        className={`botao botao-redondo ${lugar}`}
+      >
+        {icone}
+      </Link>
+    ) : (
+      <span aria-hidden="true" className={`botao botao-redondo ${lugar} invisible`} />
+    );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={item.alt}
-      className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
-      onTouchStart={(e) => {
-        toqueX.current = e.touches[0].clientX;
-      }}
+      className="aberta"
+      onTouchStart={(e) => gesto.encostou(Array.from(e.touches, ponto))}
+      // evento de vídeo não sobe até aqui: só a fase de captura o vê
+      onSeekingCapture={gesto.videoAndou}
       onTouchEnd={(e) => {
-        if (toqueX.current === null) return;
-        const delta = e.changedTouches[0].clientX - toqueX.current;
-        toqueX.current = null;
-        if (Math.abs(delta) < 40) return;
-        const destino = delta > 0 ? urlAnterior : urlProxima;
+        const troca = gesto.soltou(
+          ponto(e.changedTouches[0]),
+          e.touches.length,
+          window.visualViewport?.scale ?? 1,
+        );
+        const destino = troca && (troca === "anterior" ? urlAnterior : urlProxima);
         if (destino)
           trava.trocar(() =>
             navigate(destino, { replace: true, state: estado, preventScrollReset: true }),
           );
       }}
     >
-      <div className="flex items-center justify-between gap-2 p-3">
-        <Link
-          ref={fecharRef}
-          to={urlFechar}
-          replace={acaoFechar === "substituir"}
-          preventScrollReset
-          onClick={(e) => {
-            // clique com modificador ou do botão do meio abre em outra aba:
-            // deixa o link ser link
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-              return;
-            if (acaoFechar !== "voltar") return;
-            e.preventDefault();
-            trava.voltar(() => navigate(-1));
-          }}
-          className="underline"
-        >
-          Fechar
-        </Link>
-        <a href={item.urlDownload} className="underline">
-          Baixar original
+      <Link
+        ref={fecharRef}
+        to={urlFechar}
+        replace={acaoFechar === "substituir"}
+        preventScrollReset
+        onClick={(e) => {
+          // clique com modificador ou do botão do meio abre em outra aba:
+          // deixa o link ser link
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+            return;
+          if (acaoFechar !== "voltar") return;
+          e.preventDefault();
+          trava.voltar(() => navigate(-1));
+        }}
+        className="aberta-fechar"
+      >
+        <IconeX tamanho={20} />
+        <span className="aberta-rotulo">Fechar</span>
+      </Link>
+      {/* a key é do quadro, e não da foto aberta inteira: assim a foto anterior
+          nunca fica no lugar da nova, e o foco não pula a cada troca */}
+      <Quadro key={item.id} item={item} />
+      <p className="aberta-legenda">{item.legenda}</p>
+      <div className="aberta-acoes">
+        {seta(urlAnterior, "Foto anterior", "aberta-anterior", <IconeCaretLeft tamanho={20} />)}
+        <a href={item.urlDownload} className="botao botao-cheio aberta-baixar">
+          <IconeDownloadSimple tamanho={20} />
+          <span className="aberta-rotulo">
+            {item.tipo === "video" ? "Baixar vídeo" : "Baixar foto"}
+          </span>
         </a>
+        {seta(urlProxima, "Próxima foto", "aberta-proxima", <IconeCaretRight tamanho={20} />)}
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-2">
-        {item.tipo === "video" ? (
+    </div>
+  );
+}
+
+const ponto = (toque: Touch): Ponto => ({ x: toque.clientX, y: toque.clientY });
+
+// A miniatura que a grade já carregou aparece ampliada na hora, no lugar e no
+// tamanho da foto, e a versão grande (ou o pôster do vídeo) entra por cima, de
+// uma vez. Enquanto nem a miniatura chegou, fica o fantasma da grade; se a grande
+// falhar, fica a miniatura.
+function Quadro({ item }: { item: ItemGaleria }) {
+  const miniatura = useChegada();
+  const grande = useChegada();
+  const video = item.tipo === "video";
+  const temImagem = miniatura.chegada === "pronta" || grande.chegada === "pronta";
+  const falhou =
+    miniatura.chegada === "falhou" && (video || grande.chegada === "falhou");
+  return (
+    <div className="palco">
+      <div
+        className="quadro"
+        data-chegada={temImagem ? "pronta" : falhou ? "falhou" : undefined}
+        style={
+          {
+            "--r": item.largura / item.altura,
+            "--l": `${item.largura}px`,
+          } as CSSProperties
+        }
+      >
+        <img
+          {...miniatura.eventos}
+          src={item.urlExibicao}
+          alt=""
+          decoding="sync"
+          data-chegada={miniatura.chegada ?? undefined}
+          className="quadro-miniatura"
+        />
+        {falhou && !temImagem && (
+          <span aria-hidden="true" className="miniatura-alt">
+            {item.alt}
+          </span>
+        )}
+        {video ? (
           <video
             controls
-            poster={item.urlExibicao}
+            poster={item.urlPoster ?? undefined}
             src={item.urlAmpliada}
-            className="max-h-full max-w-full"
+            className="quadro-midia"
           >
             <track kind="captions" />
           </video>
         ) : (
           <img
+            {...grande.eventos}
             src={item.urlAmpliada}
             alt={item.alt}
-            className="max-h-full max-w-full object-contain"
+            decoding="async"
+            data-chegada={grande.chegada ?? undefined}
+            className="quadro-midia quadro-foto"
           />
-        )}
-      </div>
-      <div className="flex items-center justify-between gap-2 p-3">
-        {urlAnterior ? (
-          <Link
-            to={urlAnterior}
-            replace
-            state={estado}
-            preventScrollReset
-            onClick={(e) => {
-              if (trava.presa()) e.preventDefault();
-            }}
-            className="underline"
-          >
-            ← Anterior
-          </Link>
-        ) : (
-          <span aria-hidden="true" />
-        )}
-        <span className="text-sm">{item.legenda}</span>
-        {urlProxima ? (
-          <Link
-            to={urlProxima}
-            replace
-            state={estado}
-            preventScrollReset
-            onClick={(e) => {
-              if (trava.presa()) e.preventDefault();
-            }}
-            className="underline"
-          >
-            Próxima →
-          </Link>
-        ) : (
-          <span aria-hidden="true" />
         )}
       </div>
     </div>

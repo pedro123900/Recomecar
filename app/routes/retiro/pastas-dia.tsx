@@ -1,10 +1,12 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/pastas-dia";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   condicoesGrade,
-  dataPorExtensoPtBr,
+  dataDoDia,
   diasDoRetiro,
+  nomePublicoDoDia,
 } from "~/lib/galeria";
 import {
   DE_FOTOS,
@@ -16,7 +18,7 @@ import {
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
     {
-      title: `${loaderData?.dia.rotulo ?? "Dia"} — ${loaderData?.retiro.titulo ?? "Retiro"} — Grupo Recomeçar`,
+      title: `${loaderData ? nomePublicoDoDia(loaderData.dia) : "Dia"} | ${loaderData?.retiro.titulo ?? "Retiro"} | Grupo Recomeçar`,
     },
     { name: "robots", content: "noindex" },
   ];
@@ -51,12 +53,10 @@ export default function PastasDia({ loaderData }: Route.ComponentProps) {
   return (
     <main className="mx-auto max-w-5xl p-4">
       <p>
-        <Link to={`${base}/pastas`} className="underline">
-          ← Pastas
-        </Link>
+        <LinkDeVoltar para={`${base}/pastas`} destino="Pastas" />
       </p>
-      <h1 className="text-2xl font-bold">{dia.rotulo}</h1>
-      <p>{dataPorExtensoPtBr(dia.data)}</p>
+      <h1 className="text-2xl font-bold">{nomePublicoDoDia(dia)}</h1>
+      <p>{dataDoDia(dia)}</p>
       {turnos.map((grupo) => (
         <section
           key={grupo.turno}
