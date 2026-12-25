@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { tirarOAnelDoMouse } from "~/lib/foco";
 
 // Modal sobre o <dialog> nativo: showModal() prende o foco dentro dele, e o
 // Esc fecha (o navegador dispara "close", que cai em aoFechar). O foco inicial
@@ -15,8 +16,8 @@ export function Dialogo({
   aoFechar: () => void;
   titulo: string;
   /**
-   * Largura útil do modal, para quem precisa dela. Sem ela o modal fica na
-   * largura que o navegador dá, que é o de hoje em todos os outros usos.
+   * Largura do modal, para quem precisa de outra. Sem ela são os 480px do
+   * app.css. Nos dois casos, no máximo 90% da tela.
    */
   largura?: string;
   // O modal que não pode ser fechado enquanto algo acontece (o envio de um
@@ -30,13 +31,14 @@ export function Dialogo({
   useEffect(() => {
     const dialogo = ref.current;
     if (!dialogo) return;
-    if (aberto && !dialogo.open) dialogo.showModal();
+    if (aberto && !dialogo.open) {
+      dialogo.showModal();
+      tirarOAnelDoMouse();
+    }
     if (!aberto && dialogo.open) dialogo.close();
   }, [aberto]);
 
   return (
-    // margin auto devolve a centralização padrão do navegador, que a
-    // camada-base do CSS zera. A identidade visual vem depois (DESIGN.md).
     <dialog
       ref={ref}
       onCancel={(e) => {
@@ -58,12 +60,8 @@ export function Dialogo({
         aoFechar();
       }}
       aria-labelledby={idTitulo}
-      style={{
-        margin: "auto",
-        padding: "1rem",
-        width: largura,
-        maxWidth: largura === undefined ? undefined : "90vw",
-      }}
+      className="janela"
+      style={{ width: largura }}
     >
       <h2 id={idTitulo}>{titulo}</h2>
       {children}

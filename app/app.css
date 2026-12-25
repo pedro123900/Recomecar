@@ -28,6 +28,7 @@
   --aba-solta: #dae5f2;
   --aba-aberta: #bfd7f1; /* a aba só aberta, que ainda não filtra */
   --fio-da-foto: rgba(0, 24, 64, 0.12); /* por dentro da foto: a quase branca não some no branco */
+  --atras-da-janela: rgba(0, 24, 64, 0.5);
 }
 
 /* Os três fundos do site (DESIGN.md, "Tokens"). Cada um troca o valor dos mesmos
@@ -172,8 +173,8 @@ body {
   /* ---------- página de fotos ----------
      Ocupa pelo menos a tela: com poucas fotos num monitor alto, a área branca cresce
      e o céu encosta no fim. Quem tem a altura da tela é o body, porque o menu fica
-     fora da .pagina. */
-  body:has(.pagina) {
+     fora da .pagina. A tela de trabalho do admin faz o mesmo. */
+  body:has(.pagina, .trabalho) {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
@@ -631,9 +632,11 @@ body {
   /* ---------- fantasma ----------
      Atrás da foto, enquanto ela não chega: o quadrado inteiro clareia e escurece
      por igual. Só a opacidade anima. O ritmo comum a todos é do grade-fotos.tsx,
-     que também marca a chegada de cada foto (data-chegada). */
+     que também marca a chegada de cada foto (data-chegada). A prévia do upload mostra
+     a foto inteira, e por isso não usa a .miniatura. */
   .miniatura::before,
-  .quadro::before {
+  .quadro::before,
+  .previa::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -642,22 +645,32 @@ body {
     animation: respira 2.4s ease-in-out infinite;
   }
 
+  /* a miniatura corta o que passa dos cantos dela, e a prévia não */
+  .previa::before {
+    border-radius: inherit;
+  }
+
   /* também na que chegou: só com o content abaixo, o Safari seguiria animando */
   [data-chegada="falhou"] > .miniatura::before,
   [data-chegada="pronta"] > .miniatura::before,
-  .quadro[data-chegada]::before {
+  .quadro[data-chegada]::before,
+  .previa[data-chegada="falhou"]::before,
+  .previa[data-chegada="pronta"]::before {
     animation: none;
   }
 
   [data-chegada="pronta"] > .miniatura::before,
-  .quadro[data-chegada="pronta"]::before {
+  .quadro[data-chegada="pronta"]::before,
+  .previa[data-chegada="pronta"]::before {
     content: none;
   }
 
   /* a foto entra de uma vez, e não em faixas; na que falhou, o texto alternativo
      desenhado pelo site fica no lugar do que cada navegador desenharia */
   [data-chegada="esperando"] > .miniatura img,
-  [data-chegada="falhou"] > .miniatura img {
+  [data-chegada="falhou"] > .miniatura img,
+  .previa[data-chegada="esperando"] img,
+  .previa[data-chegada="falhou"] img {
     opacity: 0;
   }
 
@@ -1082,7 +1095,8 @@ body {
 
   @media (prefers-reduced-motion: reduce) {
     .miniatura::before,
-    .quadro::before {
+    .quadro::before,
+    .previa::before {
       animation: none;
     }
 
@@ -1213,6 +1227,1013 @@ body {
 
     .paginas-conta {
       font-size: 18px;
+    }
+  }
+
+  /* ---------- tela de trabalho do admin ----------
+     A tela de upload. Vai na largura toda da janela, e quem rola é a página: nada em
+     volta da coluna e dos cartões leva overflow, senão eles deixam de grudar. Até
+     1023px, uma coluna só e uma barra no pé. A letra-base é a das janelas também. */
+  .trabalho,
+  .janela {
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  .trabalho,
+  .trabalho-corpo,
+  .trabalho-corpo > section {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .trabalho-corpo {
+    background: var(--superficie);
+  }
+
+  .trabalho-topo {
+    padding: 6px 24px 14px;
+  }
+
+  .trabalho-topo .voltar {
+    margin-left: 0;
+  }
+
+  .trabalho-topo h1 {
+    margin-top: 2px;
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    line-height: 34px;
+  }
+
+  /* As abas da tela. A ligada é branca e desce 1px sobre a área branca, como nas da
+     página de fotos: a linha tem 47px, os 46 da aba e esse 1. */
+  .partes {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 47px;
+    margin-bottom: -1px;
+    padding-bottom: 1px;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .partes::-webkit-scrollbar {
+    display: none;
+  }
+
+  .parte {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 12px 12px 0 0;
+    background: var(--peca);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    --peca: var(--aba-solta);
+  }
+
+  /* 42px desenhados, 44 de toque */
+  .parte:not(.com-pes)::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0 0;
+  }
+
+  .parte.com-pes {
+    z-index: 1;
+    height: 47px;
+    padding: 0 14px 1px;
+    font-size: 17px;
+    font-weight: 700;
+    --pe: 12px;
+    --peca: var(--superficie);
+  }
+
+  /* a primeira encosta na borda da tela: não tem canto nem pé desse lado */
+  .parte:first-child {
+    padding-left: 24px;
+    border-radius: 0 12px 0 0;
+  }
+
+  .parte:first-child::before {
+    content: none;
+  }
+
+  .parte:focus-visible {
+    outline-offset: -5px;
+  }
+
+  /* ---------- botão, ação leve e campo, na tela de trabalho e nas janelas ----------
+     Redondo é ação, canto de 10px é campo de escolher. O :where não pesa na conta, e o
+     ajuste de Anterior e Próxima para tela estreita continua valendo. */
+  :where(.trabalho, .janela) .botao {
+    padding: 0 20px;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  :where(.trabalho, .janela) .botao:where(:not(.botao-cheio)) {
+    background: var(--superficie);
+  }
+
+  :where(.trabalho, .janela) .botao:disabled {
+    border-color: var(--linha);
+    background: transparent;
+    box-shadow: none;
+    color: var(--letra-secundaria);
+    cursor: default;
+  }
+
+  :where(.trabalho, .janela) .botao-cheio:disabled {
+    border-color: var(--aba-solta);
+    background: var(--aba-solta);
+  }
+
+  .leve {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .leve:disabled {
+    color: var(--letra-secundaria);
+    text-decoration: none;
+    cursor: default;
+  }
+
+  .campo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 16px;
+    white-space: nowrap;
+  }
+
+  .campo-caixa {
+    position: relative;
+    display: block;
+    flex: 1;
+  }
+
+  .campo select {
+    width: 100%;
+    height: 48px;
+    padding: 0 34px 0 14px;
+    border: 1.5px solid var(--letra-secundaria);
+    border-radius: 10px;
+    background: var(--superficie);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .campo svg {
+    position: absolute;
+    top: 16px;
+    right: 11px;
+    pointer-events: none;
+  }
+
+  /* a caixa de marcar: o controle, transparente, toma o lugar do toque, e o
+     quadradinho é desenhado ao lado (caixa.tsx) */
+  .caixa-toque {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .caixa {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--letra-secundaria);
+    border-radius: 6px;
+    background: var(--superficie);
+    color: var(--branco);
+  }
+
+  .caixa svg {
+    visibility: hidden;
+  }
+
+  .caixa-toque:checked + .caixa {
+    border-color: var(--azul);
+    background: var(--azul);
+  }
+
+  .caixa-toque:checked + .caixa svg {
+    visibility: visible;
+  }
+
+  /* ---------- a coluna do lote ---------- */
+  .coluna {
+    order: 1;
+    padding: 20px 24px 8px;
+  }
+
+  .coluna > .botao,
+  .pe > .botao {
+    width: 100%;
+  }
+
+  .explicacao {
+    margin-top: 10px;
+    color: var(--letra-secundaria);
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  .coluna-resumo {
+    margin-top: 22px;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 26px;
+  }
+
+  .coluna-para-enviar {
+    margin-top: 2px;
+    font-size: 16px;
+    line-height: 21px;
+  }
+
+  .coluna-lendo {
+    margin-top: 22px;
+    font-weight: 700;
+    line-height: 23px;
+  }
+
+  .avisos {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 10px;
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .avisos p {
+    display: flex;
+    gap: 8px;
+  }
+
+  .avisos svg {
+    margin-top: 2px;
+  }
+
+  /* problema: o ícone e a letra azul, sem cor de erro */
+  .problema {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  .problema > svg {
+    margin-top: 1px;
+  }
+
+  .problema > div {
+    min-width: 0;
+  }
+
+  .problema ul {
+    margin-top: 5px;
+    color: var(--letra-secundaria);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 19px;
+  }
+
+  .problema li {
+    padding-bottom: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .problema .rola {
+    max-height: 171px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .problema .leve {
+    min-height: 0;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  /* 44px de toque sem mexer na linha */
+  .problema .leve::after {
+    content: "";
+    position: absolute;
+    inset: -12px -8px;
+  }
+
+  .organizar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin-top: 12px;
+    font-weight: 700;
+  }
+
+  .organizar + .explicacao {
+    margin-top: 0;
+  }
+
+  .organizar .caixa-toque:focus-visible {
+    outline: none;
+  }
+
+  .organizar .caixa-toque:focus-visible + .caixa {
+    outline: 2px solid var(--letra);
+    outline-offset: 2px;
+  }
+
+  /* ---------- em cima dos cartões ---------- */
+  .contagem {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 26px;
+    white-space: nowrap;
+  }
+
+  .faixa-clara {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 8px 12px 8px 16px;
+    border-radius: 12px;
+    background: var(--nuvem);
+  }
+
+  .edicao .faixa-clara {
+    column-gap: 20px;
+  }
+
+  .faixa-fim {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-left: auto;
+  }
+
+  .cima {
+    padding: 8px 24px 0;
+  }
+
+  .edicao .cima {
+    padding-top: 4px;
+  }
+
+  .cima .campo,
+  .pe .campo {
+    display: flex;
+  }
+
+  .filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 24px 6px;
+  }
+
+  .filtros-campos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 14px;
+    width: 100%;
+  }
+
+  .no-filtro {
+    color: var(--letra-secundaria);
+    font-size: 16px;
+  }
+
+  .problema-da-edicao {
+    flex-basis: 100%;
+  }
+
+  .problema-da-edicao .problema {
+    gap: 6px;
+    margin: 2px 0 6px;
+  }
+
+  .vazio .problema-da-edicao .problema {
+    margin: 0;
+  }
+
+  .problema-da-edicao ul {
+    margin-top: 0;
+  }
+
+  .problema-da-edicao li {
+    padding-bottom: 0;
+  }
+
+  .vazio {
+    padding: 22px 24px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 26px;
+  }
+
+  .vazio-menor {
+    padding-top: 10px;
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  /* embaixo do resultado do apagar, que já deixa 22px */
+  .vazio + .vazio {
+    padding-top: 0;
+  }
+
+  /* ---------- cartões ----------
+     isolation: a caixa e o X têm camada própria, e sem ele apareceriam por cima da
+     faixa e do pé quando a página rola. */
+  .mesa {
+    order: 2;
+    min-width: 0;
+  }
+
+  .cartoes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* o toque de cada cartão acaba no fim do texto dele, e não no fim da fileira */
+    align-items: start;
+    gap: 20px 14px;
+    padding: 10px 24px 32px;
+  }
+
+  .cartao {
+    position: relative;
+    isolation: isolate;
+    min-width: 0;
+  }
+
+  .cartao .caixa-toque {
+    border-radius: 4px;
+  }
+
+  /* Quem anda pelo teclado não perde o foco atrás do pé nem da faixa: cada controle que
+     passa por trás deles para a esta distância das bordas. */
+  .trabalho {
+    --foco-em-cima: 8px;
+    --foco-embaixo: 176px;
+  }
+
+  .trabalho :is(.coluna, .cima, .filtros, .cartao, .paginas) :is(a, button, input, select, ul) {
+    scroll-margin-block: var(--foco-em-cima) var(--foco-embaixo);
+  }
+
+  .cartao .caixa {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .previa {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    border-radius: 4px;
+    background: var(--nuvem);
+  }
+
+  .caixa-toque:checked ~ .previa {
+    box-shadow: 0 0 0 3px var(--azul);
+  }
+
+  /* A foto entra inteira, no meio, e o fio contorna a foto, não o quadro em volta. */
+  .previa img {
+    position: absolute;
+    inset: 0;
+    max-height: 100%;
+    margin: auto;
+    border-radius: 4px;
+    outline: 1px solid var(--fio-da-foto);
+    outline-offset: -1px;
+  }
+
+  /* a proporção já vem do banco: o lugar da foto está certo antes de ela chegar */
+  .edicao .previa img {
+    width: min(100%, 75% * var(--r));
+    aspect-ratio: var(--r);
+  }
+
+  .previa-texto {
+    position: relative;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .cartao-tirar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
+  }
+
+  .cartao-tirar span {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 99px;
+    background: var(--superficie);
+    box-shadow: 0 0 0 1px var(--fio-da-foto);
+  }
+
+  /* o começo do nome encolhe, e os 12 últimos sinais ficam sempre à vista */
+  .cartao-nome {
+    display: flex;
+    margin-top: 9px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: pre;
+  }
+
+  .cartao-nome span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cartao-nome span:last-child {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cartao-linha,
+  .cartao-legenda {
+    color: var(--letra-secundaria);
+    font-size: 14px;
+    line-height: 19px;
+    overflow-wrap: break-word;
+  }
+
+  .cartao-linha[data-a-mao] {
+    color: var(--letra);
+    font-weight: 700;
+  }
+
+  .cartao-legenda {
+    margin-top: 8px;
+  }
+
+  .cartao-motivo {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 19px;
+  }
+
+  .cartao-motivo svg {
+    margin-top: 1px;
+  }
+
+  :where(.trabalho) .paginas {
+    padding: 0 24px 40px;
+  }
+
+  :where(.trabalho) .paginas-conta {
+    font-size: 17px;
+  }
+
+  /* ---------- o pé, com a ação principal ---------- */
+  .pe {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    order: 3;
+    margin-top: auto;
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--linha);
+    background: var(--superficie);
+  }
+
+  .pe-com-lugar {
+    padding-top: 6px;
+  }
+
+  .pe .contagem {
+    font-size: 18px;
+  }
+
+  .pe-linha {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .edicao .pe-linha {
+    margin-top: 6px;
+  }
+
+  .pe-botoes {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-top: 8px;
+  }
+
+  /* ---------- janela ----------
+     O <dialog> do dialogo.tsx: a do envio, a de apagar e as duas do cronograma. */
+  .janela {
+    width: 480px;
+    max-width: 90vw;
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+    margin: auto;
+    padding: 20px;
+    border-radius: 16px;
+    overflow-y: auto;
+  }
+
+  /* com a cor repetida: antes de 2024, o ::backdrop não herdava as variáveis */
+  .janela::backdrop {
+    background: var(--atras-da-janela, rgba(0, 24, 64, 0.5));
+  }
+
+  .janela h2 {
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 28px;
+  }
+
+  .janela h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    font-weight: 700;
+  }
+
+  :where(.janela) p {
+    margin-top: 10px;
+    line-height: 24px;
+  }
+
+  :where(.janela) p + p {
+    margin-top: 6px;
+  }
+
+  .janela-botoes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 22px;
+  }
+
+  .janela-barra {
+    margin-top: 18px;
+  }
+
+  /* a barra tem 16px: o mascote anda em cima dela */
+  .janela progress {
+    display: block;
+    width: 100%;
+    height: 16px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--aba-solta);
+    appearance: none;
+  }
+
+  .janela progress::-webkit-progress-bar {
+    background: var(--aba-solta);
+  }
+
+  .janela progress::-webkit-progress-value {
+    background: var(--azul);
+  }
+
+  .janela progress::-moz-progress-bar {
+    background: var(--azul);
+  }
+
+  .janela-andamento {
+    margin-top: 14px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .janela p.janela-da-vez {
+    margin-top: 0;
+    color: var(--letra-secundaria);
+    font-size: 16px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+
+  .janela-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 188px;
+    margin-top: 6px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .janela-lista li {
+    flex: none;
+    overflow-wrap: anywhere;
+  }
+
+  .janela-lista strong {
+    font-weight: 700;
+  }
+
+  .janela summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+    min-height: 44px;
+    margin-top: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .janela summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .janela [open] > summary svg {
+    transform: rotate(90deg);
+  }
+
+  .janela details .janela-lista {
+    margin-top: 0;
+  }
+
+  .janela details ~ .janela-botoes {
+    margin-top: 14px;
+  }
+
+  .janela-aviso {
+    margin-top: 8px;
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  @media (hover: hover) {
+    .campo select:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
+
+    .leve:enabled:hover {
+      text-decoration-thickness: 2px;
+    }
+
+    .parte:hover {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
+    }
+  }
+
+  @media (max-width: 389px) {
+    :where(.trabalho) .paginas {
+      padding-inline: 12px;
+    }
+  }
+
+  /* de 600px em diante, os cartões seguem a regra dos 170px */
+  @media (min-width: 600px) {
+    .cartoes {
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 22px 20px;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .janela {
+      padding: 24px;
+    }
+
+    .janela h2 {
+      font-size: 25px;
+      line-height: 30px;
+    }
+
+    /* com o mascote em cima dela */
+    .janela-barra {
+      margin-top: 4px;
+    }
+  }
+
+  /* a coluna do lote à esquerda e os cartões à direita */
+  @media (min-width: 1024px) {
+    .trabalho-topo {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding: 12px 24px 16px;
+    }
+
+    .trabalho-topo h1 {
+      margin-top: 0;
+      font-size: 36px;
+      line-height: 40px;
+    }
+
+    .partes {
+      gap: 6px;
+      height: 49px;
+    }
+
+    .parte {
+      height: 44px;
+      padding: 0 22px;
+      font-size: 17px;
+    }
+
+    .parte:first-child {
+      padding-left: 24px;
+    }
+
+    .parte.com-pes {
+      height: 49px;
+      padding: 0 24px 1px;
+      font-size: 18px;
+    }
+
+    /* A coluna e o pé dividem a mesma célula: ela gruda no alto da janela, e ele, no
+       fundo. São 312px com a linha que a separa dos cartões. */
+    .trabalho-corpo > .enviar {
+      display: grid;
+      grid-template-columns: 311px minmax(0, 1fr);
+    }
+
+    .coluna {
+      position: sticky;
+      top: 0;
+      grid-area: 1 / 1;
+      align-self: start;
+      max-height: calc(100vh - 81px);
+      max-height: calc(100dvh - 81px);
+      margin-bottom: 81px;
+      padding: 22px 24px 20px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+
+    .enviar .pe {
+      z-index: 2;
+      grid-area: 1 / 1;
+      align-self: end;
+      padding: 16px 24px;
+    }
+
+    .mesa {
+      grid-area: 1 / 2;
+      border-left: 1px solid var(--linha);
+    }
+
+    .alto {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: 14px 24px;
+      background: var(--superficie);
+    }
+
+    .alto-linha,
+    .alto-marcados {
+      display: flex;
+      align-items: center;
+    }
+
+    .alto-linha {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 16px;
+      margin-bottom: 10px;
+    }
+
+    .alto-marcados {
+      gap: 20px;
+    }
+
+    /* o número muda, e os botões ao lado não andam */
+    .alto-marcados .contagem {
+      min-width: 158px;
+    }
+
+    .campo-caixa {
+      flex: none;
+      width: var(--largura);
+    }
+
+    .cartoes {
+      padding: 8px 24px 40px;
+    }
+
+    /* aqui os cartões passam por trás da faixa, com até 198px, e a coluna, do pé */
+    .trabalho {
+      --foco-em-cima: 206px;
+      --foco-embaixo: 8px;
+    }
+
+    .coluna {
+      --foco-em-cima: 8px;
+      --foco-embaixo: 89px;
+    }
+
+    .cartoes-sem-alto {
+      padding-top: 22px;
+    }
+
+    .filtros {
+      gap: 12px 20px;
+    }
+
+    .filtros-campos {
+      display: contents;
+    }
+  }
+
+  /* O mesmo controle em dois lugares: só um existe em cada largura. O "not" cobre a
+     largura quebrada, de 1023,5px, que a tela em zoom tem. */
+  @media not all and (min-width: 1024px) {
+    .so-largo {
+      display: none;
+    }
+
+    .filtros-campos .campo {
+      display: block;
+      font-size: 14px;
+      line-height: 20px;
+    }
+
+    .filtros-campos .campo-caixa {
+      margin-top: 2px;
+      font-size: 16px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .so-estreito {
+      display: none;
     }
   }
 }

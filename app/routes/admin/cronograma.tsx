@@ -746,10 +746,18 @@ export default function AdminCronograma({
             <input type="hidden" name="musica" value={choque.valores.musica} />
             <input type="hidden" name="resposta" value="sequencia" />
             <input type="hidden" name="previa" value={choque.previa} />
-            <button type="button" onClick={() => setChoqueDispensado(choque)}>
-              Cancelar
-            </button>{" "}
-            <button type="submit">Colocar um depois do outro</button>
+            <div className="janela-botoes">
+              <button
+                type="button"
+                onClick={() => setChoqueDispensado(choque)}
+                className="botao"
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="botao botao-cheio">
+                Colocar um depois do outro
+              </button>
+            </div>
           </Form>
         )}
       </Dialogo>
@@ -770,10 +778,14 @@ export default function AdminCronograma({
             <input type="hidden" name="intent" value="excluir" />
             <input type="hidden" name="id" value={excluindoId ?? ""} />
             <input type="hidden" name="previa" value={exclusao.previa} />
-            <button type="button" onClick={() => setExcluindoId(null)}>
-              Cancelar
-            </button>{" "}
-            <button type="submit">Excluir</button>
+            <div className="janela-botoes">
+              <button type="button" onClick={() => setExcluindoId(null)} className="botao">
+                Cancelar
+              </button>
+              <button type="submit" className="botao botao-cheio">
+                Excluir
+              </button>
+            </div>
           </Form>
         )}
       </Dialogo>

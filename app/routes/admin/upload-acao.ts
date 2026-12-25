@@ -88,7 +88,6 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     // lugar escolhido à mão (decisão do Pedro, 20/12/2026). A conferência é a
     // mesma do cartão, com os ajustes lidos do banco.
     const recusaLimite = recusaDoLimiteNoEnvio(
-      nome,
       tipo,
       corpo,
       await lerAjustes(env.DB, retiro.id),

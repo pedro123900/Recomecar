@@ -6,7 +6,6 @@ import {
   semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
-  textoRepetido,
   terminarArquivo,
   tirarDoLote,
   type EstadoDoEnvio,
@@ -16,7 +15,6 @@ import {
   bytesDoLote,
   progressoDoEnvio,
   contagemDoEnvio,
-  mostrarFalhasNaTela,
   motivoNaLista,
   textoDoArquivoDaVez,
   tituloDoEnvio,
@@ -39,7 +37,12 @@ import {
   recusaDoLimiteNoEnvio,
   textoRecusaLimite,
   textoRecusaLugar,
+  textoDaLeitura,
   textoResumo,
+  tituloDasBarradas,
+  tituloDosRecusados,
+  tituloDosRepetidos,
+  vaiNoEnvio,
   horaForaDoLimite,
   type ArquivoDoLote,
 } from "./upload";
@@ -154,25 +157,70 @@ describe("formatarTamanho", () => {
 });
 
 describe("textoResumo: o lote depois da leitura", () => {
-  test("fotos, vídeos e recusados", () => {
-    const lote = [
-      ...repetir(380, foto(false)),
-      ...repetir(29, video()),
-      ...repetir(3, { ...foto(false), recusado: true }),
-    ];
-    expect(textoResumo(lote)).toBe(
-      "412 arquivos escolhidos: 380 fotos e 29 vídeos para enviar, 3 recusados.",
-    );
+  const recusado = { ...foto(false), recusado: true };
+
+  test("dado um lote com 10 fotos, 2 vídeos e 150 recusados, então as duas linhas não falam dos recusados", () => {
+    const lote = [...repetir(10, foto(false)), ...repetir(2, video()), ...repetir(150, recusado)];
+    expect(textoResumo(lote)).toEqual({
+      escolhidos: "162 arquivos escolhidos",
+      paraEnviar: "10 fotos e 2 vídeos para enviar.",
+    });
   });
 
-  test("sem recusados e com um arquivo só", () => {
-    expect(textoResumo([foto(false)])).toBe("1 arquivo escolhido: 1 foto para enviar.");
+  test("dado um arquivo só, então tudo vai no singular", () => {
+    expect(textoResumo([foto(false)])).toEqual({
+      escolhidos: "1 arquivo escolhido",
+      paraEnviar: "1 foto para enviar.",
+    });
+    expect(textoResumo([video()]).paraEnviar).toBe("1 vídeo para enviar.");
   });
 
-  test("todos recusados", () => {
-    expect(textoResumo([{ ...foto(false), recusado: true }])).toBe(
-      "1 arquivo escolhido: nenhum para enviar, 1 recusado.",
-    );
+  test("dado um lote todo recusado, então a segunda linha é Nenhum para enviar", () => {
+    expect(textoResumo(repetir(3, recusado))).toEqual({
+      escolhidos: "3 arquivos escolhidos",
+      paraEnviar: "Nenhum para enviar.",
+    });
+  });
+
+  test("dada uma foto barrada pelo limite da data, então ela é um arquivo escolhido e não é para enviar", () => {
+    const barrada = { ...foraDoLimite(false), barrado: true };
+    expect(textoResumo([barrada, ...repetir(9, foto(false)), ...repetir(2, video())])).toEqual({
+      escolhidos: "12 arquivos escolhidos",
+      paraEnviar: "9 fotos e 2 vídeos para enviar.",
+    });
+    expect(textoResumo([barrada]).paraEnviar).toBe("Nenhum para enviar.");
+  });
+
+  test("dado mais de mil arquivos, então os números saem com separador de milhar", () => {
+    expect(textoResumo(repetir(1200, foto(false)))).toEqual({
+      escolhidos: "1.200 arquivos escolhidos",
+      paraEnviar: "1.200 fotos para enviar.",
+    });
+  });
+});
+
+describe("vaiNoEnvio: a lista que o resumo e o botão contam", () => {
+  test("dado um arquivo recusado ou uma foto barrada, então ele não vai; os outros vão", () => {
+    expect(vaiNoEnvio(foto(true))).toBe(true);
+    expect(vaiNoEnvio(video())).toBe(true);
+    expect(vaiNoEnvio({ ...foto(false), recusado: true })).toBe(false);
+    expect(vaiNoEnvio({ ...foraDoLimite(false), barrado: true })).toBe(false);
+  });
+});
+
+describe("os textos da coluna do lote", () => {
+  test("dado cada problema, então o título vai no singular com 1 e no plural com vários", () => {
+    expect(tituloDosRecusados(1)).toBe("1 arquivo recusado.");
+    expect(tituloDosRecusados(1500)).toBe("1.500 arquivos recusados.");
+    expect(tituloDasBarradas(1)).toBe("1 foto não entra.");
+    expect(tituloDasBarradas(2)).toBe("2 fotos não entram.");
+    expect(tituloDosRepetidos(1)).toBe("1 arquivo já estava no lote.");
+    expect(tituloDosRepetidos(4)).toBe("4 arquivos já estavam no lote.");
+  });
+
+  test("dada a leitura no meio, então a frase diz quantos já foram lidos", () => {
+    expect(textoDaLeitura(3, 12)).toBe("Lendo a data dos arquivos: 3 de 12.");
+    expect(textoDaLeitura(1008, 1500)).toBe("Lendo a data dos arquivos: 1.008 de 1.500.");
   });
 });
 
@@ -258,7 +306,7 @@ describe("destino de cada arquivo: o cartão antes do envio e o status depois", 
     expect(textoEnviado(d, null)).toBe(
       "Enviado: Geral, porque o vídeo ficou sem lugar escolhido.",
     );
-    expect(textoLugarNoCartao(d)).toBe("Vídeo sem lugar: Geral");
+    expect(textoLugarNoCartao(d)).toBe("Sem lugar: Geral");
   });
 
   test("momento com o dia fora das datas do retiro: o status sai sem o dia", () => {
@@ -393,8 +441,14 @@ describe("rótulo do botão de enviar e duração do vídeo no cartão", () => {
   });
 
   test("depois de falhas, o botão diz quantos faltam", () => {
-    expect(rotuloDoEnviar(4, true)).toBe("Enviar de novo os 4 que falharam");
-    expect(rotuloDoEnviar(1, true)).toBe("Enviar de novo o que falhou");
+    expect(rotuloDoEnviar(3, true)).toBe("Enviar os 3 de novo");
+    expect(rotuloDoEnviar(1200, true)).toBe("Enviar os 1.200 de novo");
+    expect(rotuloDoEnviar(1, true)).toBe("Enviar de novo");
+  });
+
+  test("dado um lote sem nada para enviar, então o botão diz 0, também depois de falhas", () => {
+    expect(rotuloDoEnviar(0, false)).toBe("Enviar 0 arquivos");
+    expect(rotuloDoEnviar(0, true)).toBe("Enviar 0 arquivos");
   });
 });
 
@@ -638,12 +692,12 @@ describe("somar ao lote: escolher arquivos de novo não tira os que já estavam"
     ]);
   });
 
-  test("dado IMG_1.JPG no lote, quando o mesmo arquivo é escolhido de novo junto com um novo, então só o novo entra e a tela diz qual já estava", () => {
+  test("dado IMG_1.JPG no lote, quando o mesmo arquivo é escolhido de novo junto com um novo, então só o novo entra e o nome do repetido vai para a lista", () => {
     const noLote = [arquivo("IMG_1.JPG")];
     const novo = arquivo("IMG_2.JPG");
     const { novos, repetidos } = separarRepetidos(noLote, [arquivo("IMG_1.JPG"), novo]);
     expect(novos).toEqual([novo]);
-    expect(repetidos.map(textoRepetido)).toEqual(["IMG_1.JPG já está no lote."]);
+    expect(repetidos).toEqual(["IMG_1.JPG"]);
   });
 
   test("mesmo nome com tamanho ou data de modificação diferente é outro arquivo, e entra", () => {
@@ -753,17 +807,17 @@ describe("limite da data de captura no upload", () => {
 
   test("a recusa do envio automático traz o ajuste, a câmera, a hora lida, a hora que daria, o limite e a saída pelo modo manual", () => {
     expect(
-      textoRecusaLimite("IMG_0001.JPG", "CamTeste Alfa", -720, "1970-01-01 00:30:00", "1969-12-31 12:30:00"),
+      textoRecusaLimite("CamTeste Alfa", -720, "1970-01-01 00:30:00", "1969-12-31 12:30:00"),
     ).toBe(
-      "IMG_0001.JPG não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+      "Não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
     );
   });
 
   test("passando do limite de cima, a recusa diz depois de 9999 e mostra a data como ela saiu", () => {
     expect(
-      textoRecusaLimite("IMG_2.JPG", "CamTeste Beta", 720, "9999-12-31 23:30:00", "+010000-01-01 11:30"),
+      textoRecusaLimite("CamTeste Beta", 720, "9999-12-31 23:30:00", "+010000-01-01 11:30"),
     ).toBe(
-      "IMG_2.JPG não entra: com o ajuste de 12 h para a frente de CamTeste Beta, a foto de 31/12/9999 23:30 cairia em +010000-01-01 11:30, depois de 9999, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+      "Não entra: com o ajuste de 12 h para a frente de CamTeste Beta, a foto de 31/12/9999 23:30 cairia em +010000-01-01 11:30, depois de 9999, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
     );
   });
 
@@ -816,19 +870,18 @@ describe("limite da data de captura no servidor", () => {
   };
 
   test("dada uma foto fora do limite sem lugar escolhido, o servidor recusa antes de assinar as URLs", () => {
-    expect(recusaDoLimiteNoEnvio("IMG_0001.JPG", "foto", DA_CAMERA, AJUSTES, false)).toBe(
-      "IMG_0001.JPG não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
+    expect(recusaDoLimiteNoEnvio("foto", DA_CAMERA, AJUSTES, false)).toBe(
+      "Não entra: com o ajuste de 12 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:30 cairia em 31/12/1969 12:30, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.",
     );
   });
 
   test("dada a mesma foto com lugar escolhido à mão, o servidor deixa passar", () => {
-    expect(recusaDoLimiteNoEnvio("IMG_0001.JPG", "foto", DA_CAMERA, AJUSTES, true)).toBeNull();
+    expect(recusaDoLimiteNoEnvio("foto", DA_CAMERA, AJUSTES, true)).toBeNull();
   });
 
   test("dada uma foto do retiro na mesma câmera, o servidor deixa passar", () => {
     expect(
       recusaDoLimiteNoEnvio(
-        "IMG_2.JPG",
         "foto",
         { ...DA_CAMERA, capturadaEm: "2099-09-27 09:54:37" },
         AJUSTES,
@@ -838,11 +891,11 @@ describe("limite da data de captura no servidor", () => {
   });
 
   test("dada uma câmera sem ajuste guardado, o servidor deixa passar", () => {
-    expect(recusaDoLimiteNoEnvio("IMG_3.JPG", "foto", DA_CAMERA, [], false)).toBeNull();
+    expect(recusaDoLimiteNoEnvio("foto", DA_CAMERA, [], false)).toBeNull();
   });
 
   test("dado um vídeo, que entra sempre sem data, o limite não se aplica", () => {
-    expect(recusaDoLimiteNoEnvio("VID.MP4", "video", DA_CAMERA, AJUSTES, false)).toBeNull();
+    expect(recusaDoLimiteNoEnvio("video", DA_CAMERA, AJUSTES, false)).toBeNull();
   });
 
   // Achado do CodeRabbit no PR #17: a trava do servidor só vale se o pedido de
@@ -861,13 +914,13 @@ describe("limite da data de captura no servidor", () => {
       escolha: null,
     });
     expect(
-      recusaDoLimiteNoEnvio(pedido.nome, "foto", pedido, AJUSTES, false),
-    ).toContain("não entra");
+      recusaDoLimiteNoEnvio("foto", pedido, AJUSTES, false),
+    ).toContain("Não entra");
   });
 
   test("dada uma foto sem data, o limite não se aplica", () => {
     expect(
-      recusaDoLimiteNoEnvio("IMG_4.JPG", "foto", { ...DA_CAMERA, capturadaEm: null }, AJUSTES, false),
+      recusaDoLimiteNoEnvio("foto", { ...DA_CAMERA, capturadaEm: null }, AJUSTES, false),
     ).toBeNull();
   });
 
@@ -967,55 +1020,6 @@ describe("textos do modal de envio", () => {
     expect(motivoNaLista("O momento escolhido saiu do cronograma.")).toBe(
       "O momento escolhido saiu do cronograma.",
     );
-  });
-});
-
-describe("o que a tela mostra do envio anterior", () => {
-  const falha = { id: 1, nome: "SINT_0002.jpg", texto: "Não enviado: a conexão caiu." };
-
-  test("dado o modal aberto, quando o lote ainda está em envio, então a tela não mostra as falhas (elas estão no modal)", () => {
-    expect(
-      mostrarFalhasNaTela({ modalAberto: true, fim: null, manual: false, falhas: [falha] }),
-    ).toBe(false);
-  });
-
-  test("dado o modal fechado no automático, quando o lote terminou com falha, então a tela mostra as falhas", () => {
-    expect(
-      mostrarFalhasNaTela({
-        modalAberto: false,
-        fim: "3 arquivos: 2 enviados, 1 não enviado.",
-        manual: false,
-        falhas: [falha],
-      }),
-    ).toBe(true);
-  });
-
-  test("dado o modo manual, quando o lote terminou com falha, então a tela não mostra a lista (o motivo fica no cartão)", () => {
-    expect(
-      mostrarFalhasNaTela({
-        modalAberto: false,
-        fim: "3 arquivos: 2 enviados, 1 não enviado.",
-        manual: true,
-        falhas: [falha],
-      }),
-    ).toBe(false);
-  });
-
-  test("dado um lote novo montado depois de um envio com falha, quando a frase do fim sai da tela, então a lista das falhas sai junto", () => {
-    expect(
-      mostrarFalhasNaTela({ modalAberto: false, fim: null, manual: false, falhas: [falha] }),
-    ).toBe(false);
-  });
-
-  test("dado o lote terminado sem falha nenhuma, então a tela não mostra lista vazia", () => {
-    expect(
-      mostrarFalhasNaTela({
-        modalAberto: false,
-        fim: "3 arquivos enviados.",
-        manual: false,
-        falhas: [],
-      }),
-    ).toBe(false);
   });
 });
 

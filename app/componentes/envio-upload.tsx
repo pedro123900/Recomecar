@@ -1,58 +1,59 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PipelineVideo } from "~/lib/derivadas.client";
 import { enviarArquivo, type EscolhaLugar } from "~/lib/envio.client";
-import { ListaDeFalhas, ModalEnvio } from "~/componentes/modal-envio";
+import { CartaoDoLote, type Item } from "~/componentes/cartao-do-lote";
+import { ColunaDoLote } from "~/componentes/coluna-do-lote";
+import { acertarORitmo } from "~/componentes/grade-fotos";
+import { EmCimaDosCartoes, PeDoLugar, type ModoAMao } from "~/componentes/lugar-do-lote";
+import { ModalEnvio } from "~/componentes/modal-envio";
 import { lerExif, type MetadadosExif } from "~/lib/exif";
-import { horaDe } from "~/lib/corrente";
-import { formatarDuracaoDeVideo } from "~/lib/formato";
-import { dataPorExtensoPtBr, type DiaDoRetiro } from "~/lib/galeria";
-import { conferirEscolha, resolverLugar } from "~/lib/lugar";
+import { levarOFoco } from "~/lib/foco";
+import type { DiaDoRetiro } from "~/lib/galeria";
+import { conferirEscolha } from "~/lib/lugar";
 import {
-  miniaturaDeFoto,
-  miniaturaDeVideo,
-  naFila,
-} from "~/lib/miniatura.client";
+  barraDoLote,
+  cartoesDoLote,
+  colunaDoLote,
+  lerLugares,
+  linhasDoCartao,
+  mudarMarcacao,
+  rotuloPelaLista,
+  SEM_MARCACAO,
+  vizinhoDoTirado,
+  type Fase,
+} from "~/lib/tela-do-lote";
 import {
-  ehHeic,
   extensaoDoTipo,
   mensagemTipoNaoSuportado,
   tipoDoArquivo,
 } from "~/lib/tipo-arquivo";
-import { ajusteDaFoto, type AjusteDoBanco } from "~/lib/relogio";
+import type { AjusteDoBanco } from "~/lib/relogio";
 import {
   aplicarEscolha,
   avisosDoLote,
   bytesDoLote,
   criarNumerador,
-  mostrarFalhasNaTela,
   terminarArquivo,
   type EstadoDoEnvio,
-  destinoGravado,
-  formatarTamanho,
   loteQueSobrou,
   recusaPorTamanho,
-  recusaDoLimiteNoEnvio,
-  rotuloDoEnviar,
   semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
   textoFalha,
   textoFimDoLote,
-  horaForaDoLimite,
-  horasDoRegistro,
-  textoDataDoCartao,
-  textoLugarNoCartao,
-  textoRepetido,
   textoResumo,
   tirarDoLote,
+  vaiNoEnvio,
   type FalhaDoArquivo,
 } from "~/lib/upload";
 
 // Envio da tela de upload: escolher os arquivos nunca envia sozinho. A tela
 // lê tipo, tamanho e data de cada um, para, mostra os avisos e a opção
 // "Organizar manualmente", e só envia no botão. Escolher de novo soma ao lote:
-// os que já estavam ficam, com as marcas de lugar. As contas e os textos vêm
-// de app/lib/upload.ts e app/lib/lugar.ts; aqui é estado de tela.
+// os que já estavam ficam, com as marcas de lugar. Aqui é estado de tela: o que
+// aparece em cada momento vem de app/lib/tela-do-lote.ts, e as contas e os textos,
+// de app/lib/upload.ts e app/lib/lugar.ts.
 
 export interface MomentoDoUpload {
   id: number;
@@ -68,23 +69,6 @@ export interface EventoDoUpload {
   data: string;
   horario: string | null;
 }
-
-interface Item {
-  id: number;
-  arquivo: File;
-  mime: string;
-  ehVideo: boolean;
-  exif: MetadadosExif;
-  // recusado na leitura (tipo ou tamanho): não entra no envio
-  recusa: string | null;
-  // lugar escolhido à mão; null = segue o motor
-  escolha: EscolhaLugar | null;
-  // o que deu errado na última tentativa de envio
-  falha: string | null;
-}
-
-type Fase = "vazio" | "lendo" | "parado" | "enviando";
-type Mostrar = "todos" | "sem-lugar" | "sem-data" | "videos";
 
 const SEM_EXIF: MetadadosExif = {
   capturadaEm: null,
@@ -103,166 +87,15 @@ function escolhaDoValor(valor: string): EscolhaLugar | null {
   return null;
 }
 
-const CAIXA_DA_MINIATURA = {
-  width: "100%",
-  aspectRatio: "4 / 3",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  border: "1px solid",
-} as const;
-
-// A miniatura só é gerada quando o cartão chega perto da tela, uma por vez
-// (fila em miniatura.client.ts): o lote tem centenas de arquivos.
-function Miniatura({
-  item,
-  aoVideo,
-}: {
-  item: Item;
-  aoVideo: (id: number, video: PipelineVideo) => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const [falhou, setFalhou] = useState(false);
-  // Campos soltos, e não o item: marcar um lugar cria um item novo, e a
-  // miniatura não pode ser gerada de novo por causa disso.
-  const { id, arquivo, ehVideo, mime } = item;
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let vivo = true;
-    let criada: string | null = null;
-    const observador = new IntersectionObserver(
-      (entradas) => {
-        if (!entradas.some((e) => e.isIntersecting)) return;
-        observador.disconnect();
-        naFila(async () => {
-          if (!vivo) return;
-          let blob: Blob;
-          if (ehVideo) {
-            const video = await miniaturaDeVideo(arquivo);
-            // o cartão saiu da tela no meio (lote novo, modo manual desligado)
-            if (!vivo) return;
-            aoVideo(id, video);
-            blob = video.thumb.blob;
-          } else {
-            blob = await miniaturaDeFoto(arquivo, mime);
-          }
-          if (!vivo) return;
-          criada = URL.createObjectURL(blob);
-          setUrl(criada);
-        }).catch(() => {
-          if (vivo) setFalhou(true);
-        });
-      },
-      { rootMargin: "400px" },
-    );
-    observador.observe(el);
-    return () => {
-      vivo = false;
-      observador.disconnect();
-      if (criada) URL.revokeObjectURL(criada);
-    };
-  }, [id, arquivo, ehVideo, mime, aoVideo]);
-
-  const espera = falhou
-    ? "Sem prévia"
-    : item.ehVideo
-      ? "Vídeo"
-      : ehHeic(item.mime)
-        ? "HEIC"
-        : "";
-  return (
-    <div ref={ref} style={CAIXA_DA_MINIATURA}>
-      {url ? (
-        <img
-          src={url}
-          alt={`Prévia de ${item.arquivo.name}`}
-          style={{ maxWidth: "100%", maxHeight: "100%" }}
-        />
-      ) : (
-        <small>{espera}</small>
-      )}
-    </div>
-  );
-}
-
-const Cartao = memo(function Cartao({
-  item,
-  selecionado,
-  lugar,
-  data,
-  limite,
-  duracao,
-  aoAlternar,
-  aoVideo,
-  aoTirar,
-}: {
-  item: Item;
-  selecionado: boolean;
-  lugar: string;
-  // a recusa pelo limite da data de captura, quando a foto está barrada
-  limite: string | null;
-  // a data que a tela mostra: a lida do arquivo e, com a câmera ajustada, a
-  // corrigida junto (textoDataDoCartao, em upload.ts)
-  data: string;
-  duracao: number | null;
-  aoAlternar: (id: number, comShift: boolean) => void;
-  aoVideo: (id: number, video: PipelineVideo) => void;
-  aoTirar: (id: number) => void;
-}) {
-  const duracaoTexto = duracao === null ? null : formatarDuracaoDeVideo(duracao);
-  const detalhe = item.ehVideo
-    ? ["Vídeo", formatarTamanho(item.arquivo.size), duracaoTexto]
-        .filter(Boolean)
-        .join(" · ")
-    : data;
-  return (
-    <li style={{ width: "9rem" }}>
-      <label style={{ display: "block", minHeight: "44px" }}>
-        <input
-          type="checkbox"
-          checked={selecionado}
-          onChange={(e) =>
-            aoAlternar(item.id, (e.nativeEvent as MouseEvent).shiftKey === true)
-          }
-        />{" "}
-        <Miniatura item={item} aoVideo={aoVideo} />
-        <span style={{ overflowWrap: "anywhere" }}>{item.arquivo.name}</span>
-        <br />
-        <small>{detalhe}</small>
-        <br />
-        <small>{lugar}</small>
-        {limite !== null && (
-          <>
-            <br />
-            <small role="status">{limite}</small>
-          </>
-        )}
-      </label>
-      <button
-        type="button"
-        aria-label={`Tirar do lote: ${item.arquivo.name}`}
-        onClick={() => aoTirar(item.id)}
-      >
-        Tirar do lote
-      </button>
-      {item.falha && (
-        <p>
-          <small>{item.falha}</small>
-        </p>
-      )}
-    </li>
-  );
-});
-
 export function EnvioUpload({
   enderecoDaAcao,
   dias,
   momentos,
   eventos,
   ajustes,
+  escondida,
+  aoComecar,
+  aoTerminar,
   aoEnviar,
 }: {
   enderecoDaAcao: string;
@@ -272,21 +105,25 @@ export function EnvioUpload({
   // ajustes de relógio da edição: a hora de uma foto de câmera ajustada é
   // corrigida ANTES do motor, aqui e no servidor, com a mesma função
   ajustes: AjusteDoBanco[];
+  // a outra aba está à vista: esta continua montada, porque o lote, as marcas e as
+  // prévias só existem na memória da tela
+  escondida: boolean;
+  aoComecar: () => void;
+  aoTerminar: () => void;
   // chamado quando pelo menos um arquivo entrou no acervo
   aoEnviar: () => void;
 }) {
-  const [fase, setFase] = useState<Fase>("vazio");
+  const [fase, setFase] = useState<Fase>("parado");
   const [itens, setItens] = useState<Item[]>([]);
   const [leitura, setLeitura] = useState({ lidos: 0, total: 0 });
+  const [leituras, setLeituras] = useState(0);
   const [manual, setManual] = useState(false);
-  const [selecao, setSelecao] = useState<Set<number>>(new Set());
   const [lugar, setLugar] = useState("");
-  const [mostrar, setMostrar] = useState<Mostrar>("todos");
+  const [{ marcados, mostrar }, marcar] = useReducer(mudarMarcacao, SEM_MARCACAO);
   const [linhas, setLinhas] = useState<{ id: number; nome: string; texto: string }[]>([]);
   const [fim, setFim] = useState<string | null>(null);
   // o modal do lote: enquanto não é nulo, ele está aberto
   const [envio, setEnvio] = useState<EstadoDoEnvio | null>(null);
-  const [deNovo, setDeNovo] = useState(false);
   const [duracoes, setDuracoes] = useState<Record<number, number>>({});
   // nomes dos arquivos escolhidos de novo que já estavam no lote
   const [repetidos, setRepetidos] = useState<string[]>([]);
@@ -296,7 +133,7 @@ export function EnvioUpload({
   // o modal sai da tela durante o envio, e o <dialog> largaria o foco no corpo
   const voltarFoco = useRef(false);
   const videos = useRef(new Map<number, PipelineVideo>());
-  const ultimoClicado = useRef<number | null>(null);
+  const focoDepoisDeTirar = useRef<{ id: number | null; peloTeclado: boolean } | null>(null);
   // ids que não se repetem, nem de um lote para o seguinte (upload.ts)
   const [numerar] = useState(criarNumerador);
 
@@ -313,119 +150,39 @@ export function EnvioUpload({
   useEffect(() => {
     if (envio || !voltarFoco.current) return;
     voltarFoco.current = false;
-    escolher.current?.focus();
+    if (escolher.current) levarOFoco(escolher.current);
   }, [envio]);
 
-  const pendentes = useMemo(() => itens.filter((i) => !i.recusa), [itens]);
-  const recusados = useMemo(() => itens.filter((i) => i.recusa), [itens]);
-
-  // Lugar de cada arquivo, antes do envio: a escolha à mão (se o modo está
-  // ligado) ou a prévia do motor, pelas mesmas funções que o servidor usa.
-  const lugares = useMemo(() => {
-    const textos: Record<
-      number,
-      { lugar: string; data: string; limite: string | null }
-    > = {};
-    for (const item of pendentes) {
-      const conferida = manual
-        ? conferirEscolha(item.escolha, momentos, dias)
-        : null;
-      const lugarManual = conferida?.ok ? conferida.lugar : null;
-      // a mesma conta do servidor: ajuste da câmera primeiro, motor depois
-      const minutos = ajusteDaFoto(
-        ajustes,
-        item.exif.marca,
-        item.exif.modelo,
-        item.exif.serial,
-      );
-      const horas = horasDoRegistro(item.exif.capturadaEm, minutos);
-      const gravado = resolverLugar(
-        lugarManual,
-        horas.corrigida,
-        momentos,
-        eventos,
-      );
-      textos[item.id] = {
-        lugar: textoLugarNoCartao(
-          destinoGravado(
-            gravado,
-            item.ehVideo ? "video" : "foto",
-            horas.corrigida,
-            momentos,
-            eventos,
-            dias,
-          ),
-        ),
-        data: textoDataDoCartao(item.exif.capturadaEm, minutos),
-        // A foto cuja hora corrigida não cabe na data de captura fica no lote,
-        // com a frase no cartão, e é barrada só enquanto não tiver lugar
-        // escolhido à mão (decisão do Pedro, 20/12/2026).
-        limite: recusaDoLimiteNoEnvio(
-          item.arquivo.name,
-          item.ehVideo ? "video" : "foto",
-          item.exif,
-          ajustes,
-          lugarManual !== null,
-        ),
-      };
-    }
-    return textos;
-  }, [pendentes, manual, momentos, eventos, dias, ajustes]);
-
-  // O que o botão envia: o barrado pelo limite da data de captura continua no
-  // lote, com a frase no cartão, e entra assim que tiver lugar escolhido à mão.
+  // o lugar de cada arquivo antes do envio, com o que a tela conta dele
+  const lugares = useMemo(
+    () => lerLugares(itens, manual, { dias, momentos, eventos, ajustes }),
+    [itens, manual, dias, momentos, eventos, ajustes],
+  );
+  const doLote = useMemo(() => itens.map((i) => lugares[i.id].conta), [itens, lugares]);
+  // O que o botão envia e o resumo conta: a foto barrada pelo limite da data de
+  // captura continua no lote, com o motivo no cartão, e entra assim que tiver lugar
+  // escolhido à mão.
   const aEnviar = useMemo(
-    () => pendentes.filter((i) => lugares[i.id]?.limite == null),
-    [pendentes, lugares],
-  );
-  // A frase de cada foto barrada pelo limite. Vai numa lista própria, e não só
-  // no cartão, porque os cartões só aparecem com "Organizar manualmente"
-  // ligado: sem ela, o botão diria "Enviar 0 arquivos" sem explicar por quê.
-  const barrados = useMemo(
-    () =>
-      pendentes
-        .map((i) => lugares[i.id]?.limite ?? null)
-        .filter((t): t is string => t !== null),
-    [pendentes, lugares],
-  );
-
-  // O que falhou fica na tela depois do modal: no automático, nesta lista;
-  // no manual, na frase do cartão de cada arquivo (decisão do Pedro, 20/12).
-  const falhasNaTela = useMemo(
-    () =>
-      itens
-        .filter((i) => i.falha !== null)
-        .map((i) => ({ id: i.id, nome: i.arquivo.name, texto: i.falha as string })),
-    [itens],
-  );
-
-  const doLote = useMemo(
-    () =>
-      itens.map((i) => ({
-        tipo: i.ehVideo ? ("video" as const) : ("foto" as const),
-        semData: i.exif.capturadaEm === null,
-        recusado: i.recusa !== null,
-        marcado: i.escolha !== null,
-        foraDoLimite:
-          horaForaDoLimite(
-            i.exif.capturadaEm,
-            ajusteDaFoto(ajustes, i.exif.marca, i.exif.modelo, i.exif.serial),
-          ) !== null,
-      })),
-    [itens, ajustes],
+    () => itens.filter((i) => vaiNoEnvio(lugares[i.id].conta)),
+    [itens, lugares],
   );
   const avisos = useMemo(() => avisosDoLote(doLote, manual), [doLote, manual]);
 
-  const visiveis = useMemo(
-    () =>
-      pendentes.filter((i) => {
-        if (mostrar === "sem-lugar") return i.escolha === null;
-        if (mostrar === "sem-data") return !i.ehVideo && i.exif.capturadaEm === null;
-        if (mostrar === "videos") return i.ehVideo;
-        return true;
-      }),
-    [pendentes, mostrar],
+  const cartoes = useMemo(
+    () => cartoesDoLote(itens, lugares, manual, mostrar),
+    [itens, lugares, manual, mostrar],
   );
+  const idsAVista = useMemo(
+    () => cartoes.filter((c) => c.aVista).map((c) => c.arquivo.id),
+    [cartoes],
+  );
+
+  // as prévias que ainda não chegaram respiram todas juntas, também as de arquivos
+  // que entraram no lote depois
+  const grade = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (grade.current) acertarORitmo(grade.current);
+  }, [cartoes]);
 
   // Leitura prévia do que foi escolhido: tipo, tamanho e data de cada arquivo.
   // O exifr lê só o começo do arquivo, e a cada punhado a tela respira. O que
@@ -435,12 +192,11 @@ export function EnvioUpload({
       itens.map((i) => i.arquivo),
       [...arquivos],
     );
+    setLeituras((n) => n + 1);
     setRepetidos(jaNoLote);
     setLinhas([]);
     setFim(null);
-    setDeNovo(false);
-    // o que entra aparece: o filtro volta a mostrar todos
-    setMostrar("todos");
+    marcar({ tipo: "leu" });
     if (lista.length === 0) return;
     setFase("lendo");
     setLeitura({ lidos: 0, total: lista.length });
@@ -477,6 +233,7 @@ export function EnvioUpload({
   async function enviar() {
     const fila = aEnviar;
     const nomes = new Map(momentos.map((m) => [m.id, m.nome]));
+    aoComecar();
     setFase("enviando");
     setFim(null);
     setRepetidos([]);
@@ -564,13 +321,13 @@ export function EnvioUpload({
     // tentou (upload.ts), que é a foto barrada pelo limite da data de captura,
     // à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
     const tentados = new Set(fila.map((i) => i.id));
-    const sobrou = loteQueSobrou(pendentes, falhas, tentados);
+    const sobrou = loteQueSobrou(
+      itens.filter((i) => i.recusa === null),
+      falhas,
+      tentados,
+    );
     setItens(sobrou);
-    setSelecao(new Set());
-    // o que sobrou aparece inteiro: um filtro de antes do envio esconderia o
-    // cartão do arquivo que falhou, com o motivo
-    setMostrar("todos");
-    ultimoClicado.current = null;
+    marcar({ tipo: "terminou-o-envio" });
     const ficaram = new Set(sobrou.map((i) => i.id));
     setDuracoes((d) =>
       Object.fromEntries(Object.entries(d).filter(([id]) => ficaram.has(Number(id)))),
@@ -578,33 +335,17 @@ export function EnvioUpload({
     for (const id of [...videos.current.keys()]) {
       if (!ficaram.has(id)) videos.current.delete(id);
     }
-    setDeNovo(falhas.size > 0);
-    setFase(sobrou.length > 0 ? "parado" : "vazio");
+    setFase("parado");
+    aoTerminar();
     // Recarrega o acervo e o cronograma da tela: entrou arquivo, ou o servidor
     // recusou um lugar, e o seletor precisa mostrar os momentos de agora.
     if (enviados > 0 || lugarRecusado) aoEnviar();
   }
 
   const alternar = useCallback(
-    (id: number, comShift: boolean) => {
-      setSelecao((atual) => {
-        const nova = new Set(atual);
-        const ids = visiveis.map((i) => i.id);
-        const de = ultimoClicado.current === null ? -1 : ids.indexOf(ultimoClicado.current);
-        const ate = ids.indexOf(id);
-        if (comShift && de >= 0 && ate >= 0) {
-          // intervalo: do último clicado até este, todos marcados
-          for (let i = Math.min(de, ate); i <= Math.max(de, ate); i++) nova.add(ids[i]);
-        } else if (nova.has(id)) {
-          nova.delete(id);
-        } else {
-          nova.add(id);
-        }
-        return nova;
-      });
-      ultimoClicado.current = id;
-    },
-    [visiveis],
+    (id: number, comShift: boolean) =>
+      marcar({ tipo: "tocou", id, comShift, ids: idsAVista }),
+    [idsAVista],
   );
 
   const guardarVideo = useCallback((id: number, video: PipelineVideo) => {
@@ -612,24 +353,39 @@ export function EnvioUpload({
     setDuracoes((d) => ({ ...d, [id]: video.duracao }));
   }, []);
 
-  const tirar = useCallback((id: number) => {
+  const tirar = useCallback((id: number, peloTeclado: boolean) => {
+    focoDepoisDeTirar.current = { id: vizinhoDoTirado(idsAVista, id), peloTeclado };
     setItens((atuais) => tirarDoLote(atuais, id));
     // o aviso de repetido é da última escolha, e o lote mudou
     setRepetidos([]);
-    setSelecao((atual) => {
-      if (!atual.has(id)) return atual;
-      const nova = new Set(atual);
-      nova.delete(id);
-      return nova;
-    });
+    marcar({ tipo: "tirou", id });
     videos.current.delete(id);
-    if (ultimoClicado.current === id) ultimoClicado.current = null;
-  }, []);
+  }, [idsAVista]);
+
+  // o X que tinha o foco saiu da tela: sem isto o teclado recomeçaria do alto da
+  // página. Com o mouse, a página não rola atrás do foco.
+  useEffect(() => {
+    const destino = focoDepoisDeTirar.current;
+    if (!destino) return;
+    // durante uma leitura, "Escolher arquivos" está desligado: o foco espera por ele
+    if (destino.id === null && fase === "lendo") return;
+    focoDepoisDeTirar.current = null;
+    // quem já foi para outro lugar fica onde está
+    if (document.activeElement !== document.body) return;
+    const x =
+      destino.id === null
+        ? escolher.current
+        : grade.current?.querySelector<HTMLElement>(`[data-tirar="${destino.id}"]`);
+    // o anel é de quem usa o teclado, e aqui quem decide não é o navegador
+    x?.focus({
+      preventScroll: !destino.peloTeclado,
+      focusVisible: destino.peloTeclado,
+    } as FocusOptions);
+  }, [itens, fase]);
 
   function colocar(escolha: EscolhaLugar | null) {
-    const aVista = new Set(visiveis.map((i) => i.id));
-    setItens((atuais) => aplicarEscolha(atuais, selecao, aVista, escolha));
-    setSelecao(new Set());
+    setItens((atuais) => aplicarEscolha(atuais, marcados, new Set(idsAVista), escolha));
+    marcar({ tipo: "colocou" });
   }
 
   // o lugar do seletor pode ter saído do cronograma (tela recarregada depois
@@ -639,246 +395,119 @@ export function EnvioUpload({
     escolhaDoSeletor && conferirEscolha(escolhaDoSeletor, momentos, dias).ok
       ? escolhaDoSeletor
       : null;
-  const ocupado = fase === "lendo" || fase === "enviando";
-  // O lote fica na tela enquanto mais arquivos são lidos; sem arquivo nenhum
-  // (todos tirados), a tela volta ao começo.
-  const loteNaTela = itens.length > 0 && (fase === "parado" || fase === "lendo");
+
+  const mostra = colunaDoLote({
+    fase,
+    escolhidos: itens.length,
+    cartoes: cartoes.length,
+    fim,
+    janelaAberta: envio !== null,
+  });
+  const barra = barraDoLote(mostra.cartoes, manual, marcados.size);
+  const modo: ModoAMao = {
+    marcados: marcados.size,
+    dias,
+    momentos,
+    lugar: escolhaAtual ? lugar : "",
+    mostrar,
+    aoEscolherLugar: setLugar,
+    aoMostrar: (novo) => marcar({ tipo: "mostrou", mostrar: novo }),
+    aoColocar: () => colocar(escolhaAtual),
+    aoTirarLugar: () => colocar(null),
+    aoMarcarTodos: () => marcar({ tipo: "marcou-todos", ids: idsAVista }),
+    aoLimpar: () => marcar({ tipo: "limpou" }),
+  };
 
   return (
-    <section aria-label="Enviar fotos e vídeos">
-      <p>
-        {/* O campo do navegador fica escondido: o texto dele ("Nenhum arquivo
-            escolhido") contradiz o resumo, que já conta o lote. */}
-        <input
-          ref={entrada}
-          type="file"
-          hidden
-          multiple
-          accept="image/*,video/*,.heic,.heif"
-          disabled={ocupado}
-          onChange={(e) => {
-            if (e.target.files?.length) void ler(e.target.files);
-            // o campo volta vazio: quem decide o que é repetido é o lote
-            e.target.value = "";
-          }}
-        />
-        <button
-          type="button"
-          ref={escolher}
-          disabled={ocupado}
-          onClick={() => entrada.current?.click()}
-        >
-          Escolher arquivos
-        </button>
-      </p>
-      <p>
-        <small>
-          Escolher os arquivos não envia nada. Antes do envio, a tela lê a
-          data de cada um e mostra para onde ele vai.
-        </small>
-      </p>
+    <section
+      aria-label="Enviar fotos e vídeos"
+      hidden={escondida}
+      className="enviar"
+    >
+      {/* O campo do navegador fica escondido: o texto dele ("Nenhum arquivo
+          escolhido") contradiz o resumo, que já conta o lote. */}
+      <input
+        ref={entrada}
+        type="file"
+        hidden
+        multiple
+        accept="image/*,video/*,.heic,.heif"
+        disabled={!mostra.podeEscolher}
+        onChange={(e) => {
+          if (e.target.files?.length) void ler(e.target.files);
+          // o campo volta vazio: quem decide o que é repetido é o lote
+          e.target.value = "";
+        }}
+      />
+      <ColunaDoLote
+        mostra={mostra}
+        leitura={leitura}
+        leituras={leituras}
+        resumo={textoResumo(doLote)}
+        fim={fim}
+        recusados={itens.flatMap((i) => i.recusa ?? [])}
+        barradas={itens
+          .filter((i) => lugares[i.id].limite !== null)
+          .map((i) => i.arquivo.name)}
+        repetidos={repetidos}
+        avisos={avisos}
+        manual={manual}
+        escolher={escolher}
+        aoEscolher={() => entrada.current?.click()}
+        aoOrganizar={setManual}
+      />
 
-      {fase === "lendo" && (
-        <p role="status">
-          Lendo a data dos arquivos: {leitura.lidos} de {leitura.total}.
-        </p>
+      {/* O pé vem antes dos cartões no HTML: com 300 arquivos, quem usa o teclado
+          não passa por 600 controles até chegar ao Enviar. */}
+      {barra && (
+        <div className={barra === "lugar" ? "pe pe-com-lugar" : "pe"}>
+          <button
+            type="button"
+            disabled={!mostra.podeEscolher || aEnviar.length === 0}
+            onClick={() => void enviar()}
+            className={
+              barra === "lugar" ? "botao botao-cheio so-largo" : "botao botao-cheio"
+            }
+          >
+            {rotuloPelaLista(aEnviar)}
+          </button>
+          {barra === "lugar" && <PeDoLugar modo={modo} />}
+        </div>
       )}
 
-      {/* A frase do fim e as falhas são do modal enquanto ele está aberto:
-          na tela elas entram quando ele fecha, e não as duas coisas ao mesmo
-          tempo (regra 3 da forma aprovada). */}
-      {!envio && fim && <p role="status">{fim}</p>}
-      {mostrarFalhasNaTela({
-        modalAberto: envio !== null,
-        fim,
-        manual,
-        falhas: falhasNaTela,
-      }) && <ListaDeFalhas falhas={falhasNaTela} />}
-
-      {loteNaTela && (
-        <>
-          {!deNovo && <p>{textoResumo(doLote)}</p>}
-          {repetidos.length > 0 && (
-            <ul aria-label="Arquivos que já estavam no lote">
-              {repetidos.map((nome, i) => (
-                <li key={`${i}:${nome}`}>{textoRepetido(nome)}</li>
-              ))}
-            </ul>
+      {mostra.cartoes && (
+        <div className="mesa">
+          {manual && <EmCimaDosCartoes modo={modo} />}
+          <ul
+            ref={grade}
+            aria-label="Arquivos do lote"
+            hidden={idsAVista.length === 0}
+            className={manual ? "cartoes" : "cartoes cartoes-sem-alto"}
+          >
+            {cartoes.map(({ arquivo: item, aVista }) => (
+              <CartaoDoLote
+                key={item.id}
+                item={item}
+                manual={manual}
+                marcado={marcados.has(item.id)}
+                aVista={aVista}
+                barrada={lugares[item.id].limite !== null}
+                {...linhasDoCartao(item, lugares[item.id], {
+                  tamanho: item.arquivo.size,
+                  duracao: duracoes[item.id] ?? null,
+                })}
+                aoAlternar={alternar}
+                aoVideo={guardarVideo}
+                aoTirar={tirar}
+              />
+            ))}
+          </ul>
+          {idsAVista.length === 0 && (
+            <p className="vazio vazio-menor">Nenhum arquivo neste filtro.</p>
           )}
-          {recusados.length > 0 && (
-            <ul aria-label="Arquivos recusados">
-              {recusados.map((i) => (
-                <li key={i.id}>{i.recusa}</li>
-              ))}
-            </ul>
-          )}
-          {/* Com "Organizar manualmente" ligado a frase já está no cartão de
-              cada foto: a lista só existe para o automático, que não tem
-              cartão nenhum. */}
-          {!manual && barrados.length > 0 && (
-            <ul aria-label="Arquivos sem lugar pelo limite da data">
-              {barrados.map((texto) => (
-                <li key={texto}>{texto}</li>
-              ))}
-            </ul>
-          )}
-          {avisos.map((aviso) => (
-            <p key={aviso} role="status">
-              {aviso}
-            </p>
-          ))}
-
-          {pendentes.length > 0 && (
-            <>
-              <p>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={manual}
-                    onChange={(e) => setManual(e.target.checked)}
-                  />{" "}
-                  Organizar manualmente
-                </label>
-                <br />
-                <small>
-                  Escolha o dia ou o momento de cada foto ou vídeo
-                  selecionados. O que você não marcar entra sozinho, pela data
-                  e hora da foto.
-                </small>
-              </p>
-
-              {manual && (
-                <>
-                  <div
-                    style={{
-                      position: "sticky",
-                      top: 0,
-                      background: "var(--fundo)",
-                      padding: "0.5rem 0",
-                      borderBottom: "1px solid",
-                      zIndex: 1,
-                    }}
-                  >
-                    <p>
-                      {selecao.size}{" "}
-                      {selecao.size === 1 ? "selecionado" : "selecionados"}{" "}
-                      <button
-                        type="button"
-                        onClick={() => setSelecao(new Set(visiveis.map((i) => i.id)))}
-                      >
-                        Selecionar todos
-                      </button>{" "}
-                      <button
-                        type="button"
-                        disabled={selecao.size === 0}
-                        onClick={() => setSelecao(new Set())}
-                      >
-                        Limpar seleção
-                      </button>
-                    </p>
-                    <p>
-                      <label>
-                        Lugar{" "}
-                        <select
-                          value={escolhaAtual ? lugar : ""}
-                          onChange={(e) => setLugar(e.target.value)}
-                        >
-                          <option value="">escolha</option>
-                          {dias.map((d) => (
-                            <optgroup
-                              key={d.ordinal}
-                              label={`${d.rotulo} (${dataPorExtensoPtBr(d.data)})`}
-                            >
-                              <option value={`dia:${d.ordinal}`}>
-                                {d.rotulo}, sem momento
-                              </option>
-                              {momentos
-                                .filter((m) => m.dia === d.data)
-                                .map((m) => (
-                                  <option key={m.id} value={`momento:${m.id}`}>
-                                    {horaDe(m.inicio)} {m.nome}
-                                  </option>
-                                ))}
-                            </optgroup>
-                          ))}
-                        </select>
-                      </label>{" "}
-                      <button
-                        type="button"
-                        disabled={selecao.size === 0 || escolhaAtual === null}
-                        onClick={() => colocar(escolhaAtual)}
-                      >
-                        Colocar no lugar
-                      </button>{" "}
-                      <button
-                        type="button"
-                        disabled={selecao.size === 0}
-                        onClick={() => colocar(null)}
-                      >
-                        Tirar o lugar
-                      </button>
-                    </p>
-                    <p>
-                      <label>
-                        Mostrar{" "}
-                        <select
-                          value={mostrar}
-                          onChange={(e) => {
-                            // a seleção vale para o que está à vista
-                            setMostrar(e.target.value as Mostrar);
-                            setSelecao(new Set());
-                            ultimoClicado.current = null;
-                          }}
-                        >
-                          <option value="todos">todos</option>
-                          <option value="sem-lugar">sem lugar escolhido</option>
-                          <option value="sem-data">sem data</option>
-                          <option value="videos">vídeos</option>
-                        </select>
-                      </label>
-                    </p>
-                  </div>
-                  <ul
-                    aria-label="Arquivos do lote"
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: "0.5rem",
-                      listStyle: "none",
-                      padding: 0,
-                    }}
-                  >
-                    {visiveis.map((item) => (
-                      <Cartao
-                        key={item.id}
-                        item={item}
-                        selecionado={selecao.has(item.id)}
-                        lugar={lugares[item.id]?.lugar ?? ""}
-                        data={lugares[item.id]?.data ?? "Sem data"}
-                        limite={lugares[item.id]?.limite ?? null}
-                        duracao={duracoes[item.id] ?? null}
-                        aoAlternar={alternar}
-                        aoVideo={guardarVideo}
-                        aoTirar={tirar}
-                      />
-                    ))}
-                  </ul>
-                </>
-              )}
-
-              <p>
-                <button
-                  type="button"
-                  disabled={fase === "lendo" || aEnviar.length === 0}
-                  onClick={() => void enviar()}
-                >
-                  {rotuloDoEnviar(aEnviar.length, deNovo)}
-                </button>
-              </p>
-            </>
-          )}
-        </>
+        </div>
       )}
+
       {envio && (
         <ModalEnvio
           envio={envio}

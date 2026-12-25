@@ -5,10 +5,10 @@ import { AbasDaGrade } from "~/componentes/abas-da-grade";
 import { useAbasQueVoltam } from "~/componentes/abas-que-voltam";
 import { Ceu } from "~/componentes/ceu";
 import { GradeFotos } from "~/componentes/grade-fotos";
-import { IconeCaretLeft, IconeCaretRight } from "~/componentes/icones";
 import { Lightbox } from "~/componentes/lightbox";
 import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { NumeroDaGrade } from "~/componentes/numero-da-grade";
+import { Paginas } from "~/componentes/paginas";
 import {
   albumExiste,
   albunsComFotos,
@@ -372,40 +372,11 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
               ) : (
                 grade
               )}
-              {pag.paginas > 1 && (
-                <nav aria-label="Páginas" className="paginas">
-                  {/* na primeira e na última página, o lugar do botão fica vazio */}
-                  {pag.pagina > 1 ? (
-                    <Link
-                      to={url({ pagina: String(pag.pagina - 1), foto: null })}
-                      replace
-                      aria-label="Página anterior"
-                      className="botao"
-                    >
-                      <IconeCaretLeft tamanho={18} />
-                      Anterior
-                    </Link>
-                  ) : (
-                    <span aria-hidden="true" />
-                  )}
-                  <span className="paginas-conta">
-                    {pag.pagina} de {pag.paginas}
-                  </span>
-                  {pag.pagina < pag.paginas ? (
-                    <Link
-                      to={url({ pagina: String(pag.pagina + 1), foto: null })}
-                      replace
-                      aria-label="Próxima página"
-                      className="botao"
-                    >
-                      Próxima
-                      <IconeCaretRight tamanho={18} />
-                    </Link>
-                  ) : (
-                    <span aria-hidden="true" />
-                  )}
-                </nav>
-              )}
+              <Paginas
+                pagina={pag.pagina}
+                paginas={pag.paginas}
+                url={(pagina) => url({ pagina: String(pagina), foto: null })}
+              />
             </div>
           )}
         </div>
