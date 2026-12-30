@@ -36,6 +36,7 @@ import {
   itemGaleria,
   paginar,
 } from "~/lib/galeria";
+import { COLUNAS_DA_JANELA } from "~/lib/motor";
 import type { AjusteDoBanco } from "~/lib/relogio";
 import { lerAjustes } from "~/lib/relogio.server";
 import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
@@ -62,7 +63,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 
   // cronograma e eventos: os lugares do modo manual e a prévia do motor
   const { results: momentos } = await env.DB.prepare(
-    `SELECT id, nome, dia, inicio, fim FROM momentos
+    `SELECT ${COLUNAS_DA_JANELA}, nome, dia FROM momentos
       WHERE retiro_id = ? ORDER BY inicio, id`,
   )
     .bind(retiro.id)

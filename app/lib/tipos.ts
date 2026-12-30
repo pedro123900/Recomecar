@@ -80,4 +80,9 @@ export interface Momento {
   inicio: string;
   fim: string;
   musica: string | null;
+  // migration 0009: 1 = acontece ao lado da fila do dia, fora das contas da corrente
+  ao_mesmo_tempo: 0 | 1;
+  // quem está do lado leva as fotos do horário (1) ou só recebe foto à mão (0); quem é
+  // da fila é sempre 1
+  recebe_fotos: 0 | 1;
 }

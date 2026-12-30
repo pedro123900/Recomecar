@@ -7,7 +7,7 @@ import type { MetadadosExif } from "./exif";
 import { formatarDuracaoDeVideo } from "./formato";
 import type { DiaDoRetiro } from "./galeria";
 import { conferirEscolha, resolverLugar } from "./lugar";
-import type { EventoDia, JanelaMomento } from "./motor";
+import { momentosNaHora, type EventoDia, type JanelaMomento } from "./motor";
 import { ajusteDaFoto, type AjusteDoBanco } from "./relogio";
 import { ehHeic } from "./tipo-arquivo";
 import {
@@ -72,15 +72,15 @@ function lerLugar(
   const minutos = ajusteDaFoto(ajustes, exif.marca, exif.modelo, exif.serial);
   const { corrigida } = horasDoRegistro(exif.capturadaEm, minutos);
   const gravado = resolverLugar(escolhido, corrigida, momentos, eventos);
+  const destino = destinoGravado(gravado, tipo, corrigida, momentos, eventos, dias);
+  const naHora = momentosNaHora(corrigida, momentos).length;
   // A foto cuja hora corrigida não cabe na data de captura fica no lote, barrada, só
   // enquanto não tiver lugar escolhido à mão (decisão do Pedro, 20/12/2026).
   const limite = arquivo.recusa
     ? null
     : recusaDoLimiteNoEnvio(tipo, exif, ajustes, escolhido !== null);
   return {
-    lugar: textoLugarNoCartao(
-      destinoGravado(gravado, tipo, corrigida, momentos, eventos, dias),
-    ),
+    lugar: textoLugarNoCartao(destino),
     aMao: escolhido !== null,
     data: textoDataDoCartao(exif.capturadaEm, minutos),
     limite,
@@ -91,6 +91,10 @@ function lerLugar(
       marcado: escolhido !== null,
       foraDoLimite: horaForaDoLimite(exif.capturadaEm, minutos) !== null,
       barrado: limite !== null,
+      dividida:
+        naHora > 1
+          ? { momentos: naHora, destino: "nome" in destino ? destino.nome : "Geral" }
+          : null,
     },
   };
 }

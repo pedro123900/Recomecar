@@ -1,4 +1,5 @@
 import {
+  COLUNAS_DA_JANELA,
   calcularRetag,
   type EventoDia,
   type FotoParaRetag,
@@ -28,7 +29,7 @@ export async function aplicarRetag(db: D1Database, retiroId: number) {
   if (fotos.length === 0) return;
 
   const { results: momentos } = await db
-    .prepare("SELECT id, inicio, fim FROM momentos WHERE retiro_id = ?")
+    .prepare(`SELECT ${COLUNAS_DA_JANELA} FROM momentos WHERE retiro_id = ?`)
     .bind(retiroId)
     .all<JanelaMomento>();
   const { results: eventos } = await db

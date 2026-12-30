@@ -4,6 +4,7 @@
 // Regra dos textos (DESIGN.md, "Copy e microtexto"): toda frase traz um fato,
 // erro diz o que houve e o próximo passo, e nome de momento vai sem artigo.
 
+import { listarNomes } from "./corrente";
 import type { DiaDoRetiro } from "./galeria";
 import { rotuloDoOrdinal, type LugarGravado, type RecusaLugar } from "./lugar";
 import { contarMidia, dataHoraBr, milhar } from "./formato";
@@ -58,6 +59,9 @@ export interface ArquivoDoLote {
   // a foto fora do limite que ainda não tem lugar à mão que valha agora: fica no
   // lote e não vai no envio
   barrado?: boolean;
+  // a hora corrigida cai em mais de um momento: quantos são, e o nome do lugar para
+  // onde a foto vai sozinha
+  dividida?: { momentos: number; destino: string } | null;
 }
 
 // O que o botão envia e o resumo conta: uma lista só, para os dois nunca dizerem
@@ -66,8 +70,7 @@ export const vaiNoEnvio = (arquivo: ArquivoDoLote): boolean =>
   !arquivo.recusado && !arquivo.barrado;
 
 // Avisos antes de enviar. No automático contam o lote inteiro; no manual, só
-// o que ficou sem marcar. O aviso de momentos simultâneos é da parte 2 do
-// cronograma.
+// o que ficou sem marcar.
 export function avisosDoLote(arquivos: ArquivoDoLote[], manual: boolean): string[] {
   const semLugar = arquivos.filter((a) => !a.recusado && !(manual && a.marcado));
   const fotos = semLugar.filter((a) => a.tipo === "foto" && a.semData).length;
@@ -98,7 +101,36 @@ export function avisosDoLote(arquivos: ArquivoDoLote[], manual: boolean): string
       `${milhar(limite)} ${um ? "foto entra" : "fotos entram"} sem data: com o ajuste da câmera, a hora corrigida fica fora do limite da data de captura. ${um ? "Ela fica" : "Elas ficam"} no lugar escolhido à mão.`,
     );
   }
+  const divididas = semLugar.flatMap((a) => a.dividida ?? []);
+  if (divididas.length > 0) avisos.push(avisoDasDivididas(divididas));
   return avisos;
+}
+
+// Dois ao mesmo tempo no cronograma: quantas fotos do lote caem no horário deles, e para
+// onde elas vão. Do quarto destino em diante, os três maiores e o resto somado, como na
+// tela de relógio.
+const CABEM_DESTINOS = 3;
+
+function avisoDasDivididas(fotos: { momentos: number; destino: string }[]): string {
+  const uma = fotos.length === 1;
+  const quantos = fotos.some((f) => f.momentos > 2) ? "mais de um momento" : "dois momentos";
+  const caem = `${milhar(fotos.length)} ${uma ? "foto cai" : "fotos caem"} num horário com ${quantos}`;
+  const conta = new Map<string, number>();
+  for (const { destino } of fotos) conta.set(destino, (conta.get(destino) ?? 0) + 1);
+  const destinos = [...conta].sort((a, b) => b[1] - a[1]);
+  if (destinos.length === 1) {
+    return `${caem}. ${uma ? "Ela vai" : "Elas vão"} para ${destinos[0][0]}.`;
+  }
+  const partes = destinos
+    .slice(0, CABEM_DESTINOS)
+    .map(([nome, n], i) => `${milhar(n)} ${i > 0 ? "" : n === 1 ? "vai " : "vão "}para ${nome}`);
+  const resto = destinos.slice(CABEM_DESTINOS);
+  if (resto.length > 0) {
+    const quantas = milhar(resto.reduce((soma, [, n]) => soma + n, 0));
+    const quais = resto.length === 1 ? "outro momento" : `outros ${milhar(resto.length)} momentos`;
+    partes.push(`${quantas} para ${quais}`);
+  }
+  return `${caem}: ${listarNomes(partes)}.`;
 }
 
 // O resumo do lote, em duas linhas. Os recusados e as fotos barradas não entram na

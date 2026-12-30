@@ -5,6 +5,14 @@ import { cortarNome, juntar, listaDoProblema } from "./na-tela";
 const visto = (texto: string) => juntar(texto).replaceAll("\u00a0", "_");
 
 describe("juntar: o que nunca se separa no fim da linha", () => {
+  test("dada a conta de momentos, então o número fica com a palavra", () => {
+    expect(visto("23 momentos, das 08:00 às 00:45.")).toBe("23_momentos, das 08:00 às 00:45.");
+    expect(visto("Os 17 momentos seguintes voltam 20 min.")).toBe(
+      "Os 17_momentos seguintes voltam 20_min.",
+    );
+    expect(visto("1 momento, das 14:00 às 15:30.")).toBe("1_momento, das 14:00 às 15:30.");
+  });
+
   test("dado o dia, então o número fica com ele", () => {
     expect(visto("Pela data: Momento A, Dia 2")).toBe("Pela data: Momento A, Dia_2");
     expect(visto("Dia 3, sem momento · à mão")).toBe("Dia_3, sem momento · à mão");
@@ -30,6 +38,7 @@ describe("juntar: o que nunca se separa no fim da linha", () => {
 
   test("dado um texto sem nada disso, então ele sai igual", () => {
     expect(juntar("Pela data: Geral")).toBe("Pela data: Geral");
+    expect(juntar("dois momentos ao mesmo tempo")).toBe("dois momentos ao mesmo tempo");
     expect(juntar("2 horas de estrada, 14 de março")).toBe("2 horas de estrada, 14 de março");
   });
 });

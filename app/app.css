@@ -25,8 +25,11 @@
   /* iguais em qualquer fundo */
   --superficie: var(--branco); /* a área das fotos, painel e janela */
   --linha: #cfdbe7;
-  --aba-solta: #dae5f2;
-  --aba-aberta: #bfd7f1; /* a aba só aberta, que ainda não filtra */
+  --aba-solta: #dae5f2; /* e a Tarde, na lista do cronograma */
+  --aba-aberta: #bfd7f1; /* a aba só aberta, que ainda não filtra, e a Noite */
+  --fio-da-manha: #dce5ef; /* entre um momento e outro */
+  --fio-da-tarde: #bccfe4;
+  --fio-da-noite: #9fbfe2;
   --fio-da-foto: rgba(0, 24, 64, 0.12); /* por dentro da foto: a quase branca não some no branco */
   --atras-da-janela: rgba(0, 24, 64, 0.5);
 }
@@ -1350,7 +1353,7 @@ body {
     background: var(--superficie);
   }
 
-  :where(.trabalho, .janela) .botao:disabled {
+  :where(.trabalho, .janela) .botao:is(:disabled, [aria-disabled="true"]) {
     border-color: var(--linha);
     background: transparent;
     box-shadow: none;
@@ -1358,7 +1361,7 @@ body {
     cursor: default;
   }
 
-  :where(.trabalho, .janela) .botao-cheio:disabled {
+  :where(.trabalho, .janela) .botao-cheio:is(:disabled, [aria-disabled="true"]) {
     border-color: var(--aba-solta);
     background: var(--aba-solta);
   }
@@ -1378,7 +1381,7 @@ body {
     cursor: pointer;
   }
 
-  .leve:disabled {
+  .leve:is(:disabled, [aria-disabled="true"]) {
     color: var(--letra-secundaria);
     text-decoration: none;
     cursor: default;
@@ -1888,6 +1891,997 @@ body {
     margin-top: 8px;
   }
 
+  /* ---------- o cronograma ----------
+     Um dia por vez, com os turnos lado a lado e uma coluna para os campos. Com menos de
+     1024px, a coluna é uma barra presa no pé. O corpo sai da conta (contents) para a barra
+     grudar na tela inteira, e não só na área branca: com os campos abertos, ela pode ter a
+     altura da janela menos 96px, e em cima da área branca só há 230 num celular. */
+  .cronograma {
+    display: contents;
+  }
+
+  .lado {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    order: 1;
+    max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
+    border-top: 1px solid var(--linha);
+    background: var(--superficie);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .lado-alto {
+    padding: 14px 24px 0;
+  }
+
+  .lado .pe {
+    border-top: 0;
+  }
+
+  .resumo {
+    padding: 18px 24px 6px;
+    background: var(--superficie);
+  }
+
+  .cronograma h2 {
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 26px;
+  }
+
+  .resumo-frase {
+    margin-top: 2px;
+    font-size: 16px;
+    line-height: 21px;
+  }
+
+  .resumo-frase .leve {
+    display: inline;
+    min-height: 0;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  /* 44px de toque sem mexer na linha */
+  .resumo-frase .leve::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+
+  .resumo-frase + .avisos {
+    margin-top: 12px;
+  }
+
+  /* ---------- os campos do momento ---------- */
+  .lado-titulo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin: -6px 0 2px;
+  }
+
+  .escrever,
+  .hora,
+  .duracao {
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .escrever label,
+  .hora label {
+    display: block;
+  }
+
+  .escrever input,
+  .cresce > textarea,
+  .cresce::after {
+    display: block;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 3px;
+    padding: 11px 14px 10px;
+    border: 1.5px solid var(--letra-secundaria);
+    border-radius: 10px;
+    background: var(--superficie);
+    color: var(--letra);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+
+  /* o nome nunca é cortado: o campo tem a altura da cópia, que ocupa a mesma célula */
+  .cresce {
+    display: grid;
+  }
+
+  .cresce > textarea,
+  .cresce::after {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    resize: none;
+  }
+
+  .cresce::after {
+    content: attr(data-texto) " ";
+    visibility: hidden;
+  }
+
+  .escrever :is(input, textarea):focus,
+  .hora-caixa:focus-within {
+    border-color: var(--letra);
+    outline: none;
+    box-shadow: inset 0 0 0 1px var(--letra);
+  }
+
+  /* Início e Fim lado a lado enquanto a hora couber inteira; se não couber, o Fim desce.
+     Quem decide é a largura do texto: há aparelho que escreve "11:05 AM". */
+  .horas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-top: 10px;
+  }
+
+  .hora {
+    flex: 1 1 0;
+    min-width: min-content;
+  }
+
+  .hora-caixa {
+    display: flex;
+    height: 48px;
+    margin-top: 3px;
+    border: 1.5px solid var(--letra-secundaria);
+    border-radius: 10px;
+    background: var(--superficie);
+    color: var(--letra);
+    overflow: hidden;
+  }
+
+  .hora-caixa button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    cursor: pointer;
+    touch-action: manipulation; /* dois toques seguidos não dão zoom */
+  }
+
+  .hora-caixa button:focus-visible {
+    outline-offset: -5px;
+  }
+
+  .hora-caixa input {
+    flex: 1 0 auto;
+    width: auto;
+    min-width: min-content;
+    padding-top: 1px;
+    outline: none;
+    font-size: 17px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    appearance: none;
+  }
+
+  .hora-caixa input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+
+  .hora-caixa input::-webkit-datetime-edit {
+    display: flex;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .duracao {
+    min-height: 20px;
+    margin: 5px 0 6px;
+  }
+
+  /* ---------- as respostas ----------
+     O rádio é o do navegador, e a linha inteira é de toque. Nos campos, uma embaixo da
+     outra; na janela, cada uma é um cartão. */
+  .resposta {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 44px;
+    padding: 11px 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+    cursor: pointer;
+  }
+
+  .resposta > input {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--letra-secundaria);
+    border-radius: 99px;
+    background: var(--superficie);
+    outline: none;
+    appearance: none;
+    cursor: inherit;
+  }
+
+  .resposta > input:checked {
+    border: 7px solid var(--letra);
+  }
+
+  .resposta:has(:focus-visible) {
+    border-radius: 12px;
+    outline: 2px solid var(--letra);
+    outline-offset: 2px;
+  }
+
+  .resposta > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .fotos-do-horario {
+    margin-top: 14px;
+  }
+
+  .fotos-do-horario > p {
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  /* ---------- o que a tela responde, em cima dos botões ---------- */
+  .falas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+  }
+
+  .falas:has(p) {
+    margin: -2px 0 10px;
+  }
+
+  .falas > div {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  /* a que não diz nada não ocupa lugar, mas continua lá para o leitor de tela */
+  .falas > div:empty {
+    position: absolute;
+  }
+
+  .fala {
+    display: flex;
+    gap: 8px;
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .fala svg {
+    margin-top: 2px;
+  }
+
+  .falas .problema,
+  .linha-do-problema .problema {
+    margin-top: 0;
+  }
+
+  .falas .problema > svg,
+  .linha-do-problema .problema > svg {
+    margin-top: 0;
+  }
+
+  .falas .leve {
+    margin: -12px 0 -12px auto;
+  }
+
+  .falas:has(.leve) > div:not(:empty) {
+    padding: 2px 0;
+  }
+
+  .pe-lado-a-lado {
+    display: flex;
+    gap: 12px;
+  }
+
+  .pe-lado-a-lado .botao {
+    flex: 1 1 0;
+  }
+
+  /* ---------- o dia ---------- */
+  .turno {
+    padding: 14px 4px 18px;
+    --cor: var(--superficie);
+    --fio: var(--fio-da-manha);
+  }
+
+  .turno[data-turno="tarde"] {
+    --cor: var(--aba-solta);
+    --fio: var(--fio-da-tarde);
+  }
+
+  .turno[data-turno="noite"] {
+    --cor: var(--aba-aberta);
+    --fio: var(--fio-da-noite);
+  }
+
+  .turno:last-child {
+    flex: 1 0 auto;
+  }
+
+  .turno h3 {
+    margin-bottom: 6px;
+    padding: 0 20px;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    line-height: 32px;
+  }
+
+  .cronograma .vazio {
+    background: var(--superficie);
+  }
+
+  .linha {
+    position: relative;
+  }
+
+  .linha + .linha::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 20px;
+    left: 20px;
+    height: 1px;
+    background: var(--fio);
+  }
+
+  .linha[data-aberta]::before,
+  .linha[data-aberta] + .linha::before,
+  .linha-vaga::before,
+  .linha-vaga + .linha::before,
+  .linha-do-problema::before {
+    display: none;
+  }
+
+  .linha-botao {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: start;
+    width: 100%;
+    min-height: 52px;
+    padding: 15px 20px 14px 42px;
+    border-radius: 10px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 22px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* a linha e a alça */
+  .linha > button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* A folga da pílula já está em toda hora: quando a hora muda, só a cor muda. */
+  :is(.linha, .bloco) time {
+    display: block;
+    width: max-content;
+    margin: -2px 0 -2px -6px;
+    padding: 2px 6px;
+    border-radius: 99px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    transition:
+      background-color 180ms,
+      color 180ms;
+  }
+
+  .linha-nome {
+    overflow-wrap: break-word;
+  }
+
+  .linha-nome b {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 20px;
+  }
+
+  .linha-musica {
+    display: flex;
+    gap: 5px;
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .linha-musica svg {
+    margin-top: 2px;
+  }
+
+  .linha-duracao {
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  :is(.linha, .bloco)[data-anda] time,
+  .linha[data-corta] .linha-duracao,
+  .linha[data-aberta] > .linha-botao {
+    background: var(--azul);
+    color: var(--branco);
+  }
+
+  .linha[data-corta] .linha-duracao {
+    margin: -2px -8px -2px 0;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-weight: 700;
+  }
+
+  .linha[data-aberta] :is(.linha-musica, .linha-duracao) {
+    color: inherit;
+  }
+
+  .linha[data-aberta] > button:focus-visible {
+    outline-color: var(--branco);
+  }
+
+  .linha-vaga > .linha-botao {
+    min-height: 50px;
+    margin: 3px 0;
+    padding: 12px 18.5px 14px 40.5px;
+    border: 1.5px dashed var(--letra-secundaria);
+    color: var(--letra-secundaria);
+    font-weight: 500;
+  }
+
+  .linha-vaga time {
+    font-weight: 600;
+  }
+
+  .linha-do-problema {
+    padding: 2px 20px 12px 42px;
+  }
+
+  /* ---------- dois ao mesmo tempo ----------
+     A fila continua à esquerda, mais estreita, e quem está do lado é um bloco à direita, da
+     linha em que começa até a linha em que termina. */
+  .dupla {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 43%;
+  }
+
+  /* o fio de cima é do trecho, e anda com a primeira linha dele */
+  .dupla::before {
+    transform: translateY(var(--vai, 0));
+  }
+
+  .dupla .linha + .linha::before {
+    right: 10px;
+  }
+
+  .linha[data-dividida] > .linha-botao {
+    grid-template-columns: 52px minmax(0, 1fr);
+    padding-right: 8px;
+  }
+
+  /* na última coluna, com o nome ao lado da hora ou embaixo dela */
+  .linha[data-dividida] .linha-duracao {
+    grid-column: -2;
+    justify-self: start;
+  }
+
+  .linha[data-dividida][data-corta] .linha-duracao {
+    margin: 2px 0 0 -8px;
+  }
+
+  .linha-vaga[data-dividida] > .linha-botao {
+    width: calc(100% - 6px);
+  }
+
+  .blocos {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 5px 16px 5px 0;
+  }
+
+  .bloco {
+    display: flex;
+    flex: 1;
+  }
+
+  /* sozinho no trecho, ele não encosta na ponta em que as horas não batem */
+  .bloco[data-comeca-depois] {
+    margin-top: 22px;
+  }
+
+  .bloco[data-termina-antes] {
+    margin-bottom: 20px;
+  }
+
+  .bloco > button {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px 7px;
+    border-radius: 10px;
+    background: var(--superficie);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 22px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .bloco[data-cedo] > button {
+    background: var(--aba-solta);
+  }
+
+  .bloco .linha-nome {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .bloco-pe {
+    color: var(--letra-secundaria);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .bloco[data-aberta] > button {
+    background: var(--azul);
+    color: var(--branco);
+  }
+
+  .bloco[data-aberta] .bloco-pe {
+    color: inherit;
+  }
+
+  /* Onde a coluna do turno é estreita, o nome de quem divide a linha vai embaixo da hora: no
+     celular; até 1199px, nos turnos lado a lado; e até 1599px, em dia de três turnos. */
+  @media (max-width: 479px) {
+    .linha[data-dividida] > .linha-botao {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 1024px) and (max-width: 1199px) {
+    .turno:not(:last-child:nth-child(odd)) .linha[data-dividida] > .linha-botao {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (min-width: 1200px) and (max-width: 1599px) {
+    .dia:has(> .turno:nth-child(3)) .linha[data-dividida] > .linha-botao {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* a que está na mão fica fora do turno, e leva a forma que tinha nele */
+  .linha.na-mao[data-embaixo] > .linha-botao {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* ---------- arrastar ----------
+     A alça fica na margem à esquerda da hora. Só ela segura o dedo: o resto da linha
+     continua rolando a página. */
+  .alca {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 46px;
+    border-radius: 10px;
+    color: var(--letra-secundaria);
+    cursor: grab;
+    touch-action: none;
+    /* o Safari só conhece com o prefixo, que o build põe e o dev não */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .alca svg {
+    position: absolute;
+    top: 17px;
+    left: 12.7px;
+  }
+
+  .linha[data-aberta] > .alca {
+    color: var(--branco);
+  }
+
+  /* À espera do site, as alças não pegam. É animação porque a linha que acabou de trocar de
+     lugar é nova para o navegador: com transição, a alça dela clarearia na hora. */
+  .dia[data-espera] .alca {
+    animation: esperar 150ms 300ms both;
+  }
+
+  .trabalho[data-levando],
+  .trabalho[data-levando] * {
+    cursor: grabbing;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* O que está na mão é uma cópia da linha, por cima de tudo, e a da lista fica invisível.
+     Quem escreve a posição é o cronograma-arraste.tsx. */
+  .trabalho:has(> .por-cima) {
+    position: relative;
+  }
+
+  .por-cima {
+    position: absolute;
+    z-index: 6;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  :is(.linha, .bloco)[data-fora],
+  .linha[data-fora]:first-child + .linha::before,
+  .dupla:first-child:has(> :first-child > [data-fora]:only-child) + .linha::before {
+    opacity: 0;
+  }
+
+  .na-mao {
+    position: absolute;
+    top: 0;
+    left: 0;
+    list-style: none;
+  }
+
+  .bloco.na-mao {
+    margin: 0;
+  }
+
+  :is(.linha, .bloco).na-mao::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    display: block;
+    border-radius: 10px;
+    background: var(--superficie);
+    box-shadow: inset 0 0 0 1.5px var(--letra);
+    opacity: 0;
+    transition:
+      inset 200ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 160ms;
+  }
+
+  :is(.linha, .bloco).na-mao[data-alto]::before {
+    inset: -3px 4px;
+    border-radius: 13px;
+    opacity: 1;
+  }
+
+  .bloco.na-mao[data-alto]::before {
+    right: -5px;
+    left: -1px;
+  }
+
+  :is(.linha, .bloco).na-mao[data-aberta]::before {
+    background: var(--azul);
+    opacity: 1;
+  }
+
+  .na-mao > button:not(.alca) {
+    position: relative;
+  }
+
+  /* o fundo é só o do cartão, que cresce */
+  .linha.na-mao > .linha-botao {
+    background: none;
+  }
+
+  /* depois de soltar, o azul da hora nova sai devagar */
+  [data-clareia] time {
+    animation: clareia 1.2s;
+    transition: none;
+  }
+
+  [data-clareia="logo"] time {
+    animation-duration: 400ms;
+  }
+
+  /* Com um turno embaixo do outro, o fundo é uma peça à parte, que desce ou sobe com o
+     título enquanto a lista abre e fecha um lugar. */
+  .dia {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .turno {
+    position: relative;
+  }
+
+  .turno::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: calc(100% + 160px);
+    background: var(--cor);
+    transform: translateY(var(--desce, 0));
+  }
+
+  /* para trocar a ordem sem arrastar */
+  .subir-e-descer {
+    display: flex;
+    gap: 8px;
+    margin: 0 16px 0 auto;
+  }
+
+  .subir-e-descer .botao {
+    width: 44px;
+    height: 44px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  /* Quem anda pelo teclado não para atrás da barra, nem atrás do pé dentro dela. A folga da
+     barra é só da lista e do resumo: num campo, ela empurraria a página a cada foco. */
+  :is(.dia, .resumo) :is(button, li) {
+    scroll-margin-block: 12px calc(var(--barra, 73px) + 12px);
+  }
+
+  .lado {
+    scroll-padding-block: 12px calc(var(--pe, 73px) + 12px);
+  }
+
+  @media (hover: hover) {
+    .linha:not([data-aberta]) > .linha-botao:hover .linha-nome > span:not(.linha-musica),
+    .bloco:not([data-aberta]) > button:hover .linha-nome > span {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
+    }
+
+    .linha:not([data-aberta]):hover > .alca {
+      color: var(--letra);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(.linha, .bloco) time,
+    :is(.linha, .bloco).na-mao::before {
+      transition-duration: 0s;
+    }
+
+    .dia[data-espera] .alca {
+      animation-duration: 0s;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .cronograma {
+      display: flex;
+      flex-direction: row;
+    }
+
+    /* o alto da coluna gruda no alto da janela, e o pé, no fundo */
+    .lado {
+      position: static;
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      order: 0;
+      width: 312px;
+      max-height: none;
+      border-top: 0;
+      border-right: 1px solid var(--linha);
+      overflow: visible;
+    }
+
+    .lado-alto {
+      position: sticky;
+      top: 0;
+      max-height: calc(100vh - var(--pe, 81px));
+      max-height: calc(100dvh - var(--pe, 81px));
+      padding: 22px 24px 20px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+
+    .lado .pe {
+      z-index: 2;
+      padding: 16px 24px;
+      border-top: 1px solid var(--linha);
+    }
+
+    .lado-titulo {
+      margin: -9px 0 5px;
+    }
+
+    .horas {
+      display: grid;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .hora {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      align-items: center;
+    }
+
+    .hora-caixa {
+      margin-top: 0;
+    }
+
+    .hora-caixa button {
+      width: 46px;
+    }
+
+    .hora-caixa input {
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .duracao {
+      margin: 6px 0 10px 56px;
+    }
+
+    .falas:has(p) {
+      margin-bottom: 14px;
+    }
+
+    /* até 1199px, Manhã e Tarde lado a lado, e a Noite embaixo, na largura toda */
+    .cronograma > .dia {
+      display: grid;
+      flex: 1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      min-width: 0;
+    }
+
+    .turno {
+      padding: 18px 6px 52px;
+    }
+
+    .turno:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+
+    .turno:only-child ol {
+      max-width: 560px;
+    }
+
+    .turno h3 {
+      padding: 0 12px 0 24px;
+      font-size: 28px;
+      line-height: 34px;
+    }
+
+    .linha + .linha::before {
+      right: 12px;
+      left: 24px;
+    }
+
+    .linha-botao {
+      min-height: 46px;
+      padding: 12px 12px 11px 24px;
+      font-size: 17px;
+    }
+
+    .linha-vaga > .linha-botao {
+      min-height: 44px;
+      padding: 10px 10.5px 11px 22.5px;
+    }
+
+    .linha-do-problema {
+      padding: 2px 12px 12px 24px;
+    }
+
+    .linha[data-dividida] > .linha-botao {
+      padding-right: 8px;
+    }
+
+    .blocos {
+      padding-right: 6px;
+    }
+
+    .bloco > button {
+      padding: 7px 8px 6px 12px;
+      font-size: 17px;
+    }
+
+    .alca {
+      left: -6px;
+      width: 44px;
+    }
+
+    .alca svg {
+      top: 14px;
+      left: 3px;
+    }
+
+    .linha.na-mao[data-alto]::before {
+      right: -5px;
+      left: -5px;
+    }
+
+    /* do lado dela vai outro cartão */
+    .linha.na-mao[data-dividida][data-alto]::before {
+      right: 5px;
+    }
+
+    /* Lado a lado, nenhum turno sai do lugar, e o fundo fica embaixo de todas as linhas: até
+       1199px, a última da Tarde passa por cima da Noite enquanto a lista abre um lugar. */
+    .dia {
+      isolation: auto;
+      overflow: visible;
+    }
+
+    .turno {
+      position: static;
+      background: var(--cor);
+    }
+
+    .turno::before {
+      display: none;
+    }
+
+    .dia :is(button, li) {
+      scroll-margin-block: 12px;
+    }
+
+    .lado-alto :is(button, input, textarea) {
+      scroll-margin-block: 12px calc(var(--pe, 81px) + 12px);
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .cronograma > .dia {
+      grid-template-columns: none;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+    }
+
+    .turno {
+      padding-bottom: 24px;
+    }
+
+    .turno:last-child:nth-child(odd) {
+      grid-column: auto;
+    }
+  }
+
   /* ---------- janela ----------
      O <dialog> do dialogo.tsx: a do envio, a de apagar e as duas do cronograma. */
   .janela {
@@ -1927,6 +2921,59 @@ body {
 
   :where(.janela) p + p {
     margin-top: 6px;
+  }
+
+  .janela .respostas {
+    display: grid;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .janela .resposta {
+    padding: 14px 16px 13px;
+    border-radius: 12px;
+    background: var(--fundo);
+  }
+
+  .janela .resposta:has(:checked) {
+    background: var(--aba-solta);
+  }
+
+  .resposta b,
+  .resposta b ~ span {
+    display: block;
+  }
+
+  .resposta b {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .resposta b ~ span {
+    font-weight: 500;
+  }
+
+  /* os dois lados de quem recebe as fotos: no celular, a hora fica na linha do nome */
+  .janela .lado-a-lado {
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .lado-a-lado .resposta > span {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lado-a-lado .resposta b {
+    font-size: inherit;
+  }
+
+  .janela .fala {
+    min-height: 20px;
+    margin-top: 14px;
   }
 
   .janela-botoes {
@@ -2073,6 +3120,19 @@ body {
     .janela h2 {
       font-size: 25px;
       line-height: 30px;
+    }
+
+    .janela .lado-a-lado {
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .lado-a-lado .resposta > span {
+      display: block;
+    }
+
+    .lado-a-lado .resposta b:not(:first-child) {
+      margin-top: 6px;
     }
 
     /* com o mascote em cima dela */
@@ -2235,6 +3295,20 @@ body {
     .so-estreito {
       display: none;
     }
+  }
+}
+
+@keyframes esperar {
+  to {
+    opacity: 0.4;
+  }
+}
+
+@keyframes clareia {
+  0%,
+  45% {
+    background-color: var(--azul);
+    color: var(--branco);
   }
 }
 

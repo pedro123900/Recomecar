@@ -7,7 +7,19 @@ export interface JanelaMomento {
   id: number;
   inicio: string;
   fim: string;
+  // Dois ao mesmo tempo (migration 0009): 1 em ao_mesmo_tempo é quem está do lado da
+  // fila, e recebe_fotos diz se quem está do lado leva as fotos do horário.
+  // Opcionais só para quem monta a janela sem as colunas: do banco elas vêm sempre,
+  // por COLUNAS_DA_JANELA.
+  ao_mesmo_tempo?: 0 | 1;
+  recebe_fotos?: 0 | 1;
 }
+
+// As colunas de momentos que o motor lê, para as quatro consultas que o alimentam: o
+// re-tag, a prévia do relógio, o gravar do upload e a tela do upload. O tipo do D1 é só
+// uma promessa: consulta sem uma delas passaria no typecheck e mandaria a foto para o
+// lugar errado só naquele caminho.
+export const COLUNAS_DA_JANELA = "id, inicio, fim, ao_mesmo_tempo, recebe_fotos";
 
 export interface FotoParaRetag {
   id: number;
@@ -110,6 +122,16 @@ export function ehGeral(atribuicao: AtribuicaoTemporal): boolean {
   return atribuicao.momentoId === null && atribuicao.eventoId === null;
 }
 
+// Os momentos que acontecem na hora da foto, com a janela semiaberta: o começo é de quem
+// começa, e o fim já é do seguinte. De dois em diante, o horário está dividido.
+export function momentosNaHora(
+  capturadaEm: string | null,
+  momentos: JanelaMomento[],
+): JanelaMomento[] {
+  if (capturadaEm === null) return [];
+  return momentos.filter((m) => m.inicio <= capturadaEm && capturadaEm < m.fim);
+}
+
 // Entre janelas que se cruzam (decisão do Pedro em 17/12/2026): ganha o
 // momento mais curto; com a mesma duração, o que começou por último; se ainda
 // empatar, o de menor id, para o resultado não depender da ordem de entrada.
@@ -117,15 +139,22 @@ export function ehGeral(atribuicao: AtribuicaoTemporal): boolean {
 // com outra que dura alguns segundos a mais.
 // Com a corrente do construtor (corrente.ts) é rede de segurança: a corrente
 // não cria sobreposição dentro do dia.
+//
+// Com dois ao mesmo tempo (decisão do Pedro em 26/12/2026) não é o desempate que
+// decide, é a escolha gravada: quem está do lado e recebe leva as fotos de todo o
+// horário, e quem não recebe nunca é escolhido, nem no pedaço em que só ele acontece.
+// O desempate vale entre dois do lado que recebem, e entre os da fila.
 export function atribuirMomento(
   capturadaEm: string | null,
   momentos: JanelaMomento[],
 ): number | null {
-  if (capturadaEm === null) return null;
+  const naHora = momentosNaHora(capturadaEm, momentos);
+  const recebem = naHora.filter((m) => m.ao_mesmo_tempo === 1 && m.recebe_fotos !== 0);
+  const concorrem =
+    recebem.length > 0 ? recebem : naHora.filter((m) => m.ao_mesmo_tempo !== 1);
   let escolhido: JanelaMomento | null = null;
   let duracaoEscolhido = 0;
-  for (const m of momentos) {
-    if (!(m.inicio <= capturadaEm && capturadaEm < m.fim)) continue;
+  for (const m of concorrem) {
     const duracao = milissegundosEntre(m.inicio, m.fim);
     const ganha =
       escolhido === null ||

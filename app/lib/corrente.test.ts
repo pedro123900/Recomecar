@@ -9,13 +9,12 @@ import {
   type MomentoGravado,
   lerDesfazer,
   linhaFotosAMao,
-  lugarDaRecusa,
-  lugarDoAviso,
-  lugarDoAvisoDesfeito,
+  ordenarDoDia,
   planejarDesfazer,
   registrarDesfazer,
   assinaturaDaExclusao,
   assinaturaDaInsercao,
+  assinaturaDaOrdem,
   decidirExclusao,
   decidirInsercao,
   ERRO_CONFIRMACAO_VELHA,
@@ -23,6 +22,10 @@ import {
   planejarEdicao,
   planejarExclusao,
   planejarInsercao,
+  planejarOrdem,
+  type Ordem,
+  previaDaEdicao,
+  textoDoEfeito,
   previaDoNovo,
   resolverFim,
   resolverInicioEditado,
@@ -34,6 +37,9 @@ import {
   textoExclusao,
   textoModalChoque,
 } from "./corrente";
+import { calcularAvisos } from "./cronograma";
+import { filaDe, type NaFila, quemVaiJunto } from "./ao-mesmo-tempo";
+import { doLado, DOMINGO, pebolim, PRE, retiro, SABADO, SEXTA } from "./retiro-de-teste";
 
 // Dados 100% sintéticos (datas 2099, nomes fictícios): nenhum conteúdo real de
 // cronograma entra em arquivo versionado (CLAUDE.md, "Restrições permanentes").
@@ -1137,146 +1143,6 @@ describe("a corrente desloca em milissegundos, não em minutos arredondados", ()
   });
 });
 
-// Onde a tela mostra a recusa (Pedro, 19/12/2026): logo abaixo da linha ou do
-// formulário "Novo momento" que a causou; no topo, só a que não é de uma linha.
-// A decisão é pelo tipo da recusa, nunca pelo texto, que pode mudar.
-describe("lugarDaRecusa: a recusa aparece junto de quem a causou", () => {
-  test("dado editar o momento 3, com recusa de janela, de ordem ou da corrente, então linha 3", () => {
-    expect(lugarDaRecusa("editar", 3, "janela")).toBe(3);
-    expect(lugarDaRecusa("editar", 3, "ordem")).toBe(3);
-    expect(lugarDaRecusa("editar", 3, "corrente")).toBe(3);
-  });
-
-  test("dado editar o momento 3 sem nome ou sem hora, então linha 3", () => {
-    expect(lugarDaRecusa("editar", 3, "formulario")).toBe(3);
-  });
-
-  test("dado excluir o momento 3, com recusa da corrente ou de confirmação velha, então linha 3", () => {
-    expect(lugarDaRecusa("excluir", 3, "corrente")).toBe(3);
-    expect(lugarDaRecusa("excluir", 3, "confirmacao-velha")).toBe(3);
-  });
-
-  test("dado adicionar, com recusa de janela, da corrente, de confirmação velha ou de formulário, então o formulário novo", () => {
-    expect(lugarDaRecusa("adicionar", 0, "janela")).toBe("novo");
-    expect(lugarDaRecusa("adicionar", 0, "corrente")).toBe("novo");
-    expect(lugarDaRecusa("adicionar", 0, "confirmacao-velha")).toBe("novo");
-    expect(lugarDaRecusa("adicionar", 0, "formulario")).toBe("novo");
-  });
-
-  test("dado editar ou excluir um momento que não está mais no cronograma, então topo", () => {
-    expect(lugarDaRecusa("editar", 3, "momento-sumiu")).toBe("topo");
-    expect(lugarDaRecusa("excluir", 3, "momento-sumiu")).toBe("topo");
-  });
-
-  test("dado adicionar num dia fora das datas do retiro, então topo", () => {
-    expect(lugarDaRecusa("adicionar", 0, "dia-fora")).toBe("topo");
-  });
-
-  test("dado desfazer, qualquer recusa, então topo", () => {
-    expect(lugarDaRecusa("desfazer", 0, "desfazer")).toBe("topo");
-    expect(lugarDaRecusa("desfazer", 3, "corrente")).toBe("topo");
-  });
-
-  test("dado editar ou excluir sem id de momento válido, então topo", () => {
-    expect(lugarDaRecusa("editar", Number.NaN, "janela")).toBe("topo");
-    expect(lugarDaRecusa("excluir", 0, "corrente")).toBe("topo");
-  });
-});
-
-// O aviso de sucesso, com o "Desfazer", segue a regra das recusas (Pedro,
-// 19/12/2026): aparece com quem o causou. O topo fica só para o que não tem
-// lugar na tela.
-describe("lugarDoAviso: o aviso aparece junto de quem o causou", () => {
-  const dia = [
-    m(1, "Momento A", "09:00", "10:00"),
-    m(2, "Momento B", "10:00", "11:00"),
-    m(3, "Momento C", "11:00", "12:00"),
-  ];
-
-  test("dado editar o momento 3, então linha 3", () => {
-    expect(lugarDoAviso("editar", 3, dia)).toBe(3);
-  });
-
-  test("dado adicionar, com ou sem modal, então o formulário novo", () => {
-    expect(lugarDoAviso("adicionar", 0, dia)).toBe("novo");
-  });
-
-  test("dado excluir o momento do meio, então no lugar dele, depois do anterior", () => {
-    expect(lugarDoAviso("excluir", 2, dia)).toEqual({ depoisDe: 1 });
-  });
-
-  test("dado excluir o primeiro do dia, então no começo da tabela", () => {
-    expect(lugarDoAviso("excluir", 1, dia)).toEqual({ depoisDe: null });
-  });
-
-  test("dado excluir o primeiro de um dia lógico, então o momento de outro dia que veio antes não conta", () => {
-    const doisDias = [
-      m(1, "Momento A", "22:00", "+01:00"),
-      m(5, "Momento P", "08:00", "09:00", "2099-01-02"),
-      m(6, "Momento Q", "09:00", "10:00", "2099-01-02"),
-    ];
-    expect(lugarDoAviso("excluir", 5, doisDias)).toEqual({ depoisDe: null });
-    expect(lugarDoAviso("excluir", 6, doisDias)).toEqual({ depoisDe: 5 });
-  });
-
-  test("dado excluir um momento que não está na lista, então topo", () => {
-    expect(lugarDoAviso("excluir", 99, dia)).toBe("topo");
-  });
-
-  test("dado editar sem id válido ou uma ação desconhecida, então topo", () => {
-    expect(lugarDoAviso("editar", Number.NaN, dia)).toBe("topo");
-    expect(lugarDoAviso("outra", 3, dia)).toBe("topo");
-  });
-});
-
-describe("lugarDoAvisoDesfeito: o aviso do desfazer fica onde estava o aviso da ação desfeita", () => {
-  const retrato = (id: number, nome: string, inicio: string, fim: string) => ({
-    id,
-    nome,
-    musica: null,
-    inicio: `2099-01-01 ${inicio}:00`,
-    fim: `2099-01-01 ${fim}:00`,
-  });
-  const antes = [
-    retrato(1, "Momento A", "09:00", "10:00"),
-    retrato(2, "Momento B", "10:00", "11:00"),
-    retrato(3, "Momento C", "11:00", "12:00"),
-  ];
-
-  test("dado desfazer a edição do momento 2, então linha 2", () => {
-    const desfazer: Desfazer = {
-      tipo: "edicao",
-      id: 2,
-      dia: "2099-01-01",
-      antes,
-      depois: antes.map((x) => (x.id === 2 ? { ...x, nome: "Momento B2" } : x)),
-    };
-    expect(lugarDoAvisoDesfeito(desfazer)).toBe(2);
-  });
-
-  test("dado desfazer um momento novo, então o formulário novo", () => {
-    const desfazer: Desfazer = {
-      tipo: "insercao",
-      id: 4,
-      dia: "2099-01-01",
-      antes,
-      depois: [...antes, retrato(4, "Momento D", "12:00", "13:00")],
-    };
-    expect(lugarDoAvisoDesfeito(desfazer)).toBe("novo");
-  });
-
-  test("dado desfazer a exclusão do momento 2, então depois do momento 1, onde o aviso da exclusão estava", () => {
-    const desfazer: Desfazer = {
-      tipo: "exclusao",
-      id: 2,
-      dia: "2099-01-01",
-      antes,
-      depois: antes.filter((x) => x.id !== 2),
-    };
-    expect(lugarDoAvisoDesfeito(desfazer)).toEqual({ depoisDe: 1 });
-  });
-});
-
 describe("avisosEntreDias: o fim de um dia lógico passando do começo do seguinte", () => {
   const doisDias = (fimDoZ: string) => [
     m(1, "Momento Y", "22:00", "+01:00"),
@@ -1562,9 +1428,11 @@ function g(
   fim: string,
   musica: string | null = null,
   dia = "2099-01-01",
-): MomentoGravado {
-  return { ...m(id, nome, inicio, fim, dia), musica };
+): NaFila<MomentoGravado> {
+  return { ...m(id, nome, inicio, fim, dia), musica, ...NA_FILA };
 }
+
+const NA_FILA = { ao_mesmo_tempo: 0, recebe_fotos: 1 } as const;
 
 // O dia base gravado, com música em um dos momentos.
 const diaGravado = () => [
@@ -1619,8 +1487,9 @@ function editar(
   nome: string,
   musica: string | null,
 ) {
-  const plano = valido(planejarEdicao(antes, edicao));
-  const alvo = { id: edicao.id, nome, musica, inicio: plano.inicio, fim: plano.fim };
+  const plano = valido(planejarEdicao(filaDe(antes), edicao));
+  const { inicio, fim } = plano;
+  const alvo = { id: edicao.id, nome, musica, inicio, fim, ...NA_FILA };
   return {
     plano,
     banco: comMudancas(antes, plano.mudancas).map((x) =>
@@ -1637,8 +1506,9 @@ function inserir(
   id = 50,
 ) {
   const dia = "2099-01-01";
-  const plano = valido(planejarInsercao(antes, DIAS, { dia, ...novo }));
-  const alvo = { id, dia, nome: novo.nome, musica, inicio: plano.inicio, fim: plano.fim };
+  const plano = valido(planejarInsercao(filaDe(antes), DIAS, { dia, ...novo }));
+  const { inicio, fim } = plano;
+  const alvo = { id, dia, nome: novo.nome, musica, inicio, fim, ...NA_FILA };
   return {
     plano,
     banco: [...comMudancas(antes, plano.mudancas), alvo].sort(porInicio),
@@ -1647,7 +1517,7 @@ function inserir(
 }
 
 function excluir(antes: MomentoGravado[], id: number) {
-  const plano = valido(planejarExclusao(antes, id));
+  const plano = valido(planejarExclusao(filaDe(antes), id));
   return {
     plano,
     banco: comMudancas(antes, plano.mudancas).filter((x) => x.id !== id),
@@ -2331,6 +2201,7 @@ describe("desfazer montado à mão: limite conhecido, dentro das travas do formu
         musica: "Música montada",
         inicio: "2099-01-01 12:10:00",
         fim: "2099-01-01 13:00:00",
+        ...NA_FILA,
       },
     ]);
   });
@@ -2346,6 +2217,7 @@ describe("desfazer montado à mão: limite conhecido, dentro das travas do formu
       musica: null,
       inicio: "2099-01-01 12:10:00",
       fim: "2099-01-01 13:45:00",
+      ...NA_FILA,
     });
   });
 
@@ -2626,5 +2498,750 @@ describe("planejarDesfazer: criação de momento que já tem foto à mão", () =
   test("exclusão de momento que tinha foto à mão: a recusa não se aplica, e o desfazer grava", () => {
     const { banco, desfazer } = excluir(diaGravado(), 2);
     expect(planejarDesfazer(banco, DIAS, desfazer, aMao(3, 0)).ok).toBe(true);
+  });
+});
+
+describe("previaDaEdicao: a duração e a frase da meia-noite de quem já existe", () => {
+  const madrugada = {
+    dia: "2099-01-01",
+    inicio: "2099-01-02 00:00:00",
+    fim: "2099-01-02 00:45:00",
+  };
+
+  test("começa depois da meia-noite: a frase diz a data", () => {
+    expect(previaDaEdicao(madrugada, "00:00", "00:45")).toEqual({
+      duracao: "45 min",
+      madrugada: "Começa em 02/01, depois da meia-noite.",
+    });
+  });
+
+  test("o início mudado para 23:50 volta para a data do dia, e a frase some", () => {
+    expect(previaDaEdicao(madrugada, "23:50", "00:45")).toEqual({
+      duracao: "55 min",
+      madrugada: null,
+    });
+  });
+
+  test("sem a hora de início, ou com ela pela metade, a frase não chuta uma data", () => {
+    for (const inicio of ["", "0:30"]) {
+      expect(previaDaEdicao(madrugada, inicio, "00:45")).toEqual({
+        duracao: null,
+        madrugada: null,
+      });
+    }
+  });
+});
+
+describe("textoDoEfeito: o que vai mudar, antes de salvar", () => {
+  const efeito = (id: number, horaInicio: string, horaFim: string) => {
+    const plano = planejarEdicao(retiro(), { id, horaInicio, horaFim });
+    if (!plano.ok) throw new Error(plano.erro);
+    return textoDoEfeito(retiro(), plano);
+  };
+
+  test("com três ou mais, o primeiro que anda, quantos vão atrás e quanto", () => {
+    expect(efeito(26, "11:05", "11:35")).toBe(
+      "Caça ao tesouro vai para 11:35, e os 16 momentos seguintes andam 10 min.",
+    );
+  });
+
+  test("com um ou dois, a hora nova de cada um", () => {
+    expect(efeito(42, "23:00", "00:10")).toBe("Chá da madrugada vai para 00:10.");
+    expect(efeito(41, "22:10", "23:10")).toBe(
+      "Luau vai para 23:10 e Chá da madrugada para 00:10.",
+    );
+  });
+
+  test("quando o dia encurta, volta", () => {
+    expect(efeito(26, "11:05", "11:15")).toBe(
+      "Caça ao tesouro volta para 11:15, e os 16 momentos seguintes voltam 10 min.",
+    );
+    expect(efeito(41, "22:10", "22:50")).toBe(
+      "Luau volta para 22:50 e Chá da madrugada para 23:50.",
+    );
+    expect(efeito(42, "23:00", "23:50")).toBe("Chá da madrugada volta para 23:50.");
+  });
+
+  test("quem termina em outra hora vem antes de quem anda, com a duração que fica", () => {
+    expect(efeito(24, "09:50", "10:30")).toBe(
+      "Corrida de sacos passa a terminar 09:50 e fica com 35 min.",
+    );
+    expect(efeito(24, "09:50", "10:40")).toBe(
+      "Corrida de sacos passa a terminar 09:50 e fica com 35 min. Oficina de pipas vai para 10:40, e os 18 momentos seguintes andam 10 min.",
+    );
+  });
+
+  test("sem mudança em mais ninguém, não há frase", () => {
+    expect(efeito(26, "11:05", "11:25")).toBeNull();
+    expect(efeito(43, "00:00", "00:30")).toBeNull();
+  });
+});
+
+// Arrastar um momento, como a rota grava: o plano, o banco depois e o desfazer que
+// vai no aviso.
+function ordenar(antes: MomentoGravado[], ordem: Ordem) {
+  const plano = valido(planejarOrdem(filaDe(antes), ordem));
+  return {
+    plano,
+    banco: comMudancas(antes, plano.mudancas),
+    desfazer: registrarDesfazer(antes, { tipo: "ordem", id: ordem.id }, plano.mudancas),
+  };
+}
+
+// Quem mudou de hora, como se lê: "Futebol 13:40 a 14:20".
+const quemMudou = (antes: MomentoGravado[], depois: MomentoGravado[]) =>
+  depois
+    .filter((x) => {
+      const era = antes.find((y) => y.id === x.id);
+      return era?.inicio !== x.inicio || era.fim !== x.fim;
+    })
+    .sort(porInicio)
+    .map((x) => `${x.nome} ${x.inicio.slice(11, 16)} a ${x.fim.slice(11, 16)}`);
+
+describe("planejarOrdem: arrastar troca a ordem", () => {
+  const PIQUENIQUE = 28;
+  const OFICINA_DE_CARTAS = 30;
+  const FUTEBOL = 31;
+  const CABO_DE_GUERRA = 32;
+  const PINTURA = 33;
+  const BINGO = 34;
+  const TRILHA_CURTA = 35;
+  const LUAU = 42;
+  const CHA = 43;
+
+  test("Futebol para antes de Horta: começa às 13:40, os dois do caminho andam 40 min, e ninguém mais muda", () => {
+    const { banco } = ordenar(retiro(), { id: FUTEBOL, depoisDe: PIQUENIQUE });
+    expect(quemMudou(retiro(), banco)).toEqual([
+      "Futebol 13:40 a 14:20",
+      "Horta 14:20 a 14:50",
+      "Oficina de cartas 14:50 a 15:45",
+    ]);
+  });
+
+  test("Piquenique para depois de Oficina de cartas: termina às 15:05, e os dois do caminho voltam 1 h 15 min", () => {
+    const { banco } = ordenar(retiro(), { id: PIQUENIQUE, depoisDe: OFICINA_DE_CARTAS });
+    expect(quemMudou(retiro(), banco)).toEqual([
+      "Horta 12:25 a 12:55",
+      "Oficina de cartas 12:55 a 13:50",
+      "Piquenique 13:50 a 15:05",
+    ]);
+  });
+
+  test("para o começo do dia", () => {
+    const { banco } = ordenar(retiro(), { id: 23, depoisDe: null });
+    expect(quemMudou(retiro(), banco)).toEqual([
+      "Corrida de sacos 08:00 a 08:25",
+      "Alongamento 08:25 a 08:55",
+      "Gincana 08:55 a 09:40",
+    ]);
+  });
+
+  test("um horário vago no caminho fica do mesmo tamanho, subindo e descendo", () => {
+    // das 16:05 às 16:30, entre Cabo de guerra e Pintura em tecido
+    const vagos = (momentos: MomentoGravado[]) =>
+      calcularAvisos(momentos.filter((x) => x.dia === SABADO).sort(porInicio)).map(
+        (x) => `${x.entre[0]}, ${x.de.slice(11, 16)} a ${x.ate.slice(11, 16)}`,
+      );
+    expect(vagos(retiro())).toEqual(["Cabo de guerra, 16:05 a 16:30"]);
+    const bingo = ordenar(retiro(), { id: BINGO, depoisDe: FUTEBOL });
+    expect(vagos(bingo.banco)).toEqual(["Cabo de guerra, 16:35 a 17:00"]);
+    const futebol = ordenar(retiro(), { id: FUTEBOL, depoisDe: BINGO });
+    expect(vagos(futebol.banco)).toEqual(["Cabo de guerra, 15:25 a 15:50"]);
+  });
+
+  test("Cabo de guerra para depois de Pintura em tecido, e de volta à mão: fica das 16:10 às 16:30", () => {
+    const desceu = ordenar(retiro(), { id: CABO_DE_GUERRA, depoisDe: PINTURA });
+    const voltou = ordenar(desceu.banco, { id: CABO_DE_GUERRA, depoisDe: FUTEBOL });
+    expect(quemMudou(retiro(), voltou.banco)).toEqual(["Cabo de guerra 16:10 a 16:30"]);
+  });
+
+  test("por cima da meia-noite: Chá da madrugada antes de Luau continua no sábado, e Luau também", () => {
+    const { banco } = ordenar(retiro(), { id: CHA, depoisDe: 41 });
+    expect(quemMudou(retiro(), banco)).toEqual([
+      "Chá da madrugada 23:00 a 23:45",
+      "Luau 23:45 a 00:45",
+    ]);
+    const luau = banco.find((x) => x.id === LUAU);
+    expect(luau).toMatchObject({ dia: SABADO, fim: "2099-05-10 00:45:00" });
+  });
+
+  test("solto no mesmo lugar, ninguém muda", () => {
+    const { plano, banco } = ordenar(retiro(), { id: FUTEBOL, depoisDe: OFICINA_DE_CARTAS });
+    expect(plano.mudancas).toEqual([]);
+    expect(quemMudou(retiro(), banco)).toEqual([]);
+    const primeiro = ordenar(retiro(), { id: 21, depoisDe: null });
+    expect(quemMudou(retiro(), primeiro.banco)).toEqual([]);
+  });
+
+  test("o momento ou o vizinho que não está mais no dia: recusa", () => {
+    const sumiu = {
+      ok: false,
+      tipo: "momento-sumiu",
+      erro: "Nada foi salvo. Esse momento não está mais no cronograma. A lista mostra o cronograma de agora.",
+    };
+    expect(planejarOrdem(retiro(), { id: 999, depoisDe: PIQUENIQUE })).toEqual(sumiu);
+    expect(planejarOrdem(retiro(), { id: FUTEBOL, depoisDe: 999 })).toEqual(sumiu);
+    // o arrastar não atravessa o dia: 11 é da sexta
+    expect(planejarOrdem(retiro(), { id: FUTEBOL, depoisDe: 11 })).toEqual(sumiu);
+    expect(planejarOrdem(retiro(), { id: FUTEBOL, depoisDe: FUTEBOL })).toEqual(sumiu);
+  });
+
+  // Bingo indo até 18:00, em cima de Trilha curta, que começa às 17:50
+  const cruzados = () =>
+    retiro().map((x) => (x.id === BINGO ? { ...x, fim: `${SABADO} 18:00:00` } : x));
+  const cruzamentos = (momentos: MomentoGravado[]) =>
+    calcularAvisos(momentos.filter((x) => x.dia === SABADO).sort(porInicio))
+      .filter((x) => x.tipo === "sobreposicao")
+      .map((x) => textoAvisoDoDia(x));
+
+  test("com dois já cruzados, o arraste de um terceiro mantém o cruzamento entre os dois", () => {
+    expect(cruzamentos(cruzados())).toEqual(["Bingo e Trilha curta se cruzam das 17:50 às 18:00."]);
+    const { banco } = ordenar(cruzados(), { id: PINTURA, depoisDe: TRILHA_CURTA });
+    expect(cruzamentos(banco)).toEqual(["Bingo e Trilha curta se cruzam das 17:00 às 17:10."]);
+  });
+
+  test("o arraste de um dos dois cruzados passa o cruzamento, do mesmo tamanho, para outro par", () => {
+    const { banco } = ordenar(cruzados(), { id: BINGO, depoisDe: TRILHA_CURTA });
+    expect(cruzamentos(banco)).toEqual([
+      "Pintura em tecido e Trilha curta se cruzam das 17:10 às 17:20.",
+    ]);
+  });
+
+  test("com um dentro do outro, a ordem pedida que não fica de pé é recusada, com os dois nomes e as horas", () => {
+    // Momento C começa dentro de Momento B e termina depois
+    const dia = [
+      g(1, "Momento A", "09:50", "10:00"),
+      g(2, "Momento B", "10:00", "11:00"),
+      g(3, "Momento C", "10:30", "11:30"),
+    ];
+    // depois de B seria das 10:50 às 11:00, e C, o seguinte, continua às 10:30
+    expect(planejarOrdem(dia, { id: 1, depoisDe: 2 })).toEqual({
+      ok: false,
+      tipo: "ordem",
+      erro: "Nada foi salvo. Momento C não pode começar às 10:30: Momento A, o momento anterior, começa às 10:50.",
+    });
+  });
+
+  test("com dois que começam na mesma hora, o arraste de um terceiro só não vale entre eles", () => {
+    const dia = [
+      g(2, "Momento B", "10:00", "10:30"),
+      g(3, "Momento C", "10:00", "11:00"),
+      g(4, "Momento D", "11:00", "11:20"),
+      g(1, "Momento A", "11:20", "11:30"),
+    ];
+    expect(planejarOrdem(dia, { id: 1, depoisDe: 3 }).ok).toBe(true);
+    // A também começaria às 10:00 e, pelo id, viria antes de B
+    expect(planejarOrdem(dia, { id: 1, depoisDe: 2 })).toEqual({
+      ok: false,
+      tipo: "ordem",
+      erro: "Nada foi salvo. Momento A não pode começar às 10:00: Momento B, o momento anterior, começa às 10:00.",
+    });
+  });
+
+  test("as travas da corrente valem para quem foi arrastado e para quem está no caminho", () => {
+    const dia = [
+      g(1, "Momento V", "08:00", "21:00"),
+      g(2, "Momento A", "21:00", "+00:30"),
+    ];
+    const recusa = {
+      ok: false,
+      tipo: "corrente",
+      erro: "Nada foi salvo. Momento V ficaria com 13 h, das 11:30 às 00:30 do dia seguinte.",
+    };
+    expect(planejarOrdem(dia, { id: 2, depoisDe: null })).toEqual(recusa);
+    expect(planejarOrdem(dia, { id: 1, depoisDe: 2 })).toEqual(recusa);
+  });
+});
+
+describe("o aviso e o Desfazer de quem foi arrastado", () => {
+  const DIAS_DO_RETIRO = [PRE, SEXTA, SABADO, DOMINGO];
+  const aviso = ({ plano, desfazer }: ReturnType<typeof ordenar>) => {
+    if (desfazer === null) throw new Error("a ordem devia ter desfazer");
+    return textoAvisoDaAcao(desfazer, plano.resumo);
+  };
+
+  test("o aviso diz como ficou quem foi arrastado e quanto os outros andaram ou voltaram", () => {
+    expect(aviso(ordenar(retiro(), { id: 31, depoisDe: 28 }))).toBe(
+      "Futebol ficou das 13:40 às 14:20. 2 momentos andaram 40 min.",
+    );
+    expect(aviso(ordenar(retiro(), { id: 42, depoisDe: 43 }))).toBe(
+      "Luau ficou das 23:45 às 00:45. 1 momento voltou 1 h.",
+    );
+  });
+
+  const volta = (banco: MomentoGravado[], desfazer: Desfazer | null) =>
+    valido(planejarDesfazer(banco, DIAS_DO_RETIRO, lerDesfazer(JSON.stringify(desfazer))));
+
+  test("o Desfazer diz as horas de antes, com os outros no sentido contrário", () => {
+    const { banco, desfazer } = ordenar(retiro(), { id: 31, depoisDe: 28 });
+    expect(volta(banco, desfazer).aviso).toBe(
+      "Futebol ficou das 15:05 às 15:45. 2 momentos voltaram 40 min.",
+    );
+  });
+
+  test("qualquer ordem, em qualquer dia, desfeita, devolve o cronograma igual ao de antes", () => {
+    let arrastes = 0;
+    for (const dia of DIAS_DO_RETIRO) {
+      const doDia = retiro().filter((x) => x.dia === dia);
+      for (const { id } of doDia) {
+        const lugares = [null, ...doDia.map((x) => x.id).filter((x) => x !== id)];
+        for (const depoisDe of lugares) {
+          const { banco, desfazer } = ordenar(retiro(), { id, depoisDe });
+          // o lugar em que já estava não grava nada
+          if (desfazer === null) continue;
+          arrastes++;
+          const { atualizar } = volta(banco, desfazer);
+          expect(comMudancas(banco, atualizar)).toEqual(retiro());
+        }
+      }
+    }
+    // o pré com 2 momentos, a sexta com 3, o sábado com 23 e o domingo com 2
+    expect(arrastes).toBe(2 * 1 + 3 * 2 + 23 * 22 + 2 * 1);
+  });
+
+  describe("adulterado no navegador", () => {
+    const { banco, desfazer } = ordenar(retiro(), { id: 31, depoisDe: 28 });
+    const forjado = (id: number, mexe: Partial<Desfazer["antes"][number]>) => {
+      const copia: Desfazer = JSON.parse(JSON.stringify(desfazer));
+      Object.assign(copia.antes.find((x) => x.id === id)!, mexe);
+      return planejarDesfazer(banco, DIAS_DO_RETIRO, lerDesfazer(JSON.stringify(copia)));
+    };
+    const recusa = { ok: false, erro: RECUSA_DO_DESFAZER, tipo: "desfazer" };
+
+    test("sem mexer em nada, vale (controle)", () => {
+      expect(forjado(31, {}).ok).toBe(true);
+    });
+
+    test("arrastar não muda nome nem música, nem de quem foi arrastado: recusa", () => {
+      expect(forjado(31, { nome: "Outro nome" })).toEqual(recusa);
+      expect(forjado(31, { musica: "Outra música" })).toEqual(recusa);
+      expect(forjado(29, { nome: "Outro nome" })).toEqual(recusa);
+    });
+
+    test("horas que nenhum arraste explica: recusa", () => {
+      expect(forjado(31, { fim: `${SABADO} 15:50:00` })).toEqual(recusa);
+      expect(forjado(40, { fim: `${SABADO} 22:00:00` })).toEqual(recusa);
+    });
+  });
+});
+
+describe("assinaturaDaOrdem: a marca do dia que a lista mostrava ao soltar", () => {
+  const FUTEBOL = 31;
+  const marca = assinaturaDaOrdem(retiro(), FUTEBOL);
+  const com = (id: number, mexe: Partial<MomentoGravado>) =>
+    assinaturaDaOrdem(
+      retiro().map((x) => (x.id === id ? { ...x, ...mexe } : x)),
+      FUTEBOL,
+    );
+
+  test("qualquer mudança no dia dá outra marca, também longe do caminho", () => {
+    expect(com(21, { nome: "Alongamento leve" })).not.toBe(marca);
+    expect(com(21, { inicio: `${SABADO} 08:05:00` })).not.toBe(marca);
+    expect(com(43, { fim: "2099-05-10 01:00:00" })).not.toBe(marca);
+    expect(com(36, { musica: null })).not.toBe(marca);
+    expect(assinaturaDaOrdem(retiro().filter((x) => x.id !== 21), FUTEBOL)).not.toBe(marca);
+  });
+
+  test("outro dia que muda, ou a ordem em que os momentos chegam, não muda a marca", () => {
+    expect(com(51, { nome: "Bom dia, de novo" })).toBe(marca);
+    expect(assinaturaDaOrdem(retiro().reverse(), FUTEBOL)).toBe(marca);
+  });
+
+  test("com o momento fora do cronograma, nenhuma marca serve", () => {
+    const semFutebol = retiro().filter((x) => x.id !== FUTEBOL);
+    expect(assinaturaDaOrdem(semFutebol, FUTEBOL)).not.toBe(marca);
+  });
+});
+
+// O dia inteiro, com quem está do lado (decisões 17 e 23). As contas da corrente recebem só a
+// fila, e o desfazer guarda e confere todo mundo.
+describe("desfazer com alguém do lado", () => {
+  const DATAS = [PRE, SEXTA, SABADO, DOMINGO];
+  const PEBOLIM = 60;
+  const doDia = (momentos: MomentoGravado[]) => ordenarDoDia(momentos, SABADO);
+
+  test("Pebolim excluído e desfeito: volta do lado, com a mesma escolha das fotos, e a fila não anda", () => {
+    for (const recebe of [0, 1] as const) {
+      const antes = [...retiro(), pebolim(recebe)];
+      const desfazer = registrarDesfazer(antes, { tipo: "exclusao", id: PEBOLIM }, []);
+      const plano = valido(planejarDesfazer(retiro(), DATAS, desfazer));
+      expect(plano.inserir).toEqual({
+        nome: "Pebolim",
+        musica: null,
+        inicio: `${SABADO} 18:50:00`,
+        fim: `${SABADO} 19:30:00`,
+        ao_mesmo_tempo: 1,
+        recebe_fotos: recebe,
+      });
+      expect(plano.atualizar).toEqual([]);
+    }
+  });
+
+  const TRILHA = 35;
+  const noSabado = (inicio: string, fim: string) => ({
+    inicio: `${SABADO} ${inicio}:00`,
+    fim: `${SABADO} ${fim}:00`,
+  });
+  const retratoDe = (retratos: Desfazer["antes"] | undefined, id: number) =>
+    retratos?.find((x) => x.id === id);
+
+  test("o dia atrasou 10 min, e Pebolim andou junto: desfazer traz Pebolim de volta, do lado", () => {
+    const antes = [...retiro(), pebolim()];
+    const horas = { horaInicio: "17:50", horaFim: "18:45" };
+    const plano = valido(planejarEdicao(filaDe(antes), { id: TRILHA, ...horas }));
+    const trilha = { id: TRILHA, ...noSabado("17:50", "18:45") };
+    const acao = { tipo: "edicao" as const, ...antes.find((x) => x.id === TRILHA)!, ...trilha };
+    const desfazer = registrarDesfazer(antes, acao, plano.mudancas);
+    const andou = { id: PEBOLIM, ...noSabado("19:00", "19:40") };
+    expect(retratoDe(desfazer?.depois, PEBOLIM)).toMatchObject(andou);
+
+    const agora = comMudancas(antes, [trilha, ...plano.mudancas, andou]);
+    expect(retratoDe(valido(planejarDesfazer(agora, DATAS, desfazer)).atualizar, PEBOLIM)).toEqual({
+      id: PEBOLIM,
+      nome: "Pebolim",
+      musica: null,
+      ...noSabado("18:50", "19:30"),
+      ao_mesmo_tempo: 1,
+      recebe_fotos: 0,
+    });
+  });
+
+  test("a hora e a escolha das fotos de Pebolim mudam: desfazer devolve as duas, e só elas", () => {
+    const antes = [...retiro(), pebolim(0)];
+    const mudado = { ...pebolim(1), ...noSabado("18:55", "19:20") };
+    const desfazer = registrarDesfazer(antes, { tipo: "edicao", ...mudado }, []);
+    const plano = valido(planejarDesfazer([...retiro(), mudado], DATAS, desfazer));
+    expect(plano.atualizar).toEqual([retratoDe(desfazer?.antes, PEBOLIM)]);
+    expect(plano.atualizar).toEqual([
+      expect.objectContaining({ ...noSabado("18:50", "19:30"), recebe_fotos: 0 }),
+    ]);
+  });
+
+  test("Pebolim entrou do lado: desfazer tira só Pebolim", () => {
+    const desfazer = registrarDesfazer(retiro(), { tipo: "insercao", ...pebolim() }, []);
+    const plano = valido(planejarDesfazer([...retiro(), pebolim()], DATAS, desfazer));
+    expect(plano).toMatchObject({ excluir: PEBOLIM, inserir: null, atualizar: [] });
+  });
+
+  test("arrastar com Pebolim no meio do caminho: o vizinho é o da fila, e desfazer vale", () => {
+    const KARAOKE = 36;
+    const FANTOCHES = 37;
+    const PETECA = 38;
+    const antes = [...retiro(), pebolim()];
+    const { mudancas } = valido(planejarOrdem(filaDe(antes), { id: PETECA, depoisDe: KARAOKE }));
+    const desfazer = registrarDesfazer(antes, { tipo: "ordem", id: PETECA }, mudancas);
+    const plano = valido(planejarDesfazer(comMudancas(antes, mudancas), DATAS, desfazer));
+    expect(plano.atualizar.map((x) => x.id)).toEqual([FANTOCHES, PETECA]);
+  });
+
+  // Um domingo com um momento só na fila e três do lado: Dama cruza com Truco, e Pebolim com
+  // Dama, mas não com Truco.
+  const HORTA = 29;
+  const sozinho = () => [
+    { ...retiro().find((x) => x.id === HORTA)!, dia: DOMINGO, ...noDomingo("10:00", "11:30") },
+    doLado(61, "Truco", DOMINGO, "10:10", "10:40", 0),
+    doLado(62, "Dama", DOMINGO, "10:30", "11:00", 1),
+    doLado(63, "Pebolim", DOMINGO, "10:45", "11:15", 1),
+  ];
+  function noDomingo(inicio: string, fim: string) {
+    return { inicio: `${DOMINGO} ${inicio}:00`, fim: `${DOMINGO} ${fim}:00` };
+  }
+
+  test("o último da fila sai: Truco e Pebolim viram fila e recebem, Dama fica do lado, e desfazer devolve os três", () => {
+    const antes = sozinho();
+    const desfazer = registrarDesfazer(antes, { tipo: "exclusao", id: HORTA }, []);
+    const colunas = (retratos: Desfazer["antes"] | undefined) =>
+      retratos?.map((x) => [x.nome, x.ao_mesmo_tempo, x.recebe_fotos]);
+    expect(colunas(desfazer?.depois)).toEqual([
+      ["Truco", 0, 1],
+      ["Dama", 1, 1],
+      ["Pebolim", 0, 1],
+    ]);
+
+    const agora = desfazer!.depois.map((x) => ({ ...x, dia: DOMINGO }));
+    const plano = valido(planejarDesfazer(agora, DATAS, desfazer));
+    expect(plano.inserir?.nome).toBe("Horta");
+    // Dama não mudou, então não há o que devolver
+    expect(plano.atualizar).toEqual([
+      expect.objectContaining({ nome: "Truco", ao_mesmo_tempo: 1, recebe_fotos: 0 }),
+      expect.objectContaining({ nome: "Pebolim", ao_mesmo_tempo: 1, recebe_fotos: 1 }),
+    ]);
+  });
+
+  test("Pebolim mudou de hora em outra aba: desfazer o que a fila fez é recusado", () => {
+    const antes = [...retiro(), pebolim()];
+    const plano = valido(planejarExclusao(filaDe(antes), 38));
+    const desfazer = registrarDesfazer(antes, { tipo: "exclusao", id: 38 }, plano.mudancas);
+    const agora = comMudancas(antes, plano.mudancas).filter((x) => x.id !== 38);
+    expect(planejarDesfazer(agora, DATAS, desfazer).ok).toBe(true);
+    const mexido = comMudancas(agora, [{ id: PEBOLIM, ...noSabado("18:55", "19:30") }]);
+    expect(planejarDesfazer(mexido, DATAS, desfazer)).toMatchObject({
+      ok: false,
+      erro: RECUSA_DO_DESFAZER,
+    });
+  });
+
+  describe("o desfazer volta do navegador, e é conferido como qualquer formulário", () => {
+    const mudado = { ...pebolim(1), ...noSabado("18:55", "19:20") };
+    const agora = [...retiro(), mudado];
+    const lido = (mexe: (copia: Record<string, Record<string, unknown>[]>) => void) => {
+      const acao = { tipo: "edicao" as const, ...mudado };
+      const copia = JSON.parse(
+        JSON.stringify(registrarDesfazer([...retiro(), pebolim(0)], acao, [])),
+      );
+      mexe(copia);
+      return planejarDesfazer(agora, DATAS, lerDesfazer(JSON.stringify(copia)));
+    };
+    const recusado = { ok: false, erro: RECUSA_DO_DESFAZER };
+    // só no retrato de antes, que é o que o site gravaria
+    const eraAssim = (como: Record<string, unknown>) =>
+      lido(({ antes }) => Object.assign(antes.find((x) => x.id === PEBOLIM)!, como));
+
+    test("como saiu do site, vale", () => {
+      expect(lido(() => {}).ok).toBe(true);
+    });
+
+    test("de uma aba aberta antes desta versão, sem as duas colunas: recusado", () => {
+      const sem = lido(({ antes, depois }) => {
+        for (const x of [...antes, ...depois]) {
+          delete x.ao_mesmo_tempo;
+          delete x.recebe_fotos;
+        }
+      });
+      expect(sem).toMatchObject(recusado);
+    });
+
+    test("com uma coluna que não é 0 nem 1: recusado", () => {
+      expect(eraAssim({ ao_mesmo_tempo: 2 })).toMatchObject(recusado);
+      expect(eraAssim({ recebe_fotos: "1" })).toMatchObject(recusado);
+    });
+
+    test("com alguém da fila que não recebe as fotos: recusado, e não vira erro do banco", () => {
+      expect(eraAssim({ ao_mesmo_tempo: 0, recebe_fotos: 0 })).toMatchObject(recusado);
+    });
+
+    test("passando Pebolim do lado para a fila: recusado", () => {
+      expect(eraAssim({ ao_mesmo_tempo: 0, recebe_fotos: 1 })).toMatchObject(recusado);
+    });
+  });
+});
+
+// As frases de depois de salvar e do desfazer (decisões 21 e 23, casos 7 e 10).
+describe("o aviso conta quem está do lado", () => {
+  const DATAS = [PRE, SEXTA, SABADO, DOMINGO];
+  const horas = (inicio: string, fim: string) => ({
+    inicio: `${SABADO} ${inicio}:00`,
+    fim: `${SABADO} ${fim}:00`,
+  });
+
+  // A frase da ação e a do desfazer, com o banco como a ação o deixou.
+  function avisos(
+    antes: MomentoGravado[],
+    desfazer: Desfazer | null,
+    resumo = { terminam: [] as { nome: string; fim: string }[], andaram: 0, minutos: 0 },
+  ) {
+    const outros = antes.filter((x) => x.dia !== desfazer?.dia);
+    const agora = [...outros, ...desfazer!.depois.map((x) => ({ ...x, dia: desfazer!.dia }))];
+    const volta = valido(planejarDesfazer(agora, DATAS, desfazer));
+    return [textoAvisoDaAcao(desfazer!, resumo), volta.aviso];
+  }
+
+  // Trilha curta termina 10 min depois: anda todo o resto do dia.
+  function atrasar(lado: MomentoGravado[], nome = "Trilha curta") {
+    const antes = [...retiro(), ...lado];
+    const plano = valido(
+      planejarEdicao(filaDe(antes), { id: 35, horaInicio: "17:50", horaFim: "18:45" }),
+    );
+    const { inicio, fim, mudancas, resumo } = plano;
+    const acao = { ...antes.find((x) => x.id === 35)!, tipo: "edicao" as const, nome, inicio, fim };
+    return avisos(antes, registrarDesfazer(antes, acao, mudancas), resumo);
+  }
+
+  const DO_LADO = [
+    pebolim(),
+    doLado(61, "Truco", SABADO, "19:20", "19:40"),
+    doLado(62, "Dama", SABADO, "20:00", "20:20"),
+    doLado(63, "Ciranda", SABADO, "21:00", "21:20"),
+    doLado(64, "Seresta", SABADO, "22:00", "22:20"),
+  ];
+
+  test("ninguém do lado: as frases de hoje, sem contar mais ninguém", () => {
+    expect(atrasar([])).toEqual([
+      "8 momentos andaram 10 min.",
+      "8 momentos voltaram 10 min.",
+    ]);
+  });
+
+  test("um: a hora nova e a quem está preso, sem entrar na conta dos momentos", () => {
+    expect(atrasar(DO_LADO.slice(0, 1))).toEqual([
+      "8 momentos andaram 10 min. Pebolim foi para 19:00, junto com Karaokê.",
+      "8 momentos voltaram 10 min. Pebolim voltou para 18:50, junto com Karaokê.",
+    ]);
+  });
+
+  test("dois: cada um com a hora e com o seu", () => {
+    expect(atrasar(DO_LADO.slice(0, 2))).toEqual([
+      "8 momentos andaram 10 min. Pebolim foi para 19:00, junto com Karaokê. Truco foi para 19:30, junto com Fantoches.",
+      "8 momentos voltaram 10 min. Pebolim voltou para 18:50, junto com Karaokê. Truco voltou para 19:20, junto com Fantoches.",
+    ]);
+  });
+
+  test("três: só os nomes", () => {
+    expect(atrasar(DO_LADO.slice(0, 3))).toEqual([
+      "8 momentos andaram 10 min. Pebolim, Truco e Dama andaram junto.",
+      "8 momentos voltaram 10 min. Pebolim, Truco e Dama voltaram junto.",
+    ]);
+  });
+
+  test("quatro e cinco: dois nomes e quantos mais", () => {
+    expect(atrasar(DO_LADO.slice(0, 4))).toEqual([
+      "8 momentos andaram 10 min. Pebolim, Truco e mais 2 andaram junto.",
+      "8 momentos voltaram 10 min. Pebolim, Truco e mais 2 voltaram junto.",
+    ]);
+    expect(atrasar(DO_LADO)[0]).toBe(
+      "8 momentos andaram 10 min. Pebolim, Truco e mais 3 andaram junto.",
+    );
+  });
+
+  test("preso a quem mudou de nome e de hora: o nome é o que a lista mostra em cada caso", () => {
+    // Karaokê, que ninguém cola antes por causa do horário vago, começa 5 min depois
+    const fila = retiro().filter((x) => x.id !== 35);
+    const antes = [...fila, pebolim()];
+    const { inicio, fim, mudancas, resumo } = valido(
+      planejarEdicao(fila, { id: 36, horaInicio: "18:40", horaFim: "19:15" }),
+    );
+    const karaoke = antes.find((x) => x.id === 36)!;
+    const acao = { ...karaoke, tipo: "edicao" as const, nome: "Piada", inicio, fim };
+    expect(avisos(antes, registrarDesfazer(antes, acao, mudancas), resumo)).toEqual([
+      "Piada ficou das 18:40 às 19:15. Pebolim foi para 18:55, junto com Piada.",
+      "Karaokê ficou das 18:35 às 19:15. Pebolim voltou para 18:50, junto com Karaokê.",
+    ]);
+  });
+
+  const mudarPebolim = (era: MomentoGravado, fica: MomentoGravado) => {
+    const antes = [...retiro(), era];
+    return avisos(antes, registrarDesfazer(antes, { tipo: "edicao", ...fica }, []));
+  };
+
+  test("Pebolim mudou de hora: como ficou, e como estava", () => {
+    expect(mudarPebolim(pebolim(), { ...pebolim(), ...horas("19:00", "19:40") })).toEqual([
+      "Pebolim ficou das 19:00 às 19:40.",
+      "Pebolim ficou das 18:50 às 19:30.",
+    ]);
+  });
+
+  test("Pebolim mudou de hora e de escolha: conta a hora", () => {
+    expect(mudarPebolim(pebolim(0), { ...pebolim(1), ...horas("19:00", "19:40") })[0]).toBe(
+      "Pebolim ficou das 19:00 às 19:40.",
+    );
+  });
+
+  test("Pebolim só mudou de nome: como ficou", () => {
+    expect(mudarPebolim(pebolim(), { ...pebolim(), nome: "Truco" })).toEqual([
+      "Truco ficou das 18:50 às 19:30.",
+      "Pebolim ficou das 18:50 às 19:30.",
+    ]);
+  });
+
+  test("só a escolha mudou: para onde as fotos vão, e para onde voltam", () => {
+    const daFila = "As fotos tiradas entre 18:50 e 19:30 vão para Karaokê e Fantoches.";
+    const dePebolim = "As fotos tiradas entre 18:50 e 19:30 vão para Pebolim.";
+    expect(mudarPebolim(pebolim(0), pebolim(1))).toEqual([dePebolim, daFila]);
+    expect(mudarPebolim(pebolim(1), pebolim(0))).toEqual([daFila, dePebolim]);
+  });
+
+  test("só a escolha mudou, sem cruzar com ninguém: Geral e Pebolim", () => {
+    const sozinho = (recebe: 0 | 1) => ({ ...pebolim(recebe), ...horas("16:05", "16:30") });
+    expect(mudarPebolim(sozinho(0), sozinho(1))).toEqual([
+      "As fotos tiradas entre 16:05 e 16:30 vão para Pebolim.",
+      "As fotos tiradas entre 16:05 e 16:30 vão para Geral.",
+    ]);
+  });
+
+  test("Pebolim entrou e saiu: as frases de hoje", () => {
+    const com = [...retiro(), pebolim()];
+    const entrou = registrarDesfazer(retiro(), { tipo: "insercao", ...pebolim() }, []);
+    expect(avisos(retiro(), entrou)).toEqual([
+      "Pebolim entrou no cronograma.",
+      "Pebolim saiu do cronograma.",
+    ]);
+    expect(avisos(com, registrarDesfazer(com, { tipo: "exclusao", id: 60 }, []))).toEqual([
+      "Pebolim saiu do cronograma.",
+      "Pebolim voltou para o cronograma.",
+    ]);
+  });
+});
+
+// A marca do que a janela mostrou inclui todos os que estão do lado naquele dia, com a hora de
+// cada um. Sem isso, quem tenta de novo depois de uma resposta perdida grava dois.
+describe("a marca da confirmação inclui quem está do lado", () => {
+  const DATAS = [PRE, SEXTA, SABADO, DOMINGO];
+  const truco = doLado(61, "Truco", SABADO, "19:20", "19:40");
+  const maisTarde = { ...truco, fim: `${SABADO} 19:45:00` };
+  const choque = valido(
+    planejarInsercao(retiro(), DATAS, {
+      dia: SABADO,
+      nome: "Pebolim",
+      horaInicio: "18:50",
+      horaFim: "19:30",
+    }),
+  );
+  const exclusao = valido(planejarExclusao(retiro(), 35));
+
+  test("no choque: a de sempre sem ninguém do lado, e outra se alguém entra, sai ou muda de hora", () => {
+    const marca = (...conferidos: MomentoGravado[]) =>
+      assinaturaDaInsercao({ ...choque, conferidos });
+    expect(marca()).toBe(assinaturaDaInsercao(choque));
+    expect(new Set([marca(), marca(truco), marca(maisTarde)]).size).toBe(3);
+  });
+
+  test("no choque: as duas respostas gravam com a marca de agora, e perguntam de novo com outra", () => {
+    const comTruco = { ...choque, conferidos: [truco] };
+    const comOsDois = { ...choque, conferidos: [pebolim(), truco] };
+    const vista = assinaturaDaInsercao(comTruco);
+    for (const resposta of ["sequencia", "ao-mesmo-tempo"]) {
+      expect(decidirInsercao(comTruco, resposta, vista)).toBe("gravar");
+      expect(decidirInsercao(comOsDois, resposta, vista)).toBe("perguntar");
+      expect(decidirInsercao(choque, resposta, vista)).toBe("perguntar");
+    }
+    expect(decidirInsercao(comTruco, "outra", vista)).toBe("perguntar");
+  });
+
+  test("sem choque, a marca de um choque que já passou é recusada", () => {
+    const livre = valido(
+      planejarInsercao(retiro(), DATAS, {
+        dia: SABADO,
+        nome: "Pebolim",
+        horaInicio: "16:10",
+        horaFim: "16:20",
+      }),
+    );
+    expect(decidirInsercao(livre, null, null)).toBe("gravar");
+    expect(decidirInsercao(livre, "ao-mesmo-tempo", "[velha]")).toBe("recusar");
+  });
+
+  test("na exclusão: o mesmo, junto da conta das fotos à mão", () => {
+    const aMao = { fotos: 2, videos: 0, dias: ["Dia 2"] };
+    const comTruco = { ...exclusao, conferidos: [truco] };
+    const comTrucoMaisTarde = { ...exclusao, conferidos: [maisTarde] };
+    const marcas = [
+      assinaturaDaExclusao(exclusao),
+      assinaturaDaExclusao(comTruco),
+      assinaturaDaExclusao(comTrucoMaisTarde),
+      assinaturaDaExclusao(exclusao, aMao),
+      assinaturaDaExclusao(comTruco, aMao),
+    ];
+    expect(new Set(marcas).size).toBe(5);
+    expect(assinaturaDaExclusao({ ...exclusao, conferidos: [] })).toBe(marcas[0]);
+    expect(decidirExclusao(comTruco, marcas[4], aMao)).toBe("gravar");
+    expect(decidirExclusao(comTrucoMaisTarde, marcas[4], aMao)).toBe("recusar");
+    expect(decidirExclusao(exclusao, marcas[4], aMao)).toBe("recusar");
+  });
+
+  test("ao soltar: a hora e a escolha de quem está do lado contam", () => {
+    const marca = (...lado: MomentoGravado[]) => assinaturaDaOrdem([...retiro(), ...lado], 36);
+    const outro = { ...pebolim(), dia: DOMINGO };
+    expect(new Set([marca(), marca(truco), marca(maisTarde)]).size).toBe(3);
+    expect(marca(outro)).toBe(marca());
   });
 });

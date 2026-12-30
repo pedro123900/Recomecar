@@ -14,7 +14,7 @@ import { chaveOriginal } from "~/lib/chaves-r2";
 import { contextoCloudflare } from "~/lib/contexto";
 import { diasDoRetiro } from "~/lib/galeria";
 import { conferirEscolha, lugarDoRegistro, resolverLugar } from "~/lib/lugar";
-import type { EventoDia, JanelaMomento } from "~/lib/motor";
+import { COLUNAS_DA_JANELA, type EventoDia, type JanelaMomento } from "~/lib/motor";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
 import { ajusteDaFoto, tituloDaCamera } from "~/lib/relogio";
@@ -127,7 +127,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
 
     const lerCronograma = async () => {
       const { results: momentos } = await env.DB.prepare(
-        "SELECT id, nome, dia, inicio, fim FROM momentos WHERE retiro_id = ?",
+        `SELECT ${COLUNAS_DA_JANELA}, nome, dia FROM momentos WHERE retiro_id = ?`,
       )
         .bind(retiro.id)
         .all<JanelaMomento & { nome: string; dia: string }>();

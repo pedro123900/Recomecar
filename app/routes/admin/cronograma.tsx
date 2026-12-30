@@ -1,54 +1,91 @@
-import { useEffect, useRef, useState } from "react";
-import { Form, Link, data, useNavigation } from "react-router";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  data,
+  Link,
+  type ShouldRevalidateFunctionArgs,
+  useFetcher,
+  useLocation,
+  useNavigate,
+  useNavigation,
+} from "react-router";
 import type { Route } from "./+types/cronograma";
-import { Dialogo } from "~/componentes/dialogo";
+import { type Foto, pedeCalma, useArraste } from "~/componentes/cronograma-arraste";
+import { ColunaDoCronograma, ResumoDoDia } from "~/componentes/cronograma-coluna";
+import { DiaDoCronograma } from "~/componentes/cronograma-dia";
+import { JanelaDoCronograma } from "~/componentes/cronograma-janelas";
+import { LinkDeVoltar } from "~/componentes/link-de-voltar";
+import { rolagemAteOMeio } from "~/lib/abas-da-grade";
+import { queryDaTela } from "~/lib/abas-do-upload";
+import {
+  aoAbrir,
+  horaDoAparelho,
+  quantoRolar,
+  type Rolagem,
+} from "~/lib/agora-no-cronograma";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
-  assinaturaDaExclusao,
   assinaturaDaInsercao,
-  avisosEntreDias,
+  assinaturaDaOrdem,
   decidirExclusao,
   decidirInsercao,
   type Desfazer,
-  duracaoDaEdicao,
   ehHora,
   ERRO_CONFIRMACAO_VELHA,
   ERRO_DESFAZER,
+  ERRO_MOMENTO_SUMIU,
+  ERRO_ORDEM_VELHA,
+  horaDe,
   lerDesfazer,
-  lugarDaRecusa,
-  type LugarDoAviso,
-  lugarDoAviso,
-  lugarDoAvisoDesfeito,
+  type MomentoGravado,
   type MudancaHorario,
   planejarDesfazer,
-  planejarEdicao,
-  planejarExclusao,
-  planejarInsercao,
-  previaDoNovo,
-  type Recusa,
   registrarDesfazer,
   type ResumoCorrente,
+  type RetratoMomento,
   textoAvisoDaAcao,
-  textoAvisoDoDia,
-  textoAvisoEntreDias,
-  linhaFotosAMao,
-  textoExclusao,
-  textoModalChoque,
 } from "~/lib/corrente";
-import { calcularAvisos, listarDiasLogicos } from "~/lib/cronograma";
+import { listarDiasLogicos } from "~/lib/cronograma";
+import {
+  linhasDoDia,
+  linhasLevando,
+  type Quem,
+  turnoDaOrdem,
+} from "~/lib/dia-do-cronograma";
+import { levarOFoco } from "~/lib/foco";
+import { diasDoRetiro, nomePublicoDoDia } from "~/lib/galeria";
 import { agruparFotosAMao } from "~/lib/lugar";
+import {
+  edicaoNoDia,
+  exclusaoNoDia,
+  insercaoNoDia,
+  NINGUEM_ANDA,
+  ordemNoDia,
+  textosDoChoque,
+} from "~/lib/plano-do-dia";
+import { agoraEmBrasilia } from "~/lib/relogio";
+import { comPrazo, guardarLeituras, naoRespondeu } from "~/lib/resposta-do-site";
 import { aplicarRetag } from "~/lib/retag.server";
-import type { Momento, Retiro } from "~/lib/tipos";
+import {
+  acontecer,
+  type Cena,
+  type Evento,
+  FECHADA,
+  momentosNaTela,
+  type Passo,
+  type Resposta,
+  type Tela,
+} from "~/lib/tela-do-cronograma";
+import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
   return [{ title: "Cronograma | Grupo Recomeçar" }];
-}
-
-// Por padrão, uma ação recusada (resposta 400) não recarrega a lista. Aqui
-// precisa recarregar: quando a recusa é porque o cronograma mudou em outra
-// aba, a tela tem que passar a mostrar o cronograma de agora.
-export function shouldRevalidate() {
-  return true;
 }
 
 async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
@@ -63,11 +100,11 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
 async function carregarMomentos(
   db: D1Database,
   retiroId: number,
-): Promise<Momento[]> {
+): Promise<MomentoGravado[]> {
   const { results } = await db
     .prepare("SELECT * FROM momentos WHERE retiro_id = ? ORDER BY inicio, id")
     .bind(retiroId)
-    .all<Momento>();
+    .all<MomentoGravado>();
   return results;
 }
 
@@ -90,32 +127,45 @@ async function carregarFotosAMao(db: D1Database, retiroId: number) {
   return agruparFotosAMao(results);
 }
 
-export async function loader({ context, params, request }: Route.LoaderArgs) {
+// Os momentos vão todos, e não só os de um dia: a tela troca de dia sem pedir nada, e a
+// prévia de uma mudança precisa do dia seguinte.
+export async function loader({ context, params }: Route.LoaderArgs) {
   const db = context.get(contextoCloudflare).env.DB;
   const retiro = await carregarRetiro(db, params.edicao);
-  const momentos = await carregarMomentos(db, retiro.id);
-
-  const dias = listarDiasLogicos(retiro);
-  const url = new URL(request.url);
-  const diaParam = url.searchParams.get("dia");
-  const diaAtivo = diaParam && dias.includes(diaParam) ? diaParam : dias[0];
-  const doDia = momentos.filter((m) => m.dia === diaAtivo);
-  const avisos = [
-    ...calcularAvisos(doDia).map(textoAvisoDoDia),
-    ...avisosEntreDias(momentos, dias, diaAtivo).map(textoAvisoEntreDias),
-  ];
-  const aMao = await carregarFotosAMao(db, retiro.id);
-  return { retiro, dias, diaAtivo, doDia, avisos, aMao };
+  return {
+    titulo: retiro.titulo,
+    dias: diasDoRetiro(retiro),
+    momentos: await carregarMomentos(db, retiro.id),
+    aMao: await carregarFotosAMao(db, retiro.id),
+    // só para o primeiro desenho: depois vale a hora do aparelho
+    agora: agoraEmBrasilia(new Date()),
+  };
 }
 
-// Horários novos dos momentos que a corrente moveu, para o mesmo db.batch da
-// operação principal: ou grava tudo, ou não grava nada.
+const leituras = guardarLeituras<Awaited<ReturnType<typeof loader>>>();
+
+// Sem internet, a tela fica com a última leitura, em vez de dar lugar à página de erro.
+export function clientLoader({ params, serverLoader }: Route.ClientLoaderArgs) {
+  return leituras.ler(params.edicao, serverLoader);
+}
+// a leitura que veio com a página também fica guardada
+clientLoader.hydrate = true as const;
+
+// Por padrão, uma ação recusada (resposta 400) não recarrega a lista. Aqui precisa
+// recarregar: quando a recusa é porque o cronograma mudou em outra aba, a tela tem que
+// passar a mostrar o cronograma de agora. Só a troca de dia não lê nada.
+export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
+  return leituras.precisa(currentUrl, nextUrl);
+}
+
+// Horários novos dos momentos que a corrente moveu e dos que andam junto do lado, para o
+// mesmo db.batch da operação principal: ou grava tudo, ou não grava nada.
 function atualizarHorarios(
   db: D1Database,
   retiroId: number,
-  mudancas: MudancaHorario[],
+  { mudancas, junto }: { mudancas: MudancaHorario[]; junto: MudancaHorario[] },
 ) {
-  return mudancas.map((m) =>
+  return [...mudancas, ...junto].map((m) =>
     db
       .prepare(
         "UPDATE momentos SET inicio = ?, fim = ? WHERE id = ? AND retiro_id = ?",
@@ -124,49 +174,73 @@ function atualizarHorarios(
   );
 }
 
-// Resposta de uma ação gravada: o aviso, o lugar dele na tela e, dentro dele,
-// o desfazer (o retrato do dia antes e depois, que volta num campo escondido
-// do botão). Ação que não mudou nada não tem aviso nem desfazer.
-function respostaDaAcao(
-  desfazer: Desfazer | null,
-  resumo: ResumoCorrente,
-  lugar: LugarDoAviso,
+function inserirMomento(
+  db: D1Database,
+  retiroId: number,
+  dia: string,
+  m: Omit<RetratoMomento, "id">,
 ) {
-  return {
-    ok: true,
-    aviso: desfazer ? textoAvisoDaAcao(desfazer, resumo) : null,
-    desfazer: desfazer ? JSON.stringify(desfazer) : null,
-    lugarDoAviso: lugar,
-  };
+  return db
+    .prepare(
+      `INSERT INTO momentos (retiro_id, nome, dia, inicio, fim, musica, ao_mesmo_tempo,
+         recebe_fotos)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      retiroId,
+      m.nome,
+      dia,
+      m.inicio,
+      m.fim,
+      m.musica,
+      m.ao_mesmo_tempo,
+      m.recebe_fotos,
+    );
 }
 
-// Onde a tela mostra a recusa: "topo", "novo" (o formulário "Novo momento")
-// ou o id da linha. Decidido pelo tipo da recusa, nunca pelo texto.
-type LugarDaRecusa = ReturnType<typeof lugarDaRecusa>;
-
-function respostaDeRecusa(erro: string, lugar: LugarDaRecusa) {
-  return data({ erro, lugar }, { status: 400 });
-}
-
-// As contas são todas de corrente.ts: aqui só se lê, chama o plano, grava num
-// db.batch e roda o re-tag.
+// As contas são todas de corrente.ts e de plano-do-dia.ts: aqui só se lê, chama o plano,
+// grava num db.batch e roda o re-tag. Toda resposta traz o cronograma de agora, porque a leitura
+// que vem depois pode falhar, e a lista não pode ficar com a hora velha.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const db = context.get(contextoCloudflare).env.DB;
   const retiro = await carregarRetiro(db, params.edicao);
 
   const form = await request.formData();
-  const bruto = form.get("intent");
-  const intent = typeof bruto === "string" ? bruto : null;
-  const idDoForm = Number(form.get("id"));
-  const recusada = (recusa: Pick<Recusa, "erro" | "tipo">) =>
-    respostaDeRecusa(recusa.erro, lugarDaRecusa(intent, idDoForm, recusa.tipo));
+  const texto = (campo: string): string | null => {
+    const valor = form.get(campo);
+    return typeof valor === "string" ? valor : null;
+  };
+  const intent = texto("intent");
+  const id = Number(texto("id"));
 
-  try {
+  const cronogramaDeAgora = async () => ({
+    momentos: await carregarMomentos(db, retiro.id),
+    aMao: await carregarFotosAMao(db, retiro.id),
+  });
+  const recusada = async (erro: string) =>
+    data<Resposta>(
+      { tipo: "recusa", erro, ...(await cronogramaDeAgora()) },
+      { status: 400 },
+    );
+  // O desfazer é o retrato do dia antes e depois, que a tela manda de volta. Ação que
+  // não mudou nada não tem aviso nem desfazer.
+  const gravada = async (
+    desfazer: Desfazer | null,
+    resumo: ResumoCorrente,
+    adicionado: number | null = null,
+  ): Promise<Resposta> => ({
+    tipo: "gravou",
+    aviso: desfazer ? textoAvisoDaAcao(desfazer, resumo) : null,
+    desfazer: desfazer ? JSON.stringify(desfazer) : null,
+    adicionado,
+    ...(await cronogramaDeAgora()),
+  });
+
+  const responder = async () => {
     const momentos = await carregarMomentos(db, retiro.id);
 
     if (intent === "desfazer") {
-      const texto = form.get("desfazer");
-      const lido = lerDesfazer(typeof texto === "string" ? texto : null);
+      const lido = lerDesfazer(texto("desfazer"));
       // Desfazer a criação de um momento que já recebeu foto à mão é recusado,
       // apontando o "Excluir" (Pedro, 19/12/2026): a mesma contagem que a
       // confirmação de exclusão usa.
@@ -180,9 +254,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         lido,
         aMaoDoCriado,
       );
-      if (!plano.ok) return recusada(plano);
-      // planejarDesfazer já recusa o desfazer nulo; aqui é só para o tipo
-      if (lido === null) return recusada({ erro: ERRO_DESFAZER, tipo: "desfazer" });
+      if (!plano.ok) return recusada(plano.erro);
       await db.batch([
         ...(plano.excluir === null
           ? []
@@ -193,602 +265,535 @@ export async function action({ request, context, params }: Route.ActionArgs) {
             ]),
         ...(plano.inserir === null
           ? []
-          : [
-              db
-                .prepare(
-                  `INSERT INTO momentos (retiro_id, nome, dia, inicio, fim, musica)
-                   VALUES (?, ?, ?, ?, ?, ?)`,
-                )
-                .bind(
-                  retiro.id,
-                  plano.inserir.nome,
-                  plano.dia,
-                  plano.inserir.inicio,
-                  plano.inserir.fim,
-                  plano.inserir.musica,
-                ),
-            ]),
+          : [inserirMomento(db, retiro.id, plano.dia, plano.inserir)]),
         ...plano.atualizar.map((x) =>
           db
             .prepare(
-              `UPDATE momentos SET nome = ?, inicio = ?, fim = ?, musica = ?
+              `UPDATE momentos SET nome = ?, inicio = ?, fim = ?, musica = ?,
+                 ao_mesmo_tempo = ?, recebe_fotos = ?
                WHERE id = ? AND retiro_id = ?`,
             )
-            .bind(x.nome, x.inicio, x.fim, x.musica, x.id, retiro.id),
+            .bind(
+              x.nome,
+              x.inicio,
+              x.fim,
+              x.musica,
+              x.ao_mesmo_tempo,
+              x.recebe_fotos,
+              x.id,
+              retiro.id,
+            ),
         ),
       ]);
       await aplicarRetag(db, retiro.id);
       // sem desfazer na resposta: não há refazer
-      return {
-        ok: true,
+      const volta: Resposta = {
+        tipo: "gravou",
         aviso: plano.aviso,
         desfazer: null,
-        lugarDoAviso: lugarDoAvisoDesfeito(lido),
+        adicionado: null,
+        ...(await cronogramaDeAgora()),
       };
+      return volta;
     }
 
     if (intent === "excluir") {
-      const id = idDoForm;
-      const plano = planejarExclusao(momentos, id);
-      if (!plano.ok) return recusada(plano);
+      const plano = exclusaoNoDia(momentos, id);
+      if (!plano.ok) return recusada(plano.erro);
       // Só exclui o plano que a confirmação mostrou, com as fotos à mão que
       // ela contou.
-      const previaVista = form.get("previa");
       const aMao = (await carregarFotosAMao(db, retiro.id))[id] ?? null;
-      const decisao = decidirExclusao(
-        plano,
-        typeof previaVista === "string" ? previaVista : null,
-        aMao,
-      );
-      if (decisao === "recusar") {
-        return recusada({
-          erro: ERRO_CONFIRMACAO_VELHA,
-          tipo: "confirmacao-velha",
-        });
+      if (decidirExclusao(plano, texto("previa"), aMao) === "recusar") {
+        return recusada(ERRO_CONFIRMACAO_VELHA);
       }
       await db.batch([
         db
           .prepare("DELETE FROM momentos WHERE id = ? AND retiro_id = ?")
           .bind(id, retiro.id),
-        ...atualizarHorarios(db, retiro.id, plano.mudancas),
+        ...atualizarHorarios(db, retiro.id, plano),
+        ...plano.viramFila.map((entra) =>
+          db
+            .prepare(
+              `UPDATE momentos SET ao_mesmo_tempo = 0, recebe_fotos = 1
+               WHERE id = ? AND retiro_id = ?`,
+            )
+            .bind(entra, retiro.id),
+        ),
       ]);
       await aplicarRetag(db, retiro.id);
-      return respostaDaAcao(
+      return gravada(
         registrarDesfazer(momentos, { tipo: "exclusao", id }, plano.mudancas),
         plano.resumo,
-        lugarDoAviso(intent, id, momentos),
       );
     }
 
-    const dia = String(form.get("dia") ?? "");
-    const nome = String(form.get("nome") ?? "").trim();
-    const horaInicio = String(form.get("hora_inicio") ?? "");
-    const horaFim = String(form.get("hora_fim") ?? "");
-    const musicaBruta = String(form.get("musica") ?? "").trim();
-    const musica = musicaBruta === "" ? null : musicaBruta;
+    if (intent === "ordenar") {
+      // Soltar já é a confirmação: só grava por cima do dia que a lista mostrava.
+      if (texto("previa") !== assinaturaDaOrdem(momentos, id)) {
+        return recusada(ERRO_ORDEM_VELHA);
+      }
+      const vizinho = texto("depois_de");
+      const plano = ordemNoDia(momentos, {
+        id,
+        depoisDe: vizinho === "" ? null : Number(vizinho),
+      });
+      if (!plano.ok) return recusada(plano.erro);
+      // no mesmo lugar não há o que gravar, e o D1 recusa um batch vazio
+      if (plano.mudancas.length > 0) {
+        await db.batch(atualizarHorarios(db, retiro.id, plano));
+        await aplicarRetag(db, retiro.id);
+      }
+      return gravada(
+        registrarDesfazer(momentos, { tipo: "ordem", id }, plano.mudancas),
+        plano.resumo,
+      );
+    }
+
+    if (intent !== "editar" && intent !== "adicionar") {
+      return recusada("Ação desconhecida.");
+    }
+
+    // Na edição, o campo que não veio é o que a pessoa não mexeu, e vale o que está no
+    // banco: hora velha nunca é regravada.
+    const era = intent === "editar" ? momentos.find((m) => m.id === id) : undefined;
+    if (intent === "editar" && era === undefined) return recusada(ERRO_MOMENTO_SUMIU);
+    const nome = (texto("nome") ?? era?.nome ?? "").trim();
+    const horaInicio = texto("hora_inicio") ?? (era ? horaDe(era.inicio) : "");
+    const horaFim = texto("hora_fim") ?? (era ? horaDe(era.fim) : "");
+    const musica = (texto("musica") ?? era?.musica ?? "").trim() || null;
+    const lida = texto("recebe_fotos");
+    const escolha = lida === "0" ? 0 : lida === "1" ? 1 : null;
     if (!nome || !ehHora(horaInicio) || !ehHora(horaFim)) {
-      return recusada({
-        erro: "Nada foi salvo. Preencha nome, hora de início e hora de fim (HH:MM).",
-        tipo: "formulario",
-      });
-    }
-
-    if (intent === "adicionar") {
-      const plano = planejarInsercao(momentos, listarDiasLogicos(retiro), {
-        dia,
-        nome,
-        horaInicio,
-        horaFim,
-      });
-      if (!plano.ok) return recusada(plano);
-
-      const resposta = form.get("resposta");
-      const previaVista = form.get("previa");
-      const decisao = decidirInsercao(
-        plano,
-        typeof resposta === "string" ? resposta : null,
-        typeof previaVista === "string" ? previaVista : null,
+      return recusada(
+        "Nada foi salvo. Preencha nome, hora de início e hora de fim (HH:MM).",
       );
-      if (decisao === "recusar") {
-        return recusada({
-          erro: ERRO_CONFIRMACAO_VELHA,
-          tipo: "confirmacao-velha",
-        });
-      }
-      if (decisao === "perguntar" && plano.previa) {
-        // Nada é gravado: a tela abre o modal com o que vai mudar.
-        return {
-          choque: {
-            ...textoModalChoque(plano.previa),
-            previa: assinaturaDaInsercao(plano),
-            valores: { dia, nome, horaInicio, horaFim, musica: musicaBruta },
-          },
-        };
-      }
-
-      const resultados = await db.batch([
-        db
-          .prepare(
-            `INSERT INTO momentos (retiro_id, nome, dia, inicio, fim, musica)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .bind(retiro.id, nome, dia, plano.inicio, plano.fim, musica),
-        ...atualizarHorarios(db, retiro.id, plano.mudancas),
-      ]);
-      await aplicarRetag(db, retiro.id);
-      const adicionado = resultados[0].meta.last_row_id;
-      return {
-        ...respostaDaAcao(
-          registrarDesfazer(
-            momentos,
-            {
-              tipo: "insercao",
-              id: adicionado,
-              dia,
-              nome,
-              musica,
-              inicio: plano.inicio,
-              fim: plano.fim,
-            },
-            plano.mudancas,
-          ),
-          plano.resumo,
-          lugarDoAviso(intent, adicionado, momentos),
-        ),
-        // muda a cada inclusão: é o que faz o formulário "Novo momento" limpar
-        adicionado,
-      };
     }
 
-    if (intent === "editar") {
-      const id = idDoForm;
-      const plano = planejarEdicao(momentos, { id, horaInicio, horaFim });
-      if (!plano.ok) return recusada(plano);
+    if (era !== undefined) {
+      const plano = edicaoNoDia(momentos, { id, nome, horaInicio, horaFim });
+      if (!plano.ok) return recusada(plano.erro);
+      const { inicio, fim } = plano;
+      // quem está na fila recebe sempre, e não tem o que escolher
+      const recebe = (era.ao_mesmo_tempo === 1 ? escolha : null) ?? era.recebe_fotos;
       await db.batch([
         db
           .prepare(
-            `UPDATE momentos SET nome = ?, inicio = ?, fim = ?, musica = ?
+            `UPDATE momentos SET nome = ?, inicio = ?, fim = ?, musica = ?, recebe_fotos = ?
              WHERE id = ? AND retiro_id = ?`,
           )
-          .bind(nome, plano.inicio, plano.fim, musica, id, retiro.id),
-        ...atualizarHorarios(db, retiro.id, plano.mudancas),
+          .bind(nome, inicio, fim, musica, recebe, id, retiro.id),
+        ...atualizarHorarios(db, retiro.id, plano),
       ]);
       await aplicarRetag(db, retiro.id);
-      return respostaDaAcao(
-        registrarDesfazer(
-          momentos,
-          {
-            tipo: "edicao",
-            id,
-            nome,
-            musica,
-            inicio: plano.inicio,
-            fim: plano.fim,
-          },
-          plano.mudancas,
-        ),
+      const ficou = { ...era, nome, musica, inicio, fim, recebe_fotos: recebe };
+      return gravada(
+        registrarDesfazer(momentos, { tipo: "edicao", ...ficou }, plano.mudancas),
         plano.resumo,
-        lugarDoAviso(intent, id, momentos),
       );
     }
 
-    return respostaDeRecusa("Ação desconhecida.", "topo");
+    const dia = texto("dia") ?? "";
+    const plano = insercaoNoDia(momentos, listarDiasLogicos(retiro), {
+      dia,
+      nome,
+      horaInicio,
+      horaFim,
+    });
+    if (!plano.ok) return recusada(plano.erro);
+    const resposta = texto("resposta");
+    const decisao = decidirInsercao(plano, resposta, texto("previa"));
+    if (decisao === "recusar") return recusada(ERRO_CONFIRMACAO_VELHA);
+    // do lado só fica quem cai no horário de alguém da fila
+    const doLado = plano.choque && resposta === "ao-mesmo-tempo";
+    const faltaDizer = doLado && escolha === null;
+    if (plano.previa && (decisao === "perguntar" || faltaDizer)) {
+      // Nada é gravado: a tela abre a janela com o que vai mudar.
+      const pergunta: Resposta = {
+        tipo: "choque",
+        choque: {
+          textos: textosDoChoque(plano.previa, plano.junto),
+          previa: assinaturaDaInsercao(plano),
+        },
+        ...(await cronogramaDeAgora()),
+      };
+      return pergunta;
+    }
+
+    // do lado, a fila fica como estava
+    const muda = doLado ? NINGUEM_ANDA : plano;
+    const { inicio, fim } = plano;
+    const novo: Omit<RetratoMomento, "id"> = {
+      nome,
+      musica,
+      inicio,
+      fim,
+      ao_mesmo_tempo: doLado ? 1 : 0,
+      recebe_fotos: doLado && escolha === 0 ? 0 : 1,
+    };
+    const resultados = await db.batch([
+      inserirMomento(db, retiro.id, dia, novo),
+      ...atualizarHorarios(db, retiro.id, muda),
+    ]);
+    await aplicarRetag(db, retiro.id);
+    const adicionado = resultados[0].meta.last_row_id;
+    const insercao = { tipo: "insercao" as const, dia, id: adicionado, ...novo };
+    return gravada(
+      registrarDesfazer(momentos, insercao, muda.mudancas),
+      muda.resumo,
+      adicionado,
+    );
+  };
+
+  try {
+    // o await fica aqui, e não em cada return: sem ele, a leitura que falha depois de
+    // gravar passaria por fora do catch
+    return await responder();
   } catch (e) {
-    return respostaDeRecusa(`Erro do banco: ${String(e)}`, "topo");
+    const recusa: Resposta = {
+      tipo: "recusa",
+      erro: `Erro do banco: ${String(e)}`,
+      momentos: null,
+      aMao: null,
+    };
+    return data(recusa, { status: 400 });
   }
 }
 
-// Os envios não voltam ao topo (preventScrollReset), e a tela só rola o
-// necessário para a mensagem aparecer, se ela tiver ficado fora da área
-// visível. Rola só com a navegação terminada: a resposta da ação chega antes
-// da lista recarregada, e uma linha que entra depois empurraria a mensagem
-// para fora da tela. Cada resposta é um objeto novo, então a mesma mensagem
-// enviada de novo rola outra vez.
-function useMostrarQuandoPronto<T extends HTMLElement>(resposta: unknown) {
-  const ref = useRef<T>(null);
-  const pronto = useNavigation().state === "idle";
+// O site que não responde em 20 segundos, ou que a rede não alcança, vira uma resposta
+// como as outras: a tela diz isso no pé, e o que foi digitado fica.
+export async function clientAction({
+  params,
+  serverAction,
+}: Route.ClientActionArgs): Promise<Resposta> {
+  try {
+    const resposta: Resposta = await comPrazo(serverAction());
+    // na recusa por erro do banco, o cronograma não veio
+    const { momentos, aMao } = { momentos: null, aMao: null, ...resposta };
+    if (momentos !== null && aMao !== null) {
+      leituras.trocar(params.edicao, { momentos, aMao });
+    }
+    return resposta;
+  } catch (erro) {
+    if (!naoRespondeu(erro)) throw erro;
+    return { tipo: "sem-resposta" };
+  }
+}
+
+export default function AdminCronograma({ loaderData, params }: Route.ComponentProps) {
+  // outra edição é outra tela: nada do que estava aberto serve nela
+  return <Cronograma key={params.edicao} lido={loaderData} />;
+}
+
+type Lido = Route.ComponentProps["loaderData"];
+type Momentos = Pick<Lido, "momentos" | "aMao">;
+
+const LARGO = "(min-width: 1024px)";
+
+// A hora do aparelho, de minuto em minuto. No servidor e no primeiro desenho do navegador
+// vale a que veio com a página: os dois têm que desenhar a mesma coisa.
+const minutoDoAparelho = () => `${horaDoAparelho(new Date()).slice(0, 16)}:00`;
+
+function acompanharORelogio(avisar: () => void) {
+  const relogio = setInterval(avisar, 5_000);
+  document.addEventListener("visibilitychange", avisar);
+  return () => {
+    clearInterval(relogio);
+    document.removeEventListener("visibilitychange", avisar);
+  };
+}
+
+// Quem decide é tela-do-cronograma.ts. Aqui se guarda o estado e se cumpre o que ela
+// devolve: mandar o pedido, trocar o dia no endereço, levar o foco e rolar a página.
+function Cronograma({ lido }: { lido: Lido }) {
+  const { titulo, dias } = lido;
+  const fetcher = useFetcher<typeof clientAction>();
+  const navegar = useNavigate();
+  const pedido = queryDaTela(useLocation(), useNavigation().location).get("dia");
+  const relogio = useSyncExternalStore(
+    acompanharORelogio,
+    minutoDoAparelho,
+    () => lido.agora,
+  );
+
+  // Os momentos são os da última leitura ou os da última resposta, o que chegou depois.
+  const [estado, setEstado] = useState<{ tela: Tela } & Momentos>(() => ({
+    tela: FECHADA,
+    momentos: lido.momentos,
+    aMao: lido.aMao,
+  }));
+  // A cópia que vale entre um gesto e outro: o segundo clique pode chegar antes de a tela
+  // ser desenhada de novo.
+  const vale = useRef(estado);
+
+  // O dia em que a tela abriu, para o endereço que não diz nenhum. Não troca sozinho na
+  // virada da meia-noite.
+  const [abertura, setAbertura] = useState(() => ({
+    dia: aoAbrir(null, dias, lido.momentos, lido.agora).dia.data,
+  }));
+  const dia =
+    dias.find((d) => d.data === pedido) ??
+    dias.find((d) => d.data === abertura.dia) ??
+    dias[0];
+
+  const { tela, momentos, aMao } = estado;
+  const naMao = tela.levando !== null;
+  // o que se desenha é igual no celular: quem troca é o CSS
+  const cena: Cena = {
+    dias,
+    dia,
+    momentos: momentosNaTela(tela, momentos),
+    aMao,
+    cel: false,
+  };
+  // Com o cartão na mão, a lista já foi medida: a marca de agora espera para trocar de linha.
+  const [agora, setAgora] = useState(relogio);
+  if (agora !== relogio && !naMao) setAgora(relogio);
+  const linhas = linhasDoDia({ ...cena, aberto: tela.aberto, agora });
+
+  const pagina = useRef<HTMLElement>(null);
+  const abas = useRef<HTMLElement>(null);
+  const coluna = useRef<HTMLElement>(null);
+  const tituloDaColuna = useRef<HTMLHeadingElement>(null);
+  const nome = useRef<HTMLTextAreaElement>(null);
+  const novo = useRef<HTMLButtonElement>(null);
+  const pe = useRef<HTMLDivElement>(null);
+
+  // o que falta cumprir depois do próximo desenho
+  const falta = useRef<{
+    foco?: Passo["foco"];
+    // quem tinha o foco antes dele
+    comFoco?: Element | null;
+    mostrar?: { quem: Quem; onde: Rolagem; suave?: true };
+    ficarEm?: number;
+    // de onde cada linha sai, e quem vai por cima
+    desliza?: Foto;
+  }>({});
+
+  const estreita = () => !matchMedia(LARGO).matches;
+  const alturaDaBarra = () => (estreita() ? (coluna.current?.offsetHeight ?? 0) : 0);
+  const { camada, movimento, gestos } = useArraste({
+    pagina,
+    naMao,
+    lerTela: () => vale.current.tela,
+    passar,
+    estreita,
+    barra: alturaDaBarra,
+    turnoDe: (ordem) => turnoDaOrdem(dia, vale.current.momentos, ordem),
+  });
+
+  const linhaDe = (qual: Quem | "vago" | "problema") =>
+    pagina.current?.querySelector<HTMLElement>(`[data-linha="${qual}"]`) ?? null;
+
+  function rolarAte(linha: HTMLElement, onde: Rolagem, suave = false) {
+    const { top: topo, bottom: base } = linha.getBoundingClientRect();
+    const janela = { altura: innerHeight, pe: alturaDaBarra() };
+    const top = quantoRolar({ topo, base }, janela, onde);
+    scrollBy({ top, behavior: suave && !pedeCalma() ? "smooth" : "auto" });
+  }
+
+  // O navegador rola a página até quem recebe o foco. Aqui quem decide se ela rola é a
+  // tela, então ela volta para onde estava.
+  function focar(alvo: HTMLElement | null) {
+    if (alvo === null) return;
+    const { scrollX, scrollY } = window;
+    levarOFoco(alvo);
+    scrollTo(scrollX, scrollY);
+  }
+
+  // A linha que muda de turno é outra no documento, e a alça dela perde o foco. Os campos
+  // de um momento fecham quando a pessoa arrasta outro.
+  function devolverOFoco(tinha: Element) {
+    const id = tinha.closest<HTMLElement>("[data-momento]")?.dataset.momento;
+    const alca = `[data-momento="${id}"] > .alca`;
+    focar(pagina.current!.querySelector<HTMLElement>(alca) ?? novo.current);
+  }
+
+  useLayoutEffect(() => {
+    // este desenho é de antes do último gesto, e o dele ainda vem
+    if (estado !== vale.current) return;
+    const { foco, comFoco, mostrar, ficarEm, desliza } = falta.current;
+    falta.current = {};
+    // daqui em diante se mede a lista, que precisa estar parada no lugar
+    if (desliza) movimento.current!.limpar();
+    if (ficarEm !== undefined) scrollTo(scrollX, ficarEm);
+    if (foco === "nome") {
+      focar(nome.current);
+      const fim = nome.current?.value.length ?? 0;
+      nome.current?.setSelectionRange(fim, fim);
+    } else if (foco === "titulo") {
+      focar(tituloDaColuna.current);
+    } else if (foco !== undefined) {
+      focar(foco === "novo" ? novo.current : linhaDe(foco));
+    } else if (comFoco && !comFoco.isConnected) {
+      devolverOFoco(comFoco);
+    }
+    const linha = mostrar && linhaDe(mostrar.quem);
+    if (linha) rolarAte(linha, mostrar.onde, mostrar.suave);
+    if (desliza) movimento.current!.deslizar(desliza);
+    else movimento.current?.conferir();
+  });
+
+  function passar(evento: Evento, novos?: Momentos) {
+    const { tela, momentos, aMao } = { ...vale.current, ...novos };
+    const cel = estreita();
+    const passo = acontecer(tela, evento, { dias, dia, momentos, aMao, cel });
+    vale.current = { tela: passo.tela, momentos, aMao };
+    setEstado(vale.current);
+    falta.current.comFoco = document.activeElement;
+    if (passo.foco !== undefined) falta.current.foco = passo.foco;
+    if (passo.mostrar) falta.current.mostrar = passo.mostrar;
+    if (passo.desliza !== undefined) {
+      falta.current.desliza = movimento.current!.fotografar(passo.desliza);
+    }
+    if (passo.pedido) fetcher.submit(passo.pedido, { method: "post" });
+    if (passo.irPara) {
+      navegar(`?dia=${passo.irPara}`, { replace: true, preventScrollReset: true });
+    }
+  }
+
+  // Quem abriu durante o retiro vai para o dia de hoje, no momento de agora, pela hora do
+  // aparelho. O roteador leva a página ao alto quando termina de abrir, e com o clientLoader
+  // isso só acontece quando a leitura dele chega. Por isso a tela espera por ela, e rola no
+  // desenho seguinte: este efeito fica depois do de cima. Quem não vai a lugar nenhum
+  // continua onde estava, porque pode ter rolado antes de o JavaScript chegar.
+  const [veioComAPagina] = useState(() => !leituras.guardou(lido));
+  const abriu = useRef(false);
+  useLayoutEffect(() => {
+    if (abriu.current || !leituras.guardou(lido)) return;
+    abriu.current = true;
+    const { dia, rolarAte } = aoAbrir(
+      pedido,
+      dias,
+      lido.momentos,
+      horaDoAparelho(new Date()),
+    );
+    if (rolarAte !== null) falta.current.mostrar = { quem: rolarAte, onde: "agora" };
+    else if (veioComAPagina) falta.current.ficarEm = scrollY;
+    setAbertura({ dia: dia.data });
+  }, [lido]);
+
+  // Num celular estreito as abas não cabem, e a linha delas rola de lado até a ligada.
+  useLayoutEffect(() => {
+    const linha = abas.current!;
+    const ligada = linha.querySelector<HTMLElement>("[aria-current]")!;
+    linha.scrollLeft = rolagemAteOMeio(
+      { inicio: ligada.offsetLeft, largura: ligada.offsetWidth },
+      { largura: linha.clientWidth, conteudo: linha.scrollWidth },
+    );
+  }, [dia.data]);
+
+  // A resposta vem antes da leitura: as duas podem chegar no mesmo desenho, e o clique que
+  // esperava a resposta não pode se perder.
+  const respondida = useRef(fetcher.data);
   useEffect(() => {
-    if (pronto) ref.current?.scrollIntoView({ block: "nearest" });
-  }, [resposta, pronto]);
-  return ref;
-}
+    const resposta = fetcher.data;
+    if (resposta === undefined || resposta === respondida.current) return;
+    respondida.current = resposta;
+    const { momentos, aMao } = { momentos: null, aMao: null, ...resposta };
+    const novos = momentos !== null && aMao !== null ? { momentos, aMao } : undefined;
+    passar({ tipo: "respondeu", resposta }, novos);
+  }, [fetcher.data]);
 
-// A recusa aparece onde a pessoa está olhando (Pedro, 19/12/2026): logo
-// abaixo da linha ou do formulário que a causou.
-function MensagemDeRecusa({ recusa }: { recusa: { erro: string } }) {
-  const ref = useMostrarQuandoPronto<HTMLParagraphElement>(recusa);
-  return (
-    <p role="alert" ref={ref}>
-      {recusa.erro}
-    </p>
-  );
-}
+  const lidos = useRef(lido.momentos);
+  useEffect(() => {
+    // com o cartão na mão, a lista não muda embaixo: a leitura entra quando ele sair
+    if (naMao || lido.momentos === lidos.current) return;
+    lidos.current = lido.momentos;
+    passar({ tipo: "leu" }, { momentos: lido.momentos, aMao: lido.aMao });
+  }, [lido.momentos, lido.aMao, naMao]);
 
-// O aviso de uma ação salva, com o botão "Desfazer", aparece com quem o
-// causou (Pedro, 19/12/2026), como as recusas. A tela rola só o necessário
-// para a frase e o botão aparecerem juntos. O desfazer vale para a última
-// ação salva e mora no aviso: some junto com ele (troca de aba, recarregar,
-// outra ação).
-function AvisoDaAcao({
-  resposta,
-}: {
-  resposta: { aviso: string | null; desfazer: string | null };
-}) {
-  const ref = useMostrarQuandoPronto<HTMLDivElement>(resposta);
-  const { aviso, desfazer } = resposta;
-  return (
-    <div role="status" ref={ref}>
-      {aviso && <p>{aviso}</p>}
-      {desfazer && (
-        <Form method="post" preventScrollReset>
-          <input type="hidden" name="intent" value="desfazer" />
-          <input type="hidden" name="desfazer" value={desfazer} />
-          <button type="submit">Desfazer</button>
-        </Form>
-      )}
-    </div>
-  );
-}
+  const aoTeclar = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "Escape" && !e.isComposing) passar({ tipo: "saiu" });
+  });
+  useEffect(() => {
+    const ouvir = (e: KeyboardEvent) => aoTeclar(e);
+    addEventListener("keydown", ouvir);
+    return () => removeEventListener("keydown", ouvir);
+  }, []);
 
-type RespostaDaAcao = { aviso: string | null; desfazer: string | null };
+  // O que cobre o fim da janela tem altura que varia: o pé da coluna e, no celular, a
+  // barra inteira. O CSS precisa das duas.
+  useEffect(() => {
+    const medir = () => {
+      const { style } = pagina.current!;
+      style.setProperty("--pe", `${pe.current?.offsetHeight ?? 0}px`);
+      style.setProperty("--barra", `${coluna.current?.offsetHeight ?? 0}px`);
+      // a frase que entra no pé não pode cobrir o campo em que a pessoa está
+      const campo = document.activeElement?.closest(".lado-alto :is(input, textarea, button)");
+      campo?.scrollIntoView({ block: "nearest" });
+    };
+    // no quadro seguinte: mudar alturas aqui dentro chamaria o observador de novo
+    let quadro = 0;
+    const observador = new ResizeObserver(() => {
+      cancelAnimationFrame(quadro);
+      quadro = requestAnimationFrame(medir);
+    });
+    observador.observe(pe.current!);
+    observador.observe(coluna.current!);
+    return () => {
+      cancelAnimationFrame(quadro);
+      observador.disconnect();
+    };
+  }, []);
 
-function LinhaMomento({
-  momento,
-  recusa,
-  avisoAqui,
-  aoExcluir,
-}: {
-  momento: Momento;
-  // a recusa do último envio desta linha, mostrada logo abaixo dela
-  recusa: { erro: string } | null;
-  // o aviso da edição desta linha, mostrado logo abaixo dela
-  avisoAqui: RespostaDaAcao | null;
-  // true quando a confirmação abriu
-  aoExcluir: () => boolean;
-}) {
-  const [horaInicio, setHoraInicio] = useState(momento.inicio.slice(11, 16));
-  const [horaFim, setHoraFim] = useState(momento.fim.slice(11, 16));
-  const duracao = duracaoDaEdicao(momento, horaInicio, horaFim);
+  const irAte = (qual: "vago" | "problema") => {
+    const linha = linhaDe(qual);
+    if (linha === null) return;
+    focar(linha);
+    rolarAte(linha, "link", true);
+  };
 
   return (
-    <tr>
-      <td>
-        <Form method="post" preventScrollReset style={{ display: "inline" }}>
-          <input type="hidden" name="intent" value="editar" />
-          <input type="hidden" name="id" value={momento.id} />
-          <input type="hidden" name="dia" value={momento.dia} />
-          <input
-            name="nome"
-            aria-label="Nome"
-            defaultValue={momento.nome}
-            required
-          />
-          <input
-            name="hora_inicio"
-            aria-label="Início"
-            type="time"
-            required
-            value={horaInicio}
-            onChange={(e) => setHoraInicio(e.target.value)}
-          />
-          <input
-            name="hora_fim"
-            aria-label="Fim"
-            type="time"
-            required
-            value={horaFim}
-            onChange={(e) => setHoraFim(e.target.value)}
-          />
-          <output>{duracao && `Duração: ${duracao}`}</output>{" "}
-          <input
-            name="musica"
-            aria-label="Música"
-            defaultValue={momento.musica ?? ""}
-          />
-          <button type="submit">Salvar</button>
-        </Form>{" "}
-        {/* A confirmação mostra antes o que a exclusão muda, e é ela que
-            exclui. Este formulário só chega ao servidor quando não há o que
-            confirmar: se a exclusão seria recusada, a recusa vem de lá; sem
-            JavaScript, o envio vai sem a marca da confirmação e nada é
-            gravado. */}
-        <Form
-          method="post"
-          preventScrollReset
-          style={{ display: "inline" }}
-          onSubmit={(e) => {
-            if (aoExcluir()) e.preventDefault();
-          }}
-        >
-          <input type="hidden" name="intent" value="excluir" />
-          <input type="hidden" name="id" value={momento.id} />
-          <button type="submit">Excluir</button>
-        </Form>
-        <br />
-        <small>
-          {momento.inicio} → {momento.fim}
-        </small>
-        {recusa && <MensagemDeRecusa recusa={recusa} />}
-        {avisoAqui && <AvisoDaAcao resposta={avisoAqui} />}
-      </td>
-    </tr>
-  );
-}
-
-function FormNovoMomento({
-  dia,
-  doDia,
-  recusa,
-}: {
-  dia: string;
-  doDia: Momento[];
-  // a recusa do último envio deste formulário, mostrada logo abaixo dele
-  recusa: { erro: string } | null;
-}) {
-  const [horaInicio, setHoraInicio] = useState("");
-  const [horaFim, setHoraFim] = useState("");
-  const previa = previaDoNovo(dia, doDia, horaInicio, horaFim);
-
-  return (
-    <Form method="post" preventScrollReset>
-      <input type="hidden" name="intent" value="adicionar" />
-      <input type="hidden" name="dia" value={dia} />
-      <p>
-        <label>
-          Nome <input name="nome" required />
-        </label>{" "}
-        <label>
-          Início{" "}
-          <input
-            name="hora_inicio"
-            type="time"
-            required
-            value={horaInicio}
-            onChange={(e) => setHoraInicio(e.target.value)}
-          />
-        </label>{" "}
-        <label>
-          Fim{" "}
-          <input
-            name="hora_fim"
-            type="time"
-            required
-            value={horaFim}
-            onChange={(e) => setHoraFim(e.target.value)}
-          />
-        </label>{" "}
-        <label>
-          Música <input name="musica" />
-        </label>{" "}
-        <button type="submit">Adicionar</button>
-      </p>
-      <p>
-        <output>
-          {previa.duracao && `Duração: ${previa.duracao}`}
-          {previa.duracao && previa.madrugada && " "}
-          {previa.madrugada}
-        </output>
-      </p>
-      {recusa && <MensagemDeRecusa recusa={recusa} />}
-    </Form>
-  );
-}
-
-export default function AdminCronograma({
-  loaderData,
-  actionData,
-}: Route.ComponentProps) {
-  const { retiro, dias, diaAtivo, doDia, avisos, aMao } = loaderData;
-  const recusa = actionData && "erro" in actionData ? actionData : null;
-  // Recusa de uma linha que não está nesta aba (o cronograma mudou em outra
-  // aba) não tem onde aparecer embaixo: vai para o topo.
-  const lugar =
-    recusa === null
-      ? null
-      : typeof recusa.lugar === "number" &&
-          !doDia.some((m) => m.id === recusa.lugar)
-        ? "topo"
-        : recusa.lugar;
-  // A resposta de uma ação salva que tem o que contar, e onde ela aparece. O
-  // lugar que não está nesta aba (o cronograma mudou em outra aba) vira topo.
-  const resposta =
-    actionData &&
-    "lugarDoAviso" in actionData &&
-    (actionData.aviso || actionData.desfazer)
-      ? actionData
-      : null;
-  const estaNaAba = (id: number) => doDia.some((m) => m.id === id);
-  const lugarAviso: LugarDoAviso | null =
-    resposta === null
-      ? null
-      : typeof resposta.lugarDoAviso === "number"
-        ? estaNaAba(resposta.lugarDoAviso)
-          ? resposta.lugarDoAviso
-          : "topo"
-        : typeof resposta.lugarDoAviso === "object" &&
-            resposta.lugarDoAviso.depoisDe !== null &&
-            !estaNaAba(resposta.lugarDoAviso.depoisDe)
-          ? "topo"
-          : resposta.lugarDoAviso;
-  const depoisDe =
-    typeof lugarAviso === "object" && lugarAviso !== null
-      ? lugarAviso.depoisDe
-      : undefined;
-  // a linha do aviso de uma exclusão, no lugar da linha que saiu
-  const linhaDoAviso = resposta && (
-    <tr key="aviso">
-      <td>
-        <AvisoDaAcao resposta={resposta} />
-      </td>
-    </tr>
-  );
-  const choque = actionData && "choque" in actionData ? actionData.choque : null;
-  const adicionado =
-    actionData && "adicionado" in actionData
-      ? (actionData.adicionado ?? null)
-      : null;
-
-  // Cancelar o modal de choque guarda qual prévia foi dispensada: a mesma
-  // não reabre, mas um novo envio com choque abre o modal outra vez.
-  const [choqueDispensado, setChoqueDispensado] = useState<typeof choque>(null);
-  const [excluindoId, setExcluindoId] = useState<number | null>(null);
-
-  // O formulário "Novo momento" só limpa depois de uma inclusão gravada: a
-  // resposta seguinte (choque, erro, edição de outra linha) não pode apagar o
-  // que a pessoa digitou justo quando ela precisa corrigir. Cada inclusão é
-  // reconhecida pela resposta em si, não pelo id do momento: a tabela reusa
-  // o id do último momento quando ele sai (por exemplo, pelo Desfazer).
-  const [ultimaInclusao, setUltimaInclusao] = useState<typeof actionData>();
-  const [inclusoes, setInclusoes] = useState(0);
-  if (adicionado !== null && actionData !== ultimaInclusao) {
-    setUltimaInclusao(actionData);
-    setInclusoes(inclusoes + 1);
-  }
-
-  const planoExclusao =
-    excluindoId === null ? null : planejarExclusao(doDia, excluindoId);
-  const aMaoDoAlvo = excluindoId === null ? null : (aMao[excluindoId] ?? null);
-  const exclusao =
-    planoExclusao && planoExclusao.ok
-      ? {
-          ...textoExclusao(planoExclusao),
-          linhaAMao: linhaFotosAMao(planoExclusao.alvo.nome, aMaoDoAlvo),
-          previa: assinaturaDaExclusao(planoExclusao, aMaoDoAlvo),
-        }
-      : null;
-
-  return (
-    <main>
-      <h1>Cronograma do {retiro.titulo}</h1>
-      <p>
-        <Link to="/admin/retiros">← Retiros</Link>
-      </p>
-      {recusa && lugar === "topo" && <MensagemDeRecusa recusa={recusa} />}
-      {resposta && lugarAviso === "topo" && <AvisoDaAcao resposta={resposta} />}
-
-      <nav>
-        {dias.map((d) => {
-          const rotulo = d === retiro.data_pre ? `Pré-retiro (${d})` : d;
-          return (
-            <Link key={d} to={`?dia=${d}`}>
-              {d === diaAtivo ? <strong>[{rotulo}]</strong> : rotulo}
-            </Link>
-          );
-        })}
-      </nav>
-
-      {avisos.length > 0 && (
-        <ul>
-          {avisos.map((texto) => (
-            <li key={texto}>{texto}</li>
-          ))}
-        </ul>
-      )}
-
-      <table border={1}>
-        <thead>
-          <tr>
-            <th>Momento (nome, início, fim, duração, música)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {depoisDe === null && linhaDoAviso}
-          {doDia.flatMap((m) => [
-            // key com os valores atuais: os campos só leem o valor inicial na
-            // montagem; sem remontar, um Salvar depois de a corrente andar
-            // regravaria horários obsoletos
-            <LinhaMomento
-              key={`${m.id}|${m.inicio}|${m.fim}|${m.nome}|${m.musica}`}
-              momento={m}
-              recusa={recusa && lugar === m.id ? recusa : null}
-              avisoAqui={resposta && lugarAviso === m.id ? resposta : null}
-              aoExcluir={() => {
-                if (!planejarExclusao(doDia, m.id).ok) return false;
-                setExcluindoId(m.id);
-                return true;
-              }}
-            />,
-            ...(depoisDe === m.id ? [linhaDoAviso] : []),
-          ])}
-        </tbody>
-      </table>
-
-      <h2>Novo momento ({diaAtivo})</h2>
-      {/* key: trocar de aba ou adicionar com sucesso remonta o formulário
-          vazio; erro e choque mantêm o que foi digitado, para corrigir */}
-      <FormNovoMomento
-        key={`${diaAtivo}|${inclusoes}`}
-        dia={diaAtivo}
-        doDia={doDia}
-        recusa={recusa && lugar === "novo" ? recusa : null}
-      />
-      {resposta && lugarAviso === "novo" && <AvisoDaAcao resposta={resposta} />}
-
-      <Dialogo
-        aberto={choque !== null && choque !== choqueDispensado}
-        aoFechar={() => setChoqueDispensado(choque)}
-        titulo={choque?.titulo ?? ""}
-      >
-        {choque && (
-          <Form method="post" preventScrollReset>
-            {choque.linhas.map((linha) => (
-              <p key={linha}>{linha}</p>
-            ))}
-            <input type="hidden" name="intent" value="adicionar" />
-            <input type="hidden" name="dia" value={choque.valores.dia} />
-            <input type="hidden" name="nome" value={choque.valores.nome} />
-            <input
-              type="hidden"
-              name="hora_inicio"
-              value={choque.valores.horaInicio}
-            />
-            <input type="hidden" name="hora_fim" value={choque.valores.horaFim} />
-            <input type="hidden" name="musica" value={choque.valores.musica} />
-            <input type="hidden" name="resposta" value="sequencia" />
-            <input type="hidden" name="previa" value={choque.previa} />
-            <div className="janela-botoes">
-              <button
-                type="button"
-                onClick={() => setChoqueDispensado(choque)}
-                className="botao"
-              >
-                Cancelar
-              </button>
-              <button type="submit" className="botao botao-cheio">
-                Colocar um depois do outro
-              </button>
-            </div>
-          </Form>
-        )}
-      </Dialogo>
-
-      <Dialogo
-        aberto={exclusao !== null}
-        aoFechar={() => setExcluindoId(null)}
-        titulo={exclusao?.titulo ?? ""}
-      >
-        {exclusao && (
-          <Form
-            method="post"
-            preventScrollReset
-            onSubmit={() => setExcluindoId(null)}
+    <main ref={pagina} data-levando={naMao || undefined} className="trabalho">
+      <header className="trabalho-topo">
+        <LinkDeVoltar para="/admin/retiros" destino="Retiros" />
+        {/* o número não se separa do nome no fim da linha */}
+        <h1>Cronograma do {titulo.replace(" ", "\u00a0")}</h1>
+      </header>
+      <nav ref={abas} aria-label="Dias" className="partes">
+        {dias.map((d) => (
+          <Link
+            key={d.data}
+            to={`?dia=${d.data}`}
+            onClick={(e) => {
+              // com uma destas, a pessoa quer outra aba do navegador
+              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              passar({ tipo: "clicou", destino: { tipo: "dia", data: d.data } });
+            }}
+            aria-current={d === dia ? "page" : undefined}
+            className={d === dia ? "parte com-pes" : "parte"}
           >
-            <p>{exclusao.linha}</p>
-            {exclusao.linhaAMao && <p>{exclusao.linhaAMao}</p>}
-            <input type="hidden" name="intent" value="excluir" />
-            <input type="hidden" name="id" value={excluindoId ?? ""} />
-            <input type="hidden" name="previa" value={exclusao.previa} />
-            <div className="janela-botoes">
-              <button type="button" onClick={() => setExcluindoId(null)} className="botao">
-                Cancelar
-              </button>
-              <button type="submit" className="botao botao-cheio">
-                Excluir
-              </button>
-            </div>
-          </Form>
-        )}
-      </Dialogo>
+            {nomePublicoDoDia(d)}
+          </Link>
+        ))}
+      </nav>
+      <div className="trabalho-corpo cronograma">
+        <ColunaDoCronograma
+          ref={coluna}
+          refs={{ titulo: tituloDaColuna, nome, novo, pe }}
+          tela={tela}
+          cena={cena}
+          aoAcontecer={passar}
+          aoIr={irAte}
+        />
+        <div className="resumo so-estreito">
+          <ResumoDoDia cena={cena} gesto="Toque" aoIr={irAte} />
+        </div>
+        <DiaDoCronograma
+          turnos={
+            tela.levando === null ? linhas : linhasLevando(linhas, momentos, tela.levando)
+          }
+          nomeDoDia={nomePublicoDoDia(dia)}
+          aberto={tela.aberto?.quem ?? null}
+          esperando={tela.espera !== null}
+          gestos={gestos}
+          aoClicar={(destino) => passar({ tipo: "clicou", destino })}
+        />
+      </div>
+      <JanelaDoCronograma janela={tela.janela} aoAcontecer={passar} />
+      {/* o cartão que está na mão, e o React não sabe o que há aqui dentro */}
+      <div ref={camada} inert className="por-cima" />
     </main>
   );
 }

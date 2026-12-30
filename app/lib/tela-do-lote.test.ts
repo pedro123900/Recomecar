@@ -53,6 +53,22 @@ const CRONOGRAMA: Cronograma = {
   eventos: [],
   ajustes: [AJUSTE],
 };
+// Momento A, na fila, das 09:00 às 11:00, e Momento B ao mesmo tempo, das 09:30 às 11:30.
+const comDois = (recebe: 0 | 1): Cronograma => ({
+  ...CRONOGRAMA,
+  momentos: [
+    ...CRONOGRAMA.momentos,
+    {
+      id: 8,
+      nome: "Momento B",
+      dia: "2099-03-14",
+      inicio: "2099-03-14 09:30:00",
+      fim: "2099-03-14 11:30:00",
+      ao_mesmo_tempo: 1,
+      recebe_fotos: recebe,
+    },
+  ],
+});
 const SEM_EXIF: MetadadosExif = { capturadaEm: null, marca: null, modelo: null, serial: null };
 
 let proximo = 0;
@@ -78,6 +94,12 @@ const recusado = () => arquivo({ exif: SEM_EXIF, recusa: "Tipo não suportado: .
 const NAO_ENTRA =
   "Não entra: com o ajuste de 30 h para trás de CamTeste Alfa, a foto de 01/01/1970 00:12 cairia em 30/12/1969 18:12, antes de 1970, que é o limite da data de captura. Escolha o lugar dela em Organizar manualmente.";
 const CAIU = "Não enviado: a conexão caiu durante o envio.";
+
+// o que os avisos do lote dizem
+const avisos = (itens: ArquivoDaTela[], manual: boolean, cronograma: Cronograma) => {
+  const lugares = lerLugares(itens, manual, cronograma);
+  return avisosDoLote(itens.map((i) => lugares[i.id].conta), manual);
+};
 
 // o que o cartão de um arquivo só diz
 function cartao(a: ArquivoDaTela, manual = false, medidas = { tamanho: 1000, duracao: null as number | null }) {
@@ -107,6 +129,64 @@ describe("lerLugares: o que o resumo, o botão, a coluna e o cartão sabem de ca
     const { limite, conta } = lerLugares([perdida], true, CRONOGRAMA)[perdida.id];
     expect(limite).toBe(NAO_ENTRA);
     expect(vaiNoEnvio(conta)).toBe(false);
+  });
+
+  test("dada uma foto num horário com dois momentos, então o aviso diz para onde ela vai: quem está do lado e recebe, ou a fila", () => {
+    expect(avisos([arquivo()], false, comDois(1))).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Momento B.",
+    ]);
+    expect(avisos([arquivo()], false, comDois(0))).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Momento A.",
+    ]);
+    expect(avisos([arquivo()], false, CRONOGRAMA)).toEqual([]);
+  });
+
+  test("dada uma foto num horário com três, então o aviso diz mais de um momento", () => {
+    const [a, b] = comDois(1).momentos;
+    const comTres: Cronograma = {
+      ...CRONOGRAMA,
+      momentos: [a, b, { ...b, id: 9, nome: "Momento C", recebe_fotos: 0 }],
+    };
+    expect(avisos([arquivo()], false, comTres)).toEqual([
+      "1 foto cai num horário com mais de um momento. Ela vai para Momento B.",
+    ]);
+  });
+
+  test("dada a câmera com ajuste, então vale a hora corrigida: a que cai no horário dos dois conta, e a que sai de lá não", () => {
+    const naCamera = (capturadaEm: string) =>
+      arquivo({ exif: { capturadaEm, marca: "CamTeste", modelo: "Alfa", serial: null } });
+    // 30 h para trás: a primeira cai em 14/03 às 10:00, e a segunda, em 13/03 às 04:00
+    expect(avisos([naCamera("2099-03-15 16:00:00")], false, comDois(1))).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Momento B.",
+    ]);
+    expect(avisos([naCamera("2099-03-14 10:00:00")], false, comDois(1))).toEqual([]);
+  });
+
+  test("dadas a foto sem data, a barrada, o vídeo e a de lugar à mão, então nenhuma conta como a de um horário com dois momentos", () => {
+    const aMao = arquivo({ escolha: { momentoId: 7 } });
+    const lote = [semData(), foraDoLimite(), video(), aMao];
+    expect(avisos(lote, true, comDois(1))).toEqual([
+      "1 foto sem data e sem lugar escolhido vai para Geral.",
+      "1 vídeo sem lugar escolhido vai para Geral.",
+    ]);
+    // no automático a marca não vale, e a foto volta a contar
+    expect(avisos([aMao], false, comDois(1))).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Momento B.",
+    ]);
+  });
+
+  test("dado um horário em que ninguém recebe, então o aviso diz o evento do dia ou Geral", () => {
+    const soDoLado: Cronograma = {
+      ...CRONOGRAMA,
+      momentos: comDois(0).momentos.map((m) => ({ ...m, ao_mesmo_tempo: 1, recebe_fotos: 0 })),
+    };
+    expect(avisos([arquivo()], false, soDoLado)).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Geral.",
+    ]);
+    const eventos = [{ id: 3, nome: "Evento C", data: "2099-03-14", horario: null }];
+    expect(avisos([arquivo()], false, { ...soDoLado, eventos })).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Evento C.",
+    ]);
   });
 
   test("dado um arquivo recusado, então ele não vai no envio", () => {
