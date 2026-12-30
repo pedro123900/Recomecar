@@ -289,11 +289,21 @@ describe("trocar de dia", () => {
     const desfazendo = [clicou(ORIGAMI), digitou("fim", "11:35"), SALVOU, ANDARAM, DESFEZ];
     const passo = depoisDe([...desfazendo, dia(DOMINGO)]);
     expect(passo.irPara).toBe(DOMINGO);
-    // e a resposta chega ao pé do dia novo
     const domingo = cena({ dia: DIA_DOMINGO });
+    // o pedido continua no ar, e a resposta chega ao pé do dia novo
+    expect(oPe(passo.tela, domingo).botoes.map((b) => b.ligado)).toEqual([false]);
     const { tela } = acontecer(passo.tela, gravou("17 momentos voltaram 10 min."), domingo);
     expect(oPe(tela, domingo).recado?.texto).toBe("17 momentos voltaram 10 min.");
     expect(tela.espera).toBeNull();
+  });
+
+  test("dado Horta clicada à espera do Desfazer, quando a pessoa troca de dia, então Horta não abre no dia novo", () => {
+    const desfazendo = [clicou(ORIGAMI), digitou("fim", "11:35"), SALVOU, ANDARAM, DESFEZ];
+    const { tela } = depoisDe([...desfazendo, clicou(HORTA), dia(DOMINGO)]);
+    const domingo = cena({ dia: DIA_DOMINGO });
+    const depois = acontecer(tela, gravou("17 momentos voltaram 10 min."), domingo).tela;
+    expect(depois.aberto).toBeNull();
+    expect(oPe(depois, domingo).recado?.texto).toBe("17 momentos voltaram 10 min.");
   });
 });
 

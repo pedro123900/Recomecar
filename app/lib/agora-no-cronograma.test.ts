@@ -70,6 +70,16 @@ describe("o dia em que a tela abre", () => {
     });
   });
 
+  test("dado um momento de um dia que saiu do retiro, que começou antes, então vale o do retiro", () => {
+    // 00:30 de segunda, que já foi dia do retiro, e o domingo ainda não acabou
+    const queSaiu = momento(9, "Ciranda", "2099-05-11", "00:10", "01:00");
+    const doDomingo = momento(56, "Seresta", DOMINGO, "+00:20", "+01:00");
+    expect(abre("2099-05-11 00:30:00", null, [...retiro(), queSaiu, doDomingo])).toEqual({
+      dia: DIA_DOMINGO,
+      rolarAte: 56,
+    });
+  });
+
   test("com um do sábado e um do domingo acontecendo, vale o de hoje", () => {
     const ateDeManha = [
       ...sabado(),

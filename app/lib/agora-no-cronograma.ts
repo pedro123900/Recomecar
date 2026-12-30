@@ -52,7 +52,9 @@ export function aoAbrir(
   const doEndereco = dias.find((d) => d.data === pedido);
   if (doEndereco) return { dia: doEndereco, rolarAte: null };
   const hoje = dias.find((d) => d.data === agora.slice(0, 10));
-  const acontecendo = momentos.filter((m) => m.inicio <= agora && agora < m.fim);
+  // quem ficou num dia que saiu do retiro não aparece em aba nenhuma
+  const comAba = momentos.filter((m) => dias.some((d) => d.data === m.dia));
+  const acontecendo = comAba.filter((m) => m.inicio <= agora && agora < m.fim);
   const deAgora = acontecendo.find((m) => m.dia === hoje?.data) ?? acontecendo[0];
   const dia = dias.find((d) => d.data === deAgora?.dia);
   return dia ? { dia, rolarAte: deAgora.id } : { dia: hoje ?? dias[0], rolarAte: null };

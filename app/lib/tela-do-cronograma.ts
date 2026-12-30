@@ -576,8 +576,12 @@ function esperar(tela: Tela, evento: Evento, cena: Cena): Passo {
   if (evento.tipo === "moveu") return somarToque(tela, evento, cena);
   if (tela.espera === null || evento.tipo !== "clicou") return { tela };
   const clicou = paraOnde(tela, evento.destino);
-  // sem nada aberto não há o que perder, e trocar de dia não espera ninguém
-  if (clicou.tipo === "dia" && tela.aberto === null) return { tela, irPara: clicou.data };
+  // Sem nada aberto não há o que perder, e trocar de dia não espera ninguém. O clique
+  // guardado era do dia que saiu da tela.
+  if (clicou.tipo === "dia" && tela.aberto === null) {
+    const espera = { ...tela.espera, clicou: null };
+    return { tela: { ...tela, espera }, irPara: clicou.data };
+  }
   return { tela: { ...tela, espera: { ...tela.espera, clicou } } };
 }
 
