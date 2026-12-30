@@ -378,3 +378,69 @@ describe("calcularRetag: foto colocada à mão não se mexe", () => {
     ]);
   });
 });
+
+// O sábado do retiro inventado, com Pebolim das 18:50 às 19:30, do lado de Karaokê e
+// Fantoches. Pebolim dura o mesmo que Karaokê e começa depois: pelo desempate de janelas
+// que se cruzam, levaria a foto das 18:50. Quem decide aqui é a escolha de quem recebe.
+describe("dois ao mesmo tempo: quem está do lado e quem recebe as fotos", () => {
+  const as = (hora: string) => `2099-05-09 ${hora}:00`;
+  const KARAOKE = { id: 36, inicio: as("18:35"), fim: as("19:15") };
+  const FANTOCHES = { id: 37, inicio: as("19:15"), fim: as("19:50") };
+  const PETECA = { id: 38, inicio: as("19:50"), fim: as("20:15") };
+  const doLado = (id: number, inicio: string, fim: string, recebe: 0 | 1) => ({
+    id,
+    inicio: as(inicio),
+    fim: as(fim),
+    ao_mesmo_tempo: 1 as const,
+    recebe_fotos: recebe,
+  });
+  const fila = [KARAOKE, FANTOCHES, PETECA];
+
+  test("quem está do lado e não recebe: a foto do horário dividido fica com a fila", () => {
+    const momentos = [...fila, doLado(60, "18:50", "19:30", 0)];
+    expect(atribuirMomento(as("18:50"), momentos)).toBe(KARAOKE.id);
+    expect(atribuirMomento(as("19:15"), momentos)).toBe(FANTOCHES.id);
+  });
+
+  // Fantoches dura 35 min, menos que Pebolim: pelo desempate, levaria a foto das 19:15.
+  test("quem está do lado e recebe: leva as fotos de todo o horário, mesmo sendo o mais comprido", () => {
+    const momentos = [...fila, doLado(60, "18:50", "19:30", 1)];
+    expect(atribuirMomento(as("18:50"), momentos)).toBe(60);
+    expect(atribuirMomento(as("19:15"), momentos)).toBe(60);
+  });
+
+  // Das 16:05 às 16:30 a fila não tem ninguém.
+  test("do lado num horário vago: sem receber, a foto vai para Geral ou para o evento da data; recebendo, é de quem está do lado", () => {
+    const evento = { id: 50, data: "2099-05-09", horario: null };
+    const sem = [...fila, doLado(60, "16:05", "16:30", 0)];
+    expect(atribuirTemporal(as("16:10"), sem, [])).toEqual({ momentoId: null, eventoId: null });
+    expect(atribuirTemporal(as("16:10"), sem, [evento])).toEqual({ momentoId: null, eventoId: 50 });
+    const com = [...fila, doLado(60, "16:05", "16:30", 1)];
+    expect(atribuirTemporal(as("16:10"), com, [evento])).toEqual({ momentoId: 60, eventoId: null });
+  });
+
+  test("dois do lado recebendo na mesma hora: entre eles vale o mais curto e, empatando, o que começou por último", () => {
+    const longo = doLado(60, "18:50", "19:30", 1);
+    const curto = doLado(61, "18:40", "19:10", 1);
+    expect(atribuirMomento(as("19:00"), [...fila, longo, curto])).toBe(61);
+    expect(atribuirMomento(as("19:20"), [...fila, longo, curto])).toBe(60);
+    const outro = doLado(61, "18:40", "19:20", 1);
+    expect(atribuirMomento(as("19:00"), [...fila, longo, outro])).toBe(60);
+  });
+
+  test("dois do lado, e só um recebe: a foto é de quem recebe, mesmo sendo o mais comprido", () => {
+    const longo = doLado(60, "18:40", "19:40", 1);
+    const curto = doLado(61, "18:50", "19:10", 0);
+    expect(atribuirMomento(as("19:00"), [...fila, longo, curto])).toBe(60);
+  });
+
+  // A tabela que o Pedro mandou, com as horas do 97-fotos.sql.
+  test.each([
+    ["a fila recebe", 0, [36, 36, 36, 36, 37, 37, 37, 38]],
+    ["Pebolim recebe", 1, [36, 36, 60, 60, 60, 60, 37, 38]],
+  ] as const)("as oito fotos da noite, quando %s", (_, recebe, esperado) => {
+    const momentos = [...fila, doLado(60, "18:50", "19:30", recebe)];
+    const horas = ["18:40:00", "18:49:59", "18:50:00", "19:10:00", "19:15:00", "19:29:59", "19:30:00", "19:50:00"];
+    expect(horas.map((h) => atribuirMomento(`2099-05-09 ${h}`, momentos))).toEqual(esperado);
+  });
+});

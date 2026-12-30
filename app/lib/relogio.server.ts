@@ -2,7 +2,7 @@
 // relogio.ts; aqui só se lê e se monta a prévia, com as MESMAS funções que a
 // rota de recurso usa para gravar: a tela e o servidor nunca podem discordar.
 
-import type { EventoDia, JanelaMomento } from "./motor";
+import { COLUNAS_DA_JANELA, type EventoDia, type JanelaMomento } from "./motor";
 import {
   CONSULTA_CAMERAS,
   agoraEmBrasilia,
@@ -103,7 +103,7 @@ export async function lerFotosDaCamera(
 // consulta à parte na rota (item 1 da conferência do Pedro, 20/12/2026).
 export async function lerCronograma(db: D1Database, retiroId: number) {
   const { results: momentos } = await db
-    .prepare("SELECT id, nome, inicio, fim FROM momentos WHERE retiro_id = ?")
+    .prepare(`SELECT ${COLUNAS_DA_JANELA}, nome FROM momentos WHERE retiro_id = ?`)
     .bind(retiroId)
     .all<JanelaMomento & { nome: string }>();
   const { results: eventos } = await db

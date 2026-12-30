@@ -10,6 +10,8 @@ import { lerExif, type MetadadosExif } from "~/lib/exif";
 import { levarOFoco } from "~/lib/foco";
 import type { DiaDoRetiro } from "~/lib/galeria";
 import { conferirEscolha } from "~/lib/lugar";
+import type { JanelaMomento } from "~/lib/motor";
+import { juntar } from "~/lib/na-tela";
 import {
   barraDoLote,
   cartoesDoLote,
@@ -55,12 +57,9 @@ import {
 // aparece em cada momento vem de app/lib/tela-do-lote.ts, e as contas e os textos,
 // de app/lib/upload.ts e app/lib/lugar.ts.
 
-export interface MomentoDoUpload {
-  id: number;
+export interface MomentoDoUpload extends JanelaMomento {
   nome: string;
   dia: string;
-  inicio: string;
-  fim: string;
 }
 
 export interface EventoDoUpload {
@@ -166,7 +165,7 @@ export function EnvioUpload({
     () => itens.filter((i) => vaiNoEnvio(lugares[i.id].conta)),
     [itens, lugares],
   );
-  const avisos = useMemo(() => avisosDoLote(doLote, manual), [doLote, manual]);
+  const avisos = useMemo(() => avisosDoLote(doLote, manual).map(juntar), [doLote, manual]);
 
   const cartoes = useMemo(
     () => cartoesDoLote(itens, lugares, manual, mostrar),

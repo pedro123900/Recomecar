@@ -7,6 +7,14 @@
 // hora de parede, comparação lexicográfica).
 
 import {
+  filaDe,
+  horarioDividido,
+  type Junto,
+  presoA,
+  quemVaiJunto,
+  quemViraFila,
+} from "./ao-mesmo-tempo";
+import {
   type Aviso,
   adicionarDias,
   milissegundosEntre,
@@ -79,11 +87,11 @@ export function horaDe(datetime: string): string {
 }
 
 // "às 10:40", mas "à 01:10": a hora 01 é singular.
-function asHoras(hora: string): string {
+export function asHoras(hora: string): string {
   return `${hora.startsWith("01") ? "à" : "às"} ${hora}`;
 }
 
-function dasHoras(hora: string): string {
+export function dasHoras(hora: string): string {
   return `${hora.startsWith("01") ? "da" : "das"} ${hora}`;
 }
 
@@ -125,6 +133,9 @@ export interface MomentoCorrente {
   dia: string;
   inicio: string;
   fim: string;
+  // As contas daqui recebem só a fila: lista que ainda tenha quem acontece ao lado dela
+  // (MomentoGravado) não passa pelo tipo sem o filaDe.
+  ao_mesmo_tempo?: 0;
 }
 
 // Horário novo de um momento que a operação mexeu sem a pessoa ter tocado nele.
@@ -146,24 +157,22 @@ export interface ResumoCorrente {
 }
 
 // Cada recusa sai dos planos com um tipo fixo junto do texto (Pedro,
-// 19/12/2026): a tela decide onde mostrá-la pelo tipo, nunca pelo texto, que
-// pode mudar.
-//  - formulario: nome ou hora faltando ou fora do formato (a rota confere)
+// 19/12/2026): quem precisa do motivo lê o tipo, nunca o texto, que pode
+// mudar.
 //  - janela: início e fim iguais, ou virada da meia-noite longa demais
 //  - ordem: início novo igual ou anterior ao início do momento anterior
 //  - corrente: um momento que a corrente moveria ficaria fora das travas
-//  - confirmacao-velha: o cronograma mudou depois da confirmação (a rota)
 //  - momento-sumiu: o momento não está mais no cronograma
 //  - dia-fora: o dia não está mais nas datas do retiro
+//  - repetido: o momento novo é igual a um que já está do lado da fila
 //  - desfazer: o desfazer foi recusado
 export type TipoRecusa =
-  | "formulario"
   | "janela"
   | "ordem"
   | "corrente"
-  | "confirmacao-velha"
   | "momento-sumiu"
   | "dia-fora"
+  | "repetido"
   | "desfazer";
 
 export interface Recusa {
@@ -172,66 +181,8 @@ export interface Recusa {
   tipo: TipoRecusa;
 }
 
-function recusar(tipo: TipoRecusa, erro: string): Recusa {
+export function recusar(tipo: TipoRecusa, erro: string): Recusa {
   return { ok: false, erro, tipo };
-}
-
-// Onde a tela mostra a recusa: logo abaixo da linha do momento que a pessoa
-// tentou salvar ou excluir (o id), logo abaixo do formulário "Novo momento"
-// ("novo") ou no topo, junto do aviso, quando não é de uma linha: desfazer,
-// momento que saiu do cronograma, dia fora das datas do retiro.
-export function lugarDaRecusa(
-  intent: string | null,
-  id: number,
-  tipo: TipoRecusa,
-): "topo" | "novo" | number {
-  if (tipo === "momento-sumiu" || tipo === "dia-fora" || tipo === "desfazer") {
-    return "topo";
-  }
-  if (intent === "adicionar") return "novo";
-  if ((intent === "editar" || intent === "excluir") && ehId(id)) return id;
-  return "topo";
-}
-
-// Onde a tela mostra o aviso de uma ação salva, com o botão "Desfazer"
-// (Pedro, 19/12/2026): a mesma regra das recusas, com quem o causou. Edição,
-// logo abaixo da linha salva (o id); momento novo, logo abaixo do formulário
-// "Novo momento"; exclusão, no lugar da linha que saiu, logo depois do momento
-// anterior do mesmo dia lógico (null: no começo da tabela). O topo fica para
-// o que não tem lugar.
-export type LugarDoAviso = "topo" | "novo" | number | { depoisDe: number | null };
-
-export function lugarDoAviso(
-  intent: string | null,
-  id: number,
-  // os momentos como estavam antes da ação
-  momentos: { id: number; inicio: string; dia?: string }[],
-): LugarDoAviso {
-  if (intent === "adicionar") return "novo";
-  if (!ehId(id)) return "topo";
-  if (intent === "editar") return id;
-  if (intent !== "excluir") return "topo";
-  const alvo = momentos.find((x) => x.id === id);
-  if (alvo === undefined) return "topo";
-  const doDia = momentos
-    .filter((x) => x.dia === alvo.dia)
-    .sort((a, b) =>
-      a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
-    );
-  const posicao = doDia.findIndex((x) => x.id === id);
-  return { depoisDe: posicao > 0 ? doDia[posicao - 1].id : null };
-}
-
-// O aviso do desfazer fica onde estava o aviso da ação desfeita. O lugar sai
-// do próprio retrato do desfazer, que o servidor já conferiu: o navegador não
-// manda lugar nenhum.
-export function lugarDoAvisoDesfeito(desfazer: Desfazer): LugarDoAviso {
-  const intent = {
-    edicao: "editar",
-    insercao: "adicionar",
-    exclusao: "excluir",
-  }[desfazer.tipo];
-  return lugarDoAviso(intent, desfazer.id, desfazer.antes);
 }
 
 export type PlanoEdicao =
@@ -244,17 +195,29 @@ export type PlanoEdicao =
       resumo: ResumoCorrente;
     };
 
-// Momentos de um dia lógico na ordem da corrente: por início, com o id
-// desempatando para a ordem não depender de quem chama.
-function ordenarDoDia(
-  momentos: MomentoCorrente[],
+// A ordem da corrente: por início, com o id desempatando para ela não depender
+// de quem chama.
+function porInicio(
+  a: { id: number; inicio: string },
+  b: { id: number; inicio: string },
+): number {
+  return a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id;
+}
+
+export function ordenarDoDia<M extends { id: number; dia: string; inicio: string }>(
+  momentos: M[],
   dia: string,
-): MomentoCorrente[] {
-  return momentos
-    .filter((x) => x.dia === dia)
-    .sort((a, b) =>
-      a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
-    );
+): M[] {
+  return momentos.filter((x) => x.dia === dia).sort(porInicio);
+}
+
+// Depois de qual um momento está, na lista de um dia; null no primeiro.
+function depoisDeQual(
+  doDia: { id: number; inicio: string }[],
+  id: number,
+): number | null {
+  const naOrdem = [...doDia].sort(porInicio);
+  return naOrdem[naOrdem.findIndex((x) => x.id === id) - 1]?.id ?? null;
 }
 
 // Desloca em milissegundos (achado do CodeRabbit no PR #14): com janela
@@ -271,7 +234,7 @@ function deslocar(momento: MomentoCorrente, ms: number): MudancaHorario {
 
 // Toda recusa do salvar começa com "Nada foi salvo." (Pedro, 19/12/2026). As
 // do desfazer começam com "Nada foi desfeito.".
-function naoSalvou(motivo: string): string {
+export function naoSalvou(motivo: string): string {
   return `Nada foi salvo. ${motivo}`;
 }
 
@@ -287,6 +250,11 @@ export const ERRO_DIA_SUMIU = naoSalvou(
 // cronograma mudou em outra aba antes de ela ser enviada.
 export const ERRO_CONFIRMACAO_VELHA = naoSalvou(
   "O cronograma não está mais como a confirmação mostrou. A lista mostra o cronograma de agora.",
+);
+
+// O mesmo no arrastar, em que não houve confirmação (Pedro, 26/12/2026).
+export const ERRO_ORDEM_VELHA = naoSalvou(
+  "O cronograma mudou antes de você soltar. A lista mostra o cronograma de agora.",
 );
 
 // As travas do formulário, para uma janela que não foi digitada: o início cai
@@ -311,12 +279,25 @@ function foraDasTravas(
 // cortou, esticou ou deslocou para fora das travas ficaria sem poder ser salvo
 // de novo, e o desfazer se recusaria a trazê-lo de volta. A recusa diz qual
 // momento ficaria de fora.
-function recusaDaCorrente(
+export function recusaDaCorrente(
   dia: string,
   mudancas: MudancaHorario[],
 ): Recusa | null {
   const fato = foraDasTravas(dia, mudancas);
   return fato === null ? null : recusar("corrente", naoSalvou(fato));
+}
+
+// Ninguém começa antes de quem vem antes na ordem do dia.
+function recusaDaOrdem(
+  momento: { nome: string; inicio: string },
+  anterior: { nome: string; inicio: string },
+): Recusa {
+  return recusar(
+    "ordem",
+    naoSalvou(
+      `${momento.nome} não pode começar ${asHoras(horaDe(momento.inicio))}: ${anterior.nome}, o momento anterior, começa ${asHoras(horaDe(anterior.inicio))}.`,
+    ),
+  );
 }
 
 // Editar o horário de um momento.
@@ -326,7 +307,7 @@ function recusaDaCorrente(
 //  - Fim: os seguintes do mesmo dia lógico andam junto (fim novo menos fim
 //    antigo), cada um mantendo a duração. A tela nunca pergunta: sempre andam.
 //  - Início igual ou anterior ao início do momento anterior é recusado:
-//    trocar a ordem é o arrastar, da parte 2.
+//    trocar a ordem é o arrastar (planejarOrdem).
 export function planejarEdicao(
   momentos: MomentoCorrente[],
   edicao: { id: number; horaInicio: string; horaFim: string },
@@ -347,12 +328,7 @@ export function planejarEdicao(
   const terminam: ResumoCorrente["terminam"] = [];
   if (anterior && inicio !== alvo.inicio) {
     if (inicio <= anterior.inicio) {
-      return recusar(
-        "ordem",
-        naoSalvou(
-          `${alvo.nome} não pode começar ${asHoras(horaDe(inicio))}: ${anterior.nome}, o momento anterior, começa ${asHoras(horaDe(anterior.inicio))}.`,
-        ),
-      );
+      return recusaDaOrdem({ nome: alvo.nome, inicio }, anterior);
     }
     const estavamColados = anterior.fim === alvo.inicio;
     const iamSeCruzar = inicio < anterior.fim;
@@ -380,6 +356,80 @@ export function planejarEdicao(
       minutos: minutosEntre(alvo.fim, fim),
     },
   };
+}
+
+// O lugar de um momento na ordem do dia: logo depois de qual, ou no começo (null).
+export interface Ordem {
+  id: number;
+  depoisDe: number | null;
+}
+
+export type PlanoOrdem =
+  | Recusa
+  | {
+      ok: true;
+      // quem foi arrastado vem primeiro; solto no mesmo lugar, ninguém muda
+      mudancas: MudancaHorario[];
+      resumo: ResumoCorrente;
+    };
+
+// Arrastar um momento para outro lugar do mesmo dia lógico (Pedro, 26/12/2026).
+//  - Quem foi arrastado mantém a duração. Subindo, começa onde começava o
+//    primeiro do caminho; descendo, termina onde terminava o último.
+//  - Cada um do caminho anda essa duração, para o outro lado, e um buraco entre
+//    eles fica do mesmo tamanho. Fora do caminho, nada muda.
+//  - Com momentos que já se cruzam, a ordem pedida pode não ficar de pé: aí nada
+//    é gravado. O cruzamento que continua a lista mostra, e o desfazer devolve.
+export function planejarOrdem(momentos: MomentoCorrente[], ordem: Ordem): PlanoOrdem {
+  const alvo = momentos.find((x) => x.id === ordem.id);
+  if (!alvo) return recusar("momento-sumiu", ERRO_MOMENTO_SUMIU);
+  const doDia = ordenarDoDia(momentos, alvo.dia);
+  const outros = doDia.filter((x) => x.id !== alvo.id);
+  const vizinho = outros.findIndex((x) => x.id === ordem.depoisDe);
+  if (ordem.depoisDe !== null && vizinho < 0) {
+    return recusar("momento-sumiu", ERRO_MOMENTO_SUMIU);
+  }
+  const de = doDia.indexOf(alvo);
+  const para = vizinho + 1;
+  if (para === de) {
+    return { ok: true, mudancas: [], resumo: { terminam: [], andaram: 0, minutos: 0 } };
+  }
+
+  const sobe = para < de;
+  const caminho = sobe ? outros.slice(para, de) : outros.slice(de, para);
+  const duracao = milissegundosEntre(alvo.inicio, alvo.fim);
+  const vaiAndar = sobe
+    ? milissegundosEntre(alvo.inicio, caminho[0].inicio)
+    : milissegundosEntre(alvo.fim, caminho[caminho.length - 1].fim);
+  const mudancas = [
+    deslocar(alvo, vaiAndar),
+    ...caminho.map((x) => deslocar(x, sobe ? duracao : -duracao)),
+  ];
+
+  const naOrdem = [...outros.slice(0, para), alvo, ...outros.slice(para)].map(
+    (x) => mudancas.find((y) => y.id === x.id) ?? x,
+  );
+  for (let i = 1; i < naOrdem.length; i++) {
+    if (porInicio(naOrdem[i], naOrdem[i - 1]) < 0) {
+      return recusaDaOrdem(naOrdem[i], naOrdem[i - 1]);
+    }
+  }
+  const recusa = recusaDaCorrente(alvo.dia, mudancas);
+  if (recusa !== null) return recusa;
+
+  const minutos = minutosEntre(alvo.inicio, alvo.fim);
+  return {
+    ok: true,
+    mudancas,
+    resumo: { terminam: [], andaram: caminho.length, minutos: sobe ? minutos : -minutos },
+  };
+}
+
+// Soltar já é a confirmação: vai junto a marca do dia que a lista mostrava, e o
+// servidor só grava por cima desse mesmo dia.
+export function assinaturaDaOrdem(momentos: MomentoGravado[], id: number): string {
+  const dia = momentos.find((x) => x.id === id)?.dia;
+  return dia === undefined ? "" : JSON.stringify(retratar(momentos, dia));
 }
 
 // O que o modal de choque mostra antes da confirmação. Sai do mesmo plano que
@@ -416,7 +466,7 @@ export type PlanoInsercao =
       previa: PreviaChoque | null;
     };
 
-// Momento novo: entra pela hora de início, na posição dele no dia.
+// Momento novo na fila: entra pela hora de início, na posição dele no dia.
 //  - Sem choque (não cai no horário de nenhum momento): entra e nada mais
 //    muda. Buraco antes ou depois dele fica.
 //  - Com choque, a resposta "Um depois do outro": quem estava em andamento no
@@ -538,18 +588,41 @@ function fimDoDiaPassaDoSeguinte(
   };
 }
 
+// Quem mais entra na marca do que a confirmação mostrou, além da conta da fila: todos os
+// que estão do lado no dia, com a hora de cada um (Pedro, 26/12/2026). Sem isso, quem
+// tenta de novo depois de uma resposta perdida gravaria o mesmo momento duas vezes,
+// porque a fila não muda quando alguém entra do lado. Vem nos planos do dia inteiro
+// (plano-do-dia.ts).
+export interface Conferidos {
+  conferidos?: { id: number; nome: string; inicio: string; fim: string }[];
+  // Quem anda junto, porque a janela diz. Quem começa antes de todos está preso ao primeiro
+  // da fila: se outro momento entra no começo do dia, deixa de andar, e a conta da fila é
+  // a mesma.
+  junto?: { id: number }[];
+  // Quem passa a ser a fila quando a exclusão tira o último dela. Ninguém muda de hora, então
+  // sem isso a marca seria a mesma depois de outro momento entrar na fila, ou sair dela.
+  viramFila?: number[];
+}
+
+const marcaDos = ({ conferidos = [], junto = [], viramFila = [] }: Conferidos): unknown[] => [
+  ...(conferidos.length === 0 ? [] : [conferidos.map((x) => [x.id, x.nome, x.inicio, x.fim])]),
+  ...(junto.length === 0 ? [] : [junto.map((x) => x.id)]),
+  ...(viramFila.length === 0 ? [] : [viramFila]),
+];
+
 // Marca do que o modal mostrou: os horários que seriam gravados e tudo o que
 // o modal diz (nomes, horas e o aviso entre os dias, que estão na prévia). A
 // confirmação devolve essa marca, e o servidor só grava se o plano de agora
 // for o mesmo.
 export function assinaturaDaInsercao(
-  plano: Extract<PlanoInsercao, { ok: true }>,
+  plano: Extract<PlanoInsercao, { ok: true }> & Conferidos,
 ): string {
   return JSON.stringify([
     plano.inicio,
     plano.fim,
     plano.mudancas.map((x) => [x.id, x.inicio, x.fim]),
     plano.previa,
+    ...marcaDos(plano),
   ]);
 }
 
@@ -558,7 +631,7 @@ export function assinaturaDaInsercao(
 // os fatos de agora. Se o choque sumiu depois de o modal aparecer, não há o que
 // reabrir, e gravar seria gravar um plano que a pessoa não viu: recusa.
 export function decidirInsercao(
-  plano: Extract<PlanoInsercao, { ok: true }>,
+  plano: Extract<PlanoInsercao, { ok: true }> & Conferidos,
   resposta: string | null,
   previaVista: string | null,
 ): "gravar" | "perguntar" | "recusar" {
@@ -566,7 +639,8 @@ export function decidirInsercao(
   if (!plano.choque) {
     return previaVista === null || confere ? "gravar" : "recusar";
   }
-  return resposta === "sequencia" && confere ? "gravar" : "perguntar";
+  const respondeu = resposta === "sequencia" || resposta === "ao-mesmo-tempo";
+  return respondeu && confere ? "gravar" : "perguntar";
 }
 
 export type PlanoExclusao =
@@ -609,7 +683,7 @@ export function planejarExclusao(
 // quantas passam para o dia, e se alguém subir mais uma com o modal aberto a
 // exclusão é recusada como qualquer confirmação velha.
 export function assinaturaDaExclusao(
-  plano: Extract<PlanoExclusao, { ok: true }>,
+  plano: Extract<PlanoExclusao, { ok: true }> & Conferidos,
   aMao: FotosAMao | null = null,
 ): string {
   const { alvo, mudancas } = plano;
@@ -620,13 +694,13 @@ export function assinaturaDaExclusao(
   if (aMao && aMao.fotos + aMao.videos > 0) {
     partes.push([aMao.fotos, aMao.videos, aMao.dias]);
   }
-  return JSON.stringify(partes);
+  return JSON.stringify([...partes, ...marcaDos(plano)]);
 }
 
 // Excluir desloca os seguintes, então só vale com a confirmação do plano de
 // agora. Envio sem a marca não passou pela confirmação.
 export function decidirExclusao(
-  plano: Extract<PlanoExclusao, { ok: true }>,
+  plano: Extract<PlanoExclusao, { ok: true }> & Conferidos,
   previaVista: string | null,
   aMao: FotosAMao | null = null,
 ): "gravar" | "recusar" {
@@ -638,26 +712,33 @@ export function decidirExclusao(
 // lógico antes e depois da ação, e o servidor só desfaz se o dia de agora for
 // exatamente o que a ação deixou.
 
-export interface MomentoGravado extends MomentoCorrente {
-  musica: string | null;
-}
-
 export interface RetratoMomento {
   id: number;
   nome: string;
   musica: string | null;
   inicio: string;
   fim: string;
+  // 1 = acontece ao lado da fila do dia (ao-mesmo-tempo.ts)
+  ao_mesmo_tempo: 0 | 1;
+  // só quem está do lado pode não receber as fotos do horário
+  recebe_fotos: 0 | 1;
+}
+
+export interface MomentoGravado extends RetratoMomento {
+  dia: string;
 }
 
 export interface Desfazer {
-  tipo: "edicao" | "insercao" | "exclusao";
-  // o momento editado, o que entrou ou o que saiu
+  tipo: "edicao" | "insercao" | "exclusao" | "ordem";
+  // o momento editado, o que entrou, o que saiu ou o que foi arrastado
   id: number;
   dia: string;
   antes: RetratoMomento[];
   depois: RetratoMomento[];
 }
+
+// Quem está na fila recebe sempre as fotos do horário.
+const NA_FILA = { ao_mesmo_tempo: 0, recebe_fotos: 1 } as const;
 
 function retratar(momentos: MomentoGravado[], dia: string): RetratoMomento[] {
   return momentos
@@ -668,6 +749,8 @@ function retratar(momentos: MomentoGravado[], dia: string): RetratoMomento[] {
       musica: x.musica,
       inicio: x.inicio,
       fim: x.fim,
+      ao_mesmo_tempo: x.ao_mesmo_tempo,
+      recebe_fotos: x.recebe_fotos,
     }))
     .sort((a, b) => a.id - b.id);
 }
@@ -678,7 +761,9 @@ function mesmoRetrato(a: RetratoMomento, b: RetratoMomento): boolean {
     a.nome === b.nome &&
     a.musica === b.musica &&
     a.inicio === b.inicio &&
-    a.fim === b.fim
+    a.fim === b.fim &&
+    a.ao_mesmo_tempo === b.ao_mesmo_tempo &&
+    a.recebe_fotos === b.recebe_fotos
   );
 }
 
@@ -687,14 +772,15 @@ function mesmosRetratos(a: RetratoMomento[], b: RetratoMomento[]): boolean {
 }
 
 // O desfazer de uma ação que a rota acabou de gravar: `momentos` é o que havia
-// antes, `acao` é o momento como a ação o deixou e `mudancas` são os horários
-// que a corrente moveu. Devolve null quando a ação não mudou nada.
+// antes, com quem está do lado, `acao` é o momento como a ação o deixou e
+// `mudancas` são os horários que a corrente moveu. Quem anda junto do lado sai
+// daqui mesmo. Devolve null quando a ação não mudou nada.
 export function registrarDesfazer(
   momentos: MomentoGravado[],
   acao:
     | ({ tipo: "edicao" } & RetratoMomento)
     | ({ tipo: "insercao"; dia: string } & RetratoMomento)
-    | { tipo: "exclusao"; id: number },
+    | { tipo: "exclusao" | "ordem"; id: number },
   mudancas: MudancaHorario[],
 ): Desfazer | null {
   const dia =
@@ -703,20 +789,29 @@ export function registrarDesfazer(
       : momentos.find((x) => x.id === acao.id)?.dia;
   if (dia === undefined) return null;
 
+  const doDia = ordenarDoDia(momentos, dia);
+  // a edição pode mudar a hora do próprio momento, e aí quem está preso a ele anda
+  const naFila = acao.tipo === "edicao" ? [acao, ...mudancas] : mudancas;
+  const andaram = [...mudancas, ...quemVaiJunto(doDia, naFila)];
+  const viramFila = acao.tipo === "exclusao" ? quemViraFila(doDia, acao.id) : [];
   const antes = retratar(momentos, dia);
   const depois = antes
-    .filter((x) => x.id !== acao.id)
+    // arrastar só muda horas: quem foi arrastado está entre as mudanças
+    .filter((x) => x.id !== acao.id || acao.tipo === "ordem")
     .map((x) => {
-      const mudanca = mudancas.find((y) => y.id === x.id);
+      const mudanca = andaram.find((y) => y.id === x.id);
       return mudanca ? { ...x, inicio: mudanca.inicio, fim: mudanca.fim } : x;
-    });
-  if (acao.tipo !== "exclusao") {
+    })
+    .map((x) => (viramFila.includes(x.id) ? { ...x, ...NA_FILA } : x));
+  if (acao.tipo === "edicao" || acao.tipo === "insercao") {
     depois.push({
       id: acao.id,
       nome: acao.nome,
       musica: acao.musica,
       inicio: acao.inicio,
       fim: acao.fim,
+      ao_mesmo_tempo: acao.ao_mesmo_tempo,
+      recebe_fotos: acao.recebe_fotos,
     });
     depois.sort((a, b) => a.id - b.id);
   }
@@ -743,12 +838,17 @@ function ehDatetime(valor: unknown): valor is string {
   );
 }
 
+const ehZeroOuUm = (valor: unknown): valor is 0 | 1 => valor === 0 || valor === 1;
+
 function lerRetratos(lista: unknown): RetratoMomento[] | null {
   if (!Array.isArray(lista)) return null;
   const retratos: RetratoMomento[] = [];
   for (const item of lista) {
     if (typeof item !== "object" || item === null) return null;
-    const { id, nome, musica, inicio, fim } = item as Record<string, unknown>;
+    const { id, nome, musica, inicio, fim, ao_mesmo_tempo, recebe_fotos } = item as Record<
+      string,
+      unknown
+    >;
     if (
       !ehId(id) ||
       typeof nome !== "string" ||
@@ -757,11 +857,15 @@ function lerRetratos(lista: unknown): RetratoMomento[] | null {
       !ehDatetime(inicio) ||
       !ehDatetime(fim) ||
       inicio >= fim ||
+      // desfazer de uma aba aberta antes da migration 0009 não tem as duas
+      !ehZeroOuUm(ao_mesmo_tempo) ||
+      !ehZeroOuUm(recebe_fotos) ||
+      (ao_mesmo_tempo === 0 && recebe_fotos === 0) ||
       retratos.some((x) => x.id === id)
     ) {
       return null;
     }
-    retratos.push({ id, nome, musica, inicio, fim });
+    retratos.push({ id, nome, musica, inicio, fim, ao_mesmo_tempo, recebe_fotos });
   }
   return retratos.sort((a, b) => a.id - b.id);
 }
@@ -783,7 +887,12 @@ export function lerDesfazer(texto: string | null): Desfazer | null {
   if (typeof bruto !== "object" || bruto === null) return null;
   const campos = bruto as Record<string, unknown>;
   const { tipo, id, dia } = campos;
-  if (tipo !== "edicao" && tipo !== "insercao" && tipo !== "exclusao") {
+  if (
+    tipo !== "edicao" &&
+    tipo !== "insercao" &&
+    tipo !== "exclusao" &&
+    tipo !== "ordem"
+  ) {
     return null;
   }
   if (!ehId(id) || typeof dia !== "string" || !ehDatetime(`${dia} 00:00:00`)) {
@@ -837,30 +946,49 @@ export type PlanoDesfazer =
 // anterior do momento cortado por uma inserção.
 function antesLevaAoDepois(desfazer: Desfazer, dias: string[]): boolean {
   const { tipo, id, dia, antes, depois } = desfazer;
-  const momentos: MomentoGravado[] = antes.map((x) => ({ ...x, dia }));
-  let refeito: Desfazer | null = null;
-  if (tipo === "exclusao") {
-    const plano = planejarExclusao(momentos, id);
-    if (plano.ok) {
-      refeito = registrarDesfazer(momentos, { tipo, id }, plano.mudancas);
-    }
-  } else {
-    const alvo = depois.find((x) => x.id === id);
-    if (alvo === undefined) return false;
-    const horas = { horaInicio: horaDe(alvo.inicio), horaFim: horaDe(alvo.fim) };
-    const plano =
-      tipo === "edicao"
-        ? planejarEdicao(momentos, { id, ...horas })
-        : planejarInsercao(momentos, dias, { dia, nome: alvo.nome, ...horas });
-    if (plano.ok && plano.inicio === alvo.inicio && plano.fim === alvo.fim) {
-      refeito = registrarDesfazer(
-        momentos,
-        tipo === "edicao" ? { tipo, ...alvo } : { tipo, dia, ...alvo },
-        plano.mudancas,
-      );
-    }
-  }
+  const alvo = (tipo === "exclusao" ? antes : depois).find((x) => x.id === id);
+  const mudancas = mudancasRefeitas(desfazer, dias);
+  if (alvo === undefined || mudancas === null) return false;
+  const momentos = antes.map((x) => ({ ...x, dia }));
+  const acao =
+    tipo === "edicao"
+      ? { tipo, ...alvo }
+      : tipo === "insercao"
+        ? { tipo, dia, ...alvo }
+        : { tipo, id };
+  const refeito = registrarDesfazer(momentos, acao, mudancas);
   return refeito !== null && mesmosRetratos(refeito.depois, depois);
+}
+
+// O que a ação muda na fila, refeito a partir do `antes`; null se ela não chega ao
+// `depois`. O que se faz com quem está do lado não mexe na fila.
+function mudancasRefeitas(
+  { tipo, id, dia, antes, depois }: Desfazer,
+  dias: string[],
+): MudancaHorario[] | null {
+  const fila = filaDe(antes.map((x) => ({ ...x, dia })));
+  if (tipo === "ordem") {
+    const depoisDe = depoisDeQual(filaDe(depois), id);
+    const plano = planejarOrdem(fila, { id, depoisDe });
+    return plano.ok ? plano.mudancas : null;
+  }
+  const alvo = (tipo === "exclusao" ? antes : depois).find((x) => x.id === id);
+  if (alvo === undefined) return null;
+  // ninguém passa do lado para a fila, nem o contrário, por uma edição
+  const era = antes.find((x) => x.id === id) ?? alvo;
+  if (era.ao_mesmo_tempo !== alvo.ao_mesmo_tempo) return null;
+  if (alvo.ao_mesmo_tempo === 1) return [];
+  if (tipo === "exclusao") {
+    const plano = planejarExclusao(fila, id);
+    return plano.ok ? plano.mudancas : null;
+  }
+  const horas = { horaInicio: horaDe(alvo.inicio), horaFim: horaDe(alvo.fim) };
+  const plano =
+    tipo === "edicao"
+      ? planejarEdicao(fila, { id, ...horas })
+      : planejarInsercao(fila, dias, { dia, nome: alvo.nome, ...horas });
+  const chegou = plano.ok && plano.inicio === alvo.inicio && plano.fim === alvo.fim;
+  return chegou ? plano.mudancas : null;
 }
 
 // As travas do formulário, para cada momento que o desfazer grava (Pedro,
@@ -947,6 +1075,8 @@ export function planejarDesfazer(
           musica: volta.musica,
           inicio: volta.inicio,
           fim: volta.fim,
+          ao_mesmo_tempo: volta.ao_mesmo_tempo,
+          recebe_fotos: volta.recebe_fotos,
         }
       : null;
   const atualizar = antes.filter((x) => {
@@ -1051,11 +1181,64 @@ function ficou(x: { nome: string; inicio: string; fim: string }): string {
   return `${x.nome} ficou ${dasHoras(horaDe(x.inicio))} ${asHoras(horaDe(x.fim))}.`;
 }
 
+// Quem recebe as fotos quando não é quem está do lado: os da fila com quem o horário cruza ou,
+// sem ninguém, "Geral".
+export const daFilaOuGeral = (com: { nome: string }[]): string =>
+  com.length === 0 ? "Geral" : listarNomes(com.map((x) => x.nome));
+
+// Para quem vão as fotos do horário que alguém do lado divide com a `fila`: se esse momento não
+// recebe, para os dela; se não cruza com ninguém, para "Geral".
+export function fraseDasFotos(
+  momento: { nome: string; inicio: string; fim: string; recebe_fotos: 0 | 1 },
+  fila: { nome: string; inicio: string; fim: string }[],
+): string {
+  const { com, de, ate } = horarioDividido(momento, fila);
+  const quem = momento.recebe_fotos === 1 ? momento.nome : daFilaOuGeral(com);
+  return `As fotos tiradas entre ${horaDe(de)} e ${horaDe(ate)} vão para ${quem}.`;
+}
+
+// Como ficou o momento editado. Se a hora é a mesma e a escolha das fotos não, conta a escolha.
+function comoFicou(
+  agora: RetratoMomento,
+  era: RetratoMomento | undefined,
+  retratos: RetratoMomento[],
+): string {
+  const soAsFotos =
+    era !== undefined &&
+    era.recebe_fotos !== agora.recebe_fotos &&
+    era.inicio === agora.inicio &&
+    era.fim === agora.fim;
+  return soAsFotos ? fraseDasFotos(agora, filaDe([...retratos].sort(porInicio))) : ficou(agora);
+}
+
+// Quem está do lado e anda com a fila, antes de salvar, depois e no desfazer. Com um ou dois,
+// a hora de cada um; com três, só os nomes; de quatro em diante, dois nomes e quantos mais.
+const JUNTO = {
+  vai: ["vai para", "andam"],
+  foi: ["foi para", "andaram"],
+  voltou: ["voltou para", "voltaram"],
+} as const;
+
+export function frasesDeQuemVaiJunto(junto: Junto[], verbo: keyof typeof JUNTO): string[] {
+  const [um, varios] = JUNTO[verbo];
+  if (junto.length <= 2) {
+    return junto.map((x) => `${x.nome} ${um} ${horaDe(x.inicio)}, junto com ${x.com}.`);
+  }
+  const nomes = junto.map((x) => x.nome);
+  const quem =
+    nomes.length === 3
+      ? listarNomes(nomes)
+      : `${nomes[0]}, ${nomes[1]} e mais ${nomes.length - 2}`;
+  return [`${quem} ${varios} junto.`];
+}
+
 // Aviso de uma ação gravada que mudou algo. O botão "Desfazer" mora nele,
 // então a frase existe sempre. Momento novo começa com "X entrou no
 // cronograma." e exclusão com "X saiu do cronograma.", e depois vem o que a
 // corrente mudou (Pedro, 19/12/2026). A edição conta o que a corrente mudou
-// e, quando ela não moveu ninguém, como o próprio momento ficou.
+// e, quando ela não moveu ninguém, como o próprio momento ficou. A ordem conta
+// os dois: como ficou quem foi arrastado e quanto andaram os que estavam no
+// caminho. No fim, quem andou junto do lado (Pedro, 26/12/2026).
 export function textoAvisoDaAcao(
   desfazer: Desfazer,
   resumo: ResumoCorrente,
@@ -1064,12 +1247,26 @@ export function textoAvisoDaAcao(
   const { tipo, id, antes, depois } = desfazer;
   const alvo = (tipo === "exclusao" ? antes : depois).find((x) => x.id === id);
   if (alvo === undefined) return corrente ?? "";
-  if (tipo === "edicao") return corrente ?? ficou(alvo);
-  const frase =
-    tipo === "insercao"
-      ? `${alvo.nome} entrou no cronograma.`
-      : `${alvo.nome} saiu do cronograma.`;
-  return corrente === null ? frase : `${frase} ${corrente}`;
+  const frases = corrente === null ? [] : [corrente];
+  if (tipo === "ordem") frases.unshift(ficou(alvo));
+  else if (tipo === "insercao") frases.unshift(`${alvo.nome} entrou no cronograma.`);
+  else if (tipo === "exclusao") frases.unshift(`${alvo.nome} saiu do cronograma.`);
+  else if (corrente === null) {
+    frases.push(comoFicou(alvo, antes.find((x) => x.id === id), depois));
+  }
+  return [...frases, ...frasesDeQuemVaiJunto(quemAndouJunto(desfazer), "foi")].join(" ");
+}
+
+const quemAndouJunto = ({ antes, depois }: Desfazer): Junto[] =>
+  quemVaiJunto([...antes].sort(porInicio), depois);
+
+// Os mesmos, com a hora e o nome para onde voltam.
+function quemVoltaJunto(desfazer: Desfazer): Junto[] {
+  const antes = [...desfazer.antes].sort(porInicio);
+  return quemAndouJunto(desfazer).map((x) => {
+    const { inicio, fim } = antes.find((y) => y.id === x.id) ?? x;
+    return { ...x, inicio, fim, com: presoA({ inicio }, filaDe(antes))?.nome ?? x.com };
+  });
 }
 
 // O que o desfazer muda nos outros momentos, na forma do aviso de salvar: quem
@@ -1078,12 +1275,9 @@ function resumoDaVolta({ id, antes, depois }: Desfazer): ResumoCorrente {
   const terminam: ResumoCorrente["terminam"] = [];
   let andaram = 0;
   let minutos = 0;
-  const naOrdem = [...antes].sort((a, b) =>
-    a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : a.id - b.id,
-  );
-  for (const era of naOrdem) {
+  for (const era of [...antes].sort(porInicio)) {
     const agora = depois.find((x) => x.id === era.id);
-    if (era.id === id || agora === undefined) continue;
+    if (era.id === id || agora === undefined || era.ao_mesmo_tempo === 1) continue;
     if (era.inicio === agora.inicio) {
       if (era.fim !== agora.fim) terminam.push({ nome: era.nome, fim: era.fim });
     } else {
@@ -1095,7 +1289,8 @@ function resumoDaVolta({ id, antes, depois }: Desfazer): ResumoCorrente {
 }
 
 // Aviso depois de desfazer: as frases do aviso de salvar, no sentido
-// contrário, com o momento que saiu ou voltou na frente.
+// contrário, com o momento que saiu, que voltou ou que foi arrastado na frente
+// e, no fim, quem volta junto do lado.
 function textoAvisoDesfeito(desfazer: Desfazer): string {
   const { tipo, id, antes, depois } = desfazer;
   const frases: string[] = [];
@@ -1105,20 +1300,45 @@ function textoAvisoDesfeito(desfazer: Desfazer): string {
   if (tipo === "exclusao" && era) {
     frases.push(`${era.nome} voltou para o cronograma.`);
   }
+  if (tipo === "ordem" && era) frases.push(ficou(era));
   const corrente = textoAvisoSalvar(resumoDaVolta(desfazer));
   if (corrente !== null) frases.push(corrente);
-  if (frases.length === 0 && era) frases.push(ficou(era));
-  return frases.join(" ");
+  if (frases.length === 0 && era) {
+    frases.push(comoFicou(era, depois.find((x) => x.id === id), antes));
+  }
+  return [...frases, ...frasesDeQuemVaiJunto(quemVoltaJunto(desfazer), "voltou")].join(" ");
 }
 
 // "A", "A e B", "A, B e C"
-function listarNomes(nomes: string[]): string {
+export function listarNomes(nomes: string[]): string {
   if (nomes.length <= 1) return nomes.join("");
   return `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }
 
 function maiuscula(frase: string): string {
   return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
+function fraseDeQuemTermina(x: { nome: string; fim: string; minutos: number }): string {
+  return `${x.nome} passa a terminar ${horaDe(x.fim)} e fica com ${formatarDuracao(x.minutos)}.`;
+}
+
+// Quem anda, antes de salvar: com um ou dois, a hora nova de cada um; de três em
+// diante, o primeiro e quantos vão atrás.
+function fraseDeQuemAnda(
+  andam: { nome: string; inicio: string }[],
+  minutos: number,
+): string | null {
+  if (andam.length === 0) return null;
+  const [um, dois] = andam;
+  const volta = minutos < 0;
+  const primeiro = `${um.nome} ${volta ? "volta" : "vai"} para ${horaDe(um.inicio)}`;
+  if (andam.length === 1) return `${primeiro}.`;
+  if (andam.length === 2) {
+    return `${primeiro} e ${dois.nome} para ${horaDe(dois.inicio)}.`;
+  }
+  const quanto = formatarDuracao(Math.abs(minutos));
+  return `${primeiro}, e os ${andam.length - 1} momentos seguintes ${volta ? "voltam" : "andam"} ${quanto}.`;
 }
 
 // Modal de choque do momento novo: o fato no título e, em cada linha, o que
@@ -1135,21 +1355,9 @@ export function textoModalChoque(previa: PreviaChoque): {
       : listarNomes(cruzados.map((x) => x.nome));
   const titulo = `${novo.nome} (${horaDe(novo.inicio)} a ${horaDe(novo.fim)}) cai no horário de ${onde}.`;
 
-  const linhas = cortados.map(
-    (x) =>
-      `${x.nome} passa a terminar ${horaDe(x.fim)} e fica com ${formatarDuracao(x.minutos)}.`,
-  );
-  if (seguintes.length === 1) {
-    linhas.push(`${seguintes[0].nome} vai para ${horaDe(seguintes[0].inicio)}.`);
-  } else if (seguintes.length === 2) {
-    linhas.push(
-      `${seguintes[0].nome} vai para ${horaDe(seguintes[0].inicio)} e ${seguintes[1].nome} para ${horaDe(seguintes[1].inicio)}.`,
-    );
-  } else if (seguintes.length > 2) {
-    linhas.push(
-      `${seguintes[0].nome} vai para ${horaDe(seguintes[0].inicio)}, e os ${seguintes.length - 1} momentos seguintes andam ${formatarDuracao(previa.minutos)}.`,
-    );
-  }
+  const linhas = cortados.map(fraseDeQuemTermina);
+  const andam = fraseDeQuemAnda(seguintes, previa.minutos);
+  if (andam !== null) linhas.push(andam);
   if (continua) {
     linhas.push(`${continua.nome} continua ${asHoras(horaDe(continua.inicio))}.`);
   }
@@ -1165,6 +1373,24 @@ export function textoModalChoque(previa: PreviaChoque): {
     );
   }
   return { titulo, linhas };
+}
+
+// O efeito de uma edição, enquanto a pessoa digita: quem passa a terminar em outra
+// hora e quem anda. null quando ninguém mais muda.
+export function textoDoEfeito(
+  momentos: MomentoCorrente[],
+  plano: Extract<PlanoEdicao, { ok: true }>,
+): string | null {
+  const { mudancas, resumo } = plano;
+  const comecaIgual = (x: MudancaHorario) =>
+    momentos.some((m) => m.id === x.id && m.inicio === x.inicio);
+  const frases = mudancas
+    .filter(comecaIgual)
+    .map((x) => fraseDeQuemTermina({ ...x, minutos: minutosEntre(x.inicio, x.fim) }));
+  const andam = mudancas.filter((x) => !comecaIgual(x));
+  const anda = fraseDeQuemAnda(andam, resumo.minutos);
+  if (anda !== null) frases.push(anda);
+  return frases.length > 0 ? frases.join(" ") : null;
 }
 
 // Confirmação de exclusão: o que muda antes de a pessoa confirmar.
@@ -1262,6 +1488,14 @@ export function duracaoDaEdicao(
   return fim > inicio ? formatarDuracao(minutosEntre(inicio, fim)) : null;
 }
 
+// Quem começa no dia seguinte do calendário: a tela só mostra a hora, e a data
+// diz que o momento continua no dia lógico da aba.
+function depoisDaMeiaNoite(dia: string, inicio: string): string | null {
+  return inicio.slice(0, 10) === dia
+    ? null
+    : `Começa em ${diaMes(inicio)}, depois da meia-noite.`;
+}
+
 export function previaDoNovo(
   dia: string,
   momentosDoDia: { inicio: string; fim: string }[],
@@ -1273,9 +1507,22 @@ export function previaDoNovo(
   const fim = ehHora(horaFim) ? resolverFim(inicio, horaFim) : inicio;
   return {
     duracao: fim > inicio ? formatarDuracao(minutosEntre(inicio, fim)) : null,
-    madrugada:
-      inicio.slice(0, 10) === dia
-        ? null
-        : `Começa em ${diaMes(inicio)}, depois da meia-noite.`,
+    madrugada: depoisDaMeiaNoite(dia, inicio),
+  };
+}
+
+export function previaDaEdicao(
+  momento: { dia: string; inicio: string },
+  horaInicio: string,
+  horaFim: string,
+): { duracao: string | null; madrugada: string | null } {
+  return {
+    duracao: duracaoDaEdicao(momento, horaInicio, horaFim),
+    madrugada: ehHora(horaInicio)
+      ? depoisDaMeiaNoite(
+          momento.dia,
+          resolverInicioEditado(momento.dia, momento.inicio, horaInicio),
+        )
+      : null,
   };
 }

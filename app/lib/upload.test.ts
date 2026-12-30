@@ -68,6 +68,11 @@ const foraDoLimite = (marcado: boolean): ArquivoDoLote => ({
   foraDoLimite: true,
 });
 const repetir = (n: number, a: ArquivoDoLote) => Array.from({ length: n }, () => a);
+// a foto que cai num horário com mais de um momento, e para onde ela vai
+const dividida = (destino: string, momentos = 2): ArquivoDoLote => ({
+  ...foto(false),
+  dividida: { momentos, destino },
+});
 
 describe("avisosDoLote: o que a tela avisa antes de enviar", () => {
   test("automático com 10 fotos sem data e 3 vídeos: os dois avisos, com os números", () => {
@@ -117,6 +122,62 @@ describe("avisosDoLote: o que a tela avisa antes de enviar", () => {
     ]);
     expect(avisosDoLote([foto(true)], true)).toEqual([
       "1 foto sem data e sem lugar escolhido vai para Geral.",
+    ]);
+  });
+});
+
+describe("avisosDoLote: fotos num horário com mais de um momento", () => {
+  test("um destino: quantas são e para onde vão, também com uma só", () => {
+    expect(avisosDoLote(repetir(12, dividida("Karaokê")), false)).toEqual([
+      "12 fotos caem num horário com dois momentos. Elas vão para Karaokê.",
+    ]);
+    expect(avisosDoLote([dividida("Karaokê")], false)).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Karaokê.",
+    ]);
+  });
+
+  test("de dois destinos em diante, do maior para o menor, com três nomes e o resto somado", () => {
+    const aviso = (...destinos: [string, number][]) =>
+      avisosDoLote(destinos.flatMap(([nome, n]) => repetir(n, dividida(nome))), false);
+    expect(aviso(["Fantoches", 5], ["Karaokê", 7])).toEqual([
+      "12 fotos caem num horário com dois momentos: 7 vão para Karaokê e 5 para Fantoches.",
+    ]);
+    expect(aviso(["Karaokê", 1], ["Fantoches", 1])).toEqual([
+      "2 fotos caem num horário com dois momentos: 1 vai para Karaokê e 1 para Fantoches.",
+    ]);
+    expect(aviso(["Horta", 2], ["Karaokê", 4], ["Fantoches", 3])).toEqual([
+      "9 fotos caem num horário com dois momentos: 4 vão para Karaokê, 3 para Fantoches e 2 para Horta.",
+    ]);
+    expect(aviso(["Bingo", 1], ["Karaokê", 4], ["Horta", 2], ["Fantoches", 3])).toEqual([
+      "10 fotos caem num horário com dois momentos: 4 vão para Karaokê, 3 para Fantoches, 2 para Horta e 1 para outro momento.",
+    ]);
+    expect(
+      aviso(["Peteca", 1], ["Karaokê", 5], ["Horta", 3], ["Bingo", 2], ["Fantoches", 4]),
+    ).toEqual([
+      "15 fotos caem num horário com dois momentos: 5 vão para Karaokê, 4 para Fantoches, 3 para Horta e 3 para outros 2 momentos.",
+    ]);
+  });
+
+  test("uma foto num horário com três: a frase inteira diz mais de um momento", () => {
+    expect(avisosDoLote([...repetir(2, dividida("Karaokê")), dividida("Karaokê", 3)], false)).toEqual([
+      "3 fotos caem num horário com mais de um momento. Elas vão para Karaokê.",
+    ]);
+    expect(avisosDoLote([dividida("Fantoches", 4), dividida("Karaokê")], false)).toEqual([
+      "2 fotos caem num horário com mais de um momento: 1 vai para Fantoches e 1 para Karaokê.",
+    ]);
+  });
+
+  test("a de lugar escolhido à mão e a recusada não contam; no automático a marca não vale", () => {
+    const lote = [
+      dividida("Karaokê"),
+      { ...dividida("Karaokê"), marcado: true },
+      { ...dividida("Karaokê", 3), recusado: true },
+    ];
+    expect(avisosDoLote(lote, true)).toEqual([
+      "1 foto cai num horário com dois momentos. Ela vai para Karaokê.",
+    ]);
+    expect(avisosDoLote(lote, false)).toEqual([
+      "2 fotos caem num horário com dois momentos. Elas vão para Karaokê.",
     ]);
   });
 });
