@@ -6,8 +6,8 @@ import ceuComputadorWebp from "~/imagens/ceu-computador.webp";
 import logoAvif from "~/imagens/logo-branco.avif";
 import logoWebp from "~/imagens/logo-branco.webp";
 
-// O fim da página de fotos: o branco se desfaz em nuvens e vira o azul da home, com o
-// logo, que leva para o início. As imagens são feitas com a nuvem.png do Tuti
+// O fim da página de fotos e da linha do tempo: o branco se desfaz em nuvens e vira o azul da
+// home, com o logo, que leva para o início. As imagens são feitas com a nuvem.png do Tuti
 // (DESIGN.md, "Peças de produção"). O WebP é para o navegador que não abre AVIF, como o
 // Safari do iOS 15.
 export function Ceu() {

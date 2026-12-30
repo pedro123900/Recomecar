@@ -1,23 +1,18 @@
+import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/capa";
-import { Coracao } from "~/componentes/coracao";
 import { GradeFotos } from "~/componentes/grade-fotos";
-import { agruparAlbuns } from "~/lib/albuns";
-import { albunsComFotos, destaquesInstagramaveis } from "~/lib/albuns.server";
+import { IconeCaretRight } from "~/componentes/icones";
+import { parDoAlbum } from "~/lib/albuns.server";
 import { contextoCloudflare } from "~/lib/contexto";
-import { amostraEstavel, dataPorExtensoPtBr } from "~/lib/galeria";
+import { periodoPtBr, razaoNaGrade, urlDaGrade, type ItemGaleria } from "~/lib/galeria";
+import { tamanhoDoNome } from "~/lib/nome-do-retiro";
+import { parDaVisita, type Par } from "~/lib/par-de-fotos";
 import {
   carregarRetiroPublicado,
-  eventosComFotos,
-  idsPorEvento,
-  idsPorMomento,
-  itensPorIds,
+  parDeReserva,
+  temMidia,
 } from "~/lib/retiro-publico.server";
-
-const AMOSTRA_EVENTO = 2;
-// quantidade herdada dos destaques provisórios do Bloco A: a troca de fonte
-// (álbum Instagramáveis) não muda quantas fotos a capa mostra
-const DESTAQUES_CAPA = 2;
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -30,180 +25,93 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export async function loader({ context, params }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
-
-  const ids = await idsPorMomento(env.DB, retiro);
-  // destaques: as primeiras fotos do álbum "Instagramáveis" pela ordem manual
-  // da curadoria (match por nome — gate de 26/08/2026); sem o álbum, ou com
-  // ele vazio, o fallback é a amostra estável temporal do Bloco A
-  let destaques = await destaquesInstagramaveis(
-    env.DB,
-    retiro,
-    env.MIDIA_URL_PUBLICA,
-    DESTAQUES_CAPA,
-  );
-  if (destaques.length === 0) {
-    const idsDestaques = amostraEstavel(
-      ids.map((f) => f.id),
-      DESTAQUES_CAPA,
-      `destaques:${retiro.slug}`,
-    );
-    destaques = await itensPorIds(
-      env.DB,
-      retiro,
-      idsDestaques,
-      env.MIDIA_URL_PUBLICA,
-    );
-  }
-
-  // seção de álbuns: só os com fotos, agrupados na ordem manual
-  const albuns = agruparAlbuns(await albunsComFotos(env.DB, retiro));
-
-  // Preparação: eventos com foto, cada um com amostra estável
-  const eventos = await eventosComFotos(env.DB, retiro);
-  const idsEventos = await idsPorEvento(env.DB, retiro);
-  const porEvento = new Map<number, number[]>();
-  for (const f of idsEventos) {
-    const lista = porEvento.get(f.evento_id) ?? [];
-    lista.push(f.id);
-    porEvento.set(f.evento_id, lista);
-  }
-  const idsAmostras = eventos.flatMap((e) =>
-    amostraEstavel(
-      porEvento.get(e.id) ?? [],
-      AMOSTRA_EVENTO,
-      `preparacao:${retiro.slug}:${e.id}`,
-    ),
-  );
-  const itensAmostras = await itensPorIds(
-    env.DB,
-    retiro,
-    idsAmostras,
-    env.MIDIA_URL_PUBLICA,
-  );
-  const itemPorId = new Map(itensAmostras.map((i) => [i.id, i]));
-  const preparacao = eventos.map((e) => ({
-    ...e,
-    amostra: (porEvento.get(e.id) ?? [])
-      .filter((id) => itemPorId.has(id))
-      .map((id) => itemPorId.get(id)!),
-  }));
-
-  return { retiro, total: ids.length, destaques, preparacao, albuns };
+  const par: Par = (await parDoAlbum(env.DB, retiro, env.MIDIA_URL_PUBLICA)) ?? {
+    album: null,
+    fotos: await parDeReserva(env.DB, retiro, env.MIDIA_URL_PUBLICA),
+    paginas: {},
+  };
+  // sem foto nem vídeo nenhum, os três caminhos levariam a páginas vazias
+  const vazio = par.fotos.length === 0 && !(await temMidia(env.DB, retiro));
+  return { retiro, par, vazio };
 }
 
-export default function Capa({ loaderData }: Route.ComponentProps) {
-  const { retiro, total, destaques, preparacao, albuns } = loaderData;
+// O par da primeira leitura vale até a página ser recarregada: quem abre uma foto, vai à
+// linha do tempo e volta encontra as mesmas duas (par-de-fotos.ts). O hydrate faz a primeira
+// leitura, a que veio no HTML, passar por aqui também, sem outra ida ao servidor.
+const paresDaVisita = new Map<string, Par>();
+
+export async function clientLoader({ params, serverLoader }: Route.ClientLoaderArgs) {
+  const dados = await serverLoader();
+  return { ...dados, par: parDaVisita(paresDaVisita, params.edicao, dados.par) };
+}
+clientLoader.hydrate = true as const;
+
+export default function PaginaDoRetiro({ loaderData }: Route.ComponentProps) {
+  const { retiro, par, vazio } = loaderData;
   const base = `/retiros/${retiro.slug}`;
+  const razoes = par.fotos.reduce((soma, f) => soma + razaoNaGrade(f.largura, f.altura), 0);
+  // a foto aberta só acha as vizinhas na página da grade em que está: depois da primeira, ela vai
+  // no endereço
+  const abrir = (foto: ItemGaleria) =>
+    urlDaGrade(
+      `${base}/fotos`,
+      { album: par.album ?? undefined },
+      { pagina: par.paginas[foto.id], foto: String(foto.id) },
+      {},
+    );
   return (
-    <main className="mx-auto max-w-5xl p-4">
-      <header>
-        <h1 className="text-2xl font-bold">{retiro.titulo}</h1>
-        <p>
-          Série {retiro.serie} · nº {retiro.numero}
-        </p>
-        <p>
-          De {dataPorExtensoPtBr(retiro.data_dia1)} a{" "}
-          {dataPorExtensoPtBr(retiro.data_dia3)}
-          {retiro.data_pre && (
-            <> · Pré-retiro: {dataPorExtensoPtBr(retiro.data_pre)}</>
+    <main className="pagina">
+      <div className="retiro" style={{ "--razoes": razoes } as CSSProperties}>
+        <header className="retiro-quem">
+          <h1
+            className="retiro-nome"
+            style={{ "--nome": tamanhoDoNome(retiro.numero, retiro.serie) } as CSSProperties}
+          >
+            <span className="retiro-numero">{retiro.numero}</span>{" "}
+            <span className="retiro-serie">{retiro.serie}</span>
+          </h1>
+          <p className="retiro-data">{periodoPtBr(retiro.data_dia1, retiro.data_dia3)}</p>
+          {retiro.padroeiro_nome && (
+            <p className="retiro-padroeiro">
+              Sob a proteção de {retiro.padroeiro_nome}
+              {retiro.padroeiro_invocacao && (
+                <>
+                  ,<br />
+                  {retiro.padroeiro_invocacao}
+                </>
+              )}
+            </p>
           )}
-        </p>
-        {retiro.padroeiro_nome && (
-          <p>
-            Sob a proteção de {retiro.padroeiro_nome}
-            {retiro.padroeiro_invocacao && <>, {retiro.padroeiro_invocacao}</>}
-          </p>
+        </header>
+        {par.fotos.length > 0 && (
+          <div className="retiro-par">
+            <GradeFotos itens={par.fotos} urlItem={abrir} emDestaque />
+          </div>
         )}
-      </header>
-
-      {destaques.length > 0 && (
-        <section aria-label="Destaques" className="mt-6">
-          <h2 className="text-xl font-bold">Destaques</h2>
-          <GradeFotos
-            itens={destaques}
-            urlItem={(item) => `${base}/fotos?foto=${item.id}`}
-          />
-        </section>
-      )}
-
-      {preparacao.length > 0 && (
-        <section aria-label="Preparação" className="mt-6">
-          <h2 className="text-xl font-bold">Preparação</h2>
-          {preparacao.map((evento) => (
-            <section
-              key={evento.id}
-              aria-label={evento.nome}
-              className="mt-4"
-            >
-              <h3 className="font-bold">{evento.nome}</h3>
-              <p className="text-sm">{dataPorExtensoPtBr(evento.data)}</p>
-              <GradeFotos
-                itens={evento.amostra}
-                urlItem={(item) =>
-                  `${base}/fotos?evento=${evento.id}&foto=${item.id}`
-                }
-              />
-              <p className="mt-1">
-                <Link
-                  to={`${base}/fotos?evento=${evento.id}`}
-                  className="underline"
-                >
-                  Ver todas ({evento.total})
-                </Link>
-              </p>
-            </section>
-          ))}
-        </section>
-      )}
-
-      {albuns.length > 0 && (
-        <section aria-label="Álbuns" className="mt-6">
-          <h2 className="text-xl font-bold">Álbuns</h2>
-          {albuns.map((g) => (
-            <div key={g.grupo ?? `solto-${g.albuns[0].id}`} className="mt-2">
-              {g.grupo && <h3 className="font-bold">{g.grupo}</h3>}
-              <ul className="list-none p-0">
-                {g.albuns.map((a) => (
-                  <li key={a.id}>
-                    <Link
-                      to={`${base}/fotos?album=${a.id}`}
-                      className="underline"
-                    >
-                      <Coracao cor={a.cor} /> {a.nome} ({a.total})
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <nav aria-label="Visões da galeria" className="mt-6">
-        <ul className="grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-          <li>
-            <Link
-              to={`${base}/pastas`}
-              className="block border p-4 text-lg underline"
-            >
-              Ver por pastas
-            </Link>
-          </li>
-          <li>
-            <Link
-              to={`${base}/linha-do-tempo`}
-              className="block border p-4 text-lg underline"
-            >
-              Linha do tempo
-            </Link>
-          </li>
-        </ul>
-        <p className="mt-2">
-          <Link to={`${base}/fotos`} className="text-sm underline">
-            Todas as fotos ({total})
+      </div>
+      {vazio ? (
+        <p className="branco sem-fotos">Nenhuma foto ainda.</p>
+      ) : (
+        <nav aria-label="Visões da galeria" className="branco caminhos">
+          <ul>
+            <li>
+              <Link to={`${base}/pastas`} className="caminho">
+                <span className="nome">Ver por pastas</span>
+                <IconeCaretRight tamanho={22} />
+              </Link>
+            </li>
+            <li>
+              <Link to={`${base}/linha-do-tempo`} className="caminho">
+                <span className="nome">Linha do tempo</span>
+                <IconeCaretRight tamanho={22} />
+              </Link>
+            </li>
+          </ul>
+          <Link to={`${base}/fotos`} className="caminho-leve">
+            Todas as fotos
           </Link>
-        </p>
-      </nav>
+        </nav>
+      )}
     </main>
   );
 }

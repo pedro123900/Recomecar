@@ -221,9 +221,9 @@ export default function AdminAlbuns({
       {erro && <p role="alert">{erro}</p>}
       <p>
         <small>
-          O álbum <strong>Instagramáveis</strong> alimenta os destaques da capa
-          da edição (as primeiras fotos, na ordem manual da curadoria).
-          Renomeá-lo desfaz esse vínculo e a capa volta à amostra automática.
+          As duas fotos da página do retiro saem do álbum{" "}
+          <strong>Instagramáveis</strong>, sorteadas a cada visita. Sem foto
+          nele, ou com outro nome, o site escolhe duas do retiro.
         </small>
       </p>
 

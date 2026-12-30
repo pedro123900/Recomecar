@@ -9,12 +9,14 @@ import { faixasDosDias, type FaixaDia } from "./faixas";
 import {
   diasDoRetiro,
   itemGaleria,
+  sorteioEstavel,
   type DiaDoRetiro,
   type ItemGaleria,
   type LinhaFotoGaleria,
   type MomentoDoFiltro,
 } from "./galeria";
-import { agruparPorTurno, type GrupoDoTurno } from "./turnos";
+import { sortearPar } from "./par-de-fotos";
+import { CORTE_TARDE, agruparPorTurno, type GrupoDoTurno } from "./turnos";
 import type { Retiro } from "./tipos";
 
 // Exclusividade (Bloco C, decisão fechada): foto em álbum exclusivo sai de
@@ -115,6 +117,14 @@ export const DE_FOTOS = `FROM fotos f LEFT JOIN momentos m ON m.id = f.momento_i
 // vídeos desta fase não têm capturada_em: vão para o fim, ordem estável
 export const ORDEM_CRONOLOGICA = `ORDER BY (f.capturada_em IS NULL), f.capturada_em, f.id`;
 
+// Os ids vão num valor só: o D1 aceita no máximo 100 por consulta, e a linha do tempo de um
+// retiro com 34 momentos já passa disso. O CROSS JOIN faz o banco partir deles; sem ele, o
+// banco percorre todas as fotos do retiro para achar as pedidas.
+export const SQL_ITENS_POR_IDS = `SELECT ${COLUNAS_GRADE}
+   FROM json_each(?) pedida CROSS JOIN fotos f ON f.id = pedida.value
+   LEFT JOIN momentos m ON m.id = f.momento_id LEFT JOIN eventos e ON e.id = f.evento_id
+  WHERE f.retiro_id = ? AND ${SEM_ALBUM_EXCLUSIVO} ${ORDEM_CRONOLOGICA}`;
+
 export async function itensPorIds(
   db: D1Database,
   retiro: Retiro,
@@ -122,12 +132,9 @@ export async function itensPorIds(
   basePublica: string | undefined,
 ): Promise<ItemGaleria[]> {
   if (ids.length === 0) return [];
-  const marcadores = ids.map(() => "?").join(", ");
   const { results } = await db
-    .prepare(
-      `SELECT ${COLUNAS_GRADE} ${DE_FOTOS} AND f.id IN (${marcadores}) ${ORDEM_CRONOLOGICA}`,
-    )
-    .bind(retiro.id, ...ids)
+    .prepare(SQL_ITENS_POR_IDS)
+    .bind(JSON.stringify(ids), retiro.id)
     .all<LinhaFotoGaleria>();
   return results.map((l) => itemGaleria(l, retiro.titulo, basePublica));
 }
@@ -162,23 +169,6 @@ export async function eventoExiste(
 ): Promise<boolean> {
   const linha = await db.prepare(SQL_EVENTO_EXISTE).bind(eventoId, retiro.id).first();
   return linha !== null;
-}
-
-// Ids das fotos de evento em ordem cronológica — base barata (só inteiros)
-// para as amostras estáveis da seção Preparação da capa.
-export const SQL_IDS_POR_EVENTO = `SELECT f.id, f.evento_id FROM fotos f
-  WHERE f.retiro_id = ? AND f.evento_id IS NOT NULL AND ${SEM_ALBUM_EXCLUSIVO}
-  ORDER BY (f.capturada_em IS NULL), f.capturada_em, f.id`;
-
-export async function idsPorEvento(
-  db: D1Database,
-  retiro: Retiro,
-): Promise<{ id: number; evento_id: number }[]> {
-  const { results } = await db
-    .prepare(SQL_IDS_POR_EVENTO)
-    .bind(retiro.id)
-    .all<{ id: number; evento_id: number }>();
-  return results;
 }
 
 // Ids de todas as fotos do retiro em ordem cronológica, com o momento —
@@ -245,4 +235,42 @@ export async function turnosDoDiaComFotos(
 > {
   const momentos = await momentosDoDiaComFotos(db, retiro, dia.data);
   return agruparPorTurno(dia.ordinal, dia.data, momentos);
+}
+
+// ---------------------------------------------------------------------------
+// A página do retiro enquanto o álbum "Instagramáveis" não existe ou está vazio.
+
+// As candidatas: as 60 primeiras fotos com data, a partir de uma hora. É a página mais aberta
+// do site, e o que ela lê do banco não pode crescer com o retiro.
+export const SQL_RESERVA = `SELECT f.id, f.largura, f.altura FROM fotos f
+  WHERE f.retiro_id = ? AND f.tipo = 'foto' AND f.capturada_em >= ? AND ${SEM_ALBUM_EXCLUSIVO}
+  ORDER BY f.capturada_em, f.id LIMIT 60`;
+
+// Sempre as mesmas duas, da tarde do segundo dia em diante, que é quando há mais luz. Sem duas
+// ali, das primeiras do retiro. Vazio = o retiro não tem foto com data.
+export async function parDeReserva(
+  db: D1Database,
+  retiro: Retiro,
+  basePublica: string | undefined,
+): Promise<ItemGaleria[]> {
+  let ids: number[] = [];
+  for (const desde of [`${retiro.data_dia2} ${CORTE_TARDE}`, ""]) {
+    const { results } = await db
+      .prepare(SQL_RESERVA)
+      .bind(retiro.id, desde)
+      .all<{ id: number; largura: number; altura: number }>();
+    ids = sortearPar(results, sorteioEstavel(`reserva:${retiro.slug}`)).map((f) => f.id);
+    if (ids.length === 2) break;
+  }
+  const itens = await itensPorIds(db, retiro, ids, basePublica);
+  // a em pé primeiro, como o sorteio devolveu
+  return itens.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+}
+
+// Se o retiro já tem alguma foto ou vídeo, em qualquer lugar: sem nada, os caminhos da
+// página dele levariam a páginas vazias.
+export const SQL_TEM_MIDIA = `SELECT 1 FROM fotos WHERE retiro_id = ? LIMIT 1`;
+
+export async function temMidia(db: D1Database, retiro: Retiro): Promise<boolean> {
+  return (await db.prepare(SQL_TEM_MIDIA).bind(retiro.id).first()) !== null;
 }

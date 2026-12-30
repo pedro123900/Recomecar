@@ -45,6 +45,18 @@ export function dataSemSemanaPtBr(data: string): string {
   return `${d.getUTCDate()} de ${mes} de ${d.getUTCFullYear()}`;
 }
 
+// Do primeiro ao último dia: "2 a 4 de janeiro de 2099". O mês e o ano só aparecem duas
+// vezes quando mudam no meio.
+export function periodoPtBr(inicio: string, fim: string): string {
+  const [de, ate] = [inicio, fim].map((data) => new Date(`${data}T00:00:00Z`));
+  const dia = de.getUTCDate();
+  const mes = MESES[de.getUTCMonth()];
+  const ano = de.getUTCFullYear();
+  if (ano !== ate.getUTCFullYear()) return `${dia} de ${mes} de ${ano} a ${dataSemSemanaPtBr(fim)}`;
+  if (mes !== MESES[ate.getUTCMonth()]) return `${dia} de ${mes} a ${dataSemSemanaPtBr(fim)}`;
+  return `${dia} a ${dataSemSemanaPtBr(fim)}`;
+}
+
 // 'YYYY-MM-DD' -> "sexta-feira, 25 de setembro de 2026"
 export function dataPorExtensoPtBr(data: string): string {
   return `${diaDaSemana(data)}, ${dataSemSemanaPtBr(data)}`;
@@ -152,8 +164,8 @@ export function itemGaleria(
 }
 
 // ---------------------------------------------------------------------------
-// Bloco A: amostra estável, dias ordinais, filtros da grade, paginação e
-// blocos da linha do tempo — tudo função pura, testada em galeria.test.ts.
+// Bloco A: amostra estável, dias ordinais, filtros da grade e paginação: tudo função
+// pura, testada em galeria.test.ts. A linha do tempo mora em linha-do-tempo.ts.
 
 // Hash FNV-1a de 32 bits — semente textual -> inteiro para o PRNG.
 function hash32(texto: string): number {
@@ -175,6 +187,11 @@ function prng(semente: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Sorteio que dá sempre os mesmos números para a mesma semente.
+export function sorteioEstavel(semente: string): () => number {
+  return prng(hash32(semente));
 }
 
 // Amostra de n itens com semente estável: mesma semente => mesma amostra em
@@ -646,37 +663,4 @@ export function paginar(
     ? Math.min(Math.max(pedida, 1), paginas)
     : 1;
   return { pagina, paginas, offset: (pagina - 1) * porPagina };
-}
-
-// Linha do tempo: um bloco por momento COM fotos, em ordem cronológica.
-// Fotos sem momento não aparecem aqui (a linha do tempo é a narrativa do
-// cronograma) — só nas pastas do dia e na grade.
-export interface BlocoLinhaDoTempo {
-  momentoId: number;
-  nome: string;
-  dia: string;
-  musica: string | null;
-  total: number;
-}
-
-export function blocosLinhaDoTempo(
-  momentos: {
-    id: number;
-    nome: string;
-    dia: string;
-    inicio: string;
-    musica: string | null;
-  }[],
-  contagens: Record<number, number>,
-): BlocoLinhaDoTempo[] {
-  return [...momentos]
-    .sort((a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0))
-    .filter((m) => (contagens[m.id] ?? 0) > 0)
-    .map((m) => ({
-      momentoId: m.id,
-      nome: m.nome,
-      dia: m.dia,
-      musica: m.musica,
-      total: contagens[m.id],
-    }));
 }
