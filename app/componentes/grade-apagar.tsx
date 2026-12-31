@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -27,7 +28,7 @@ import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
-  pedidasDoApagar,
+  marcadasNaListaNova,
   problemaDaEdicao,
   telaDaEdicao,
   type Acontecimento,
@@ -146,11 +147,12 @@ export function GradeApagar({
 
   // Página, filtro ou acervo mudou: a seleção antiga não vale mais. O resultado do
   // apagar não sai aqui: o próprio apagar muda o acervo (tela-da-edicao.ts). A janela
-  // aberta fecha junto: sem nada marcado, ela não teria o que apagar.
+  // aberta fecha junto: sem nada marcado, ela não teria o que apagar. Vale antes de pintar:
+  // senão a foto nova, com o número da que saiu, apareceria marcada por um ou dois quadros.
   const desmarcar = useEffectEvent(() => {
-    if (emDuvida === null) setSelecao(new Set());
+    setSelecao((atual) => marcadasNaListaNova(atual, resultado, itens));
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     desmarcar();
     setConfirmando(false);
   }, [itens]);
@@ -218,13 +220,12 @@ export function GradeApagar({
     setConfirmando(false);
     setApagando(true);
     listaDoPedido.current = itens;
-    const pedidas = pedidasDoApagar(selecionados, resultado);
     // nulo quando o site não respondeu, ou quando a resposta não é a dele
     const resposta: RespostaDoApagar | null = await pedirAoSite(
       enderecoDaAcao,
-      pedidoDe("apagar", pedidas),
+      pedidoDe("apagar", selecionados),
     ).catch(() => null);
-    aoAcontecer({ tipo: "apagou", resposta, pedidas });
+    aoAcontecer({ tipo: "apagou", resposta, pedidas: selecionados });
     // o que estava marcado já saiu, ou a grade vai ser lida de novo de qualquer jeito
     if (resposta !== null) setSelecao(new Set());
     emPedido.current = false;

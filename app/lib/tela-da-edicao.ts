@@ -70,11 +70,19 @@ export function resultadoDoApagar(
   return { tipo: inteiro ? "frase" : "problema", texto, sobraram };
 }
 
-// O que vai no pedido, com a chave que a pessoa viu. O banco reaproveita o número da última
-// foto apagada: na lista nova, o da foto em dúvida pode ser de outra, que ninguém marcou.
-export function pedidasDoApagar(marcadas: Pedida[], resultado: ResultadoDoApagar): Pedida[] {
-  const emDuvida = resultado?.tipo === "duvida" ? resultado.pedidas : [];
-  return marcadas.map((marcada) => emDuvida.find((d) => d.id === marcada.id) ?? marcada);
+// O que continua marcado quando chega outra lista: nada ou, na dúvida do apagar, o que a
+// pessoa marcou. O banco reaproveita o número da última foto apagada: o que agora é de outra
+// foto sai, porque essa ninguém marcou.
+export function marcadasNaListaNova(
+  marcadas: ReadonlySet<number>,
+  resultado: ResultadoDoApagar,
+  itens: Pedida[],
+): Set<number> {
+  if (resultado?.tipo !== "duvida") return new Set();
+  const deOutra = itens.filter((i) =>
+    resultado.pedidas.some((p) => p.id === i.id && p.chave !== i.chave),
+  );
+  return new Set([...marcadas].filter((id) => !deOutra.some((i) => i.id === id)));
 }
 
 // O que a pessoa marcou, sem o que o site disse que já não existe.

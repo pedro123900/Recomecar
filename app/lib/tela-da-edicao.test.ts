@@ -3,7 +3,7 @@ import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
-  pedidasDoApagar,
+  marcadasNaListaNova,
   problemaDaEdicao,
   resultadoDoApagar,
   telaDaEdicao,
@@ -141,18 +141,22 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
   });
 });
 
-describe("pedidasDoApagar: a chave que vai no pedido", () => {
-  test("dada a dúvida, quando a lista nova traz outra foto com o número de uma delas, então vai a chave que a pessoa tinha visto", () => {
-    const nova = { id: 1, chave: "outra", tipo: "video" } as const;
-    expect(pedidasDoApagar([nova, PEDIDAS[1]], DUVIDA)).toEqual([PEDIDAS[0], PEDIDAS[1]]);
+describe("marcadasNaListaNova: a seleção quando chega outra lista", () => {
+  const marcadas = new Set([1, 2, 9]);
+
+  test("sem dúvida, então nada continua marcado", () => {
+    for (const resultado of [null, FRASE, SOBROU]) {
+      expect(marcadasNaListaNova(marcadas, resultado, [...PEDIDAS])).toEqual(new Set());
+    }
   });
 
-  test("dada a foto que não está em dúvida, então vai a chave que está na lista", () => {
-    const outra = { id: 9, chave: "k9", tipo: "foto" } as const;
-    expect(pedidasDoApagar([PEDIDAS[0], outra], DUVIDA)).toEqual([PEDIDAS[0], outra]);
-    for (const resultado of [null, FRASE, SOBROU]) {
-      expect(pedidasDoApagar([outra], resultado)).toEqual([outra]);
-    }
+  test("dada a dúvida, então as fotos continuam marcadas, também a que foi para outra página", () => {
+    expect(marcadasNaListaNova(marcadas, DUVIDA, [PEDIDAS[0]])).toEqual(marcadas);
+  });
+
+  test("dada a dúvida, quando a lista nova traz outra foto com o número de uma delas, então essa não vem marcada", () => {
+    const nova = { id: 1, chave: "outra", tipo: "video" } as const;
+    expect(marcadasNaListaNova(marcadas, DUVIDA, [nova, PEDIDAS[1]])).toEqual(new Set([2, 9]));
   });
 });
 
