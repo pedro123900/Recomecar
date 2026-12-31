@@ -39,6 +39,9 @@ const LARGURA_DO_RESTO = { vídeo: 3.34, vídeos: 3.79 };
 const soma = (texto: string, larguras: Record<string, number>) =>
   [...texto].reduce((total, sinal) => total + larguras[sinal], 0);
 
+// a página do retiro escreve o número dela com a mesma letra
+export const larguraDoNumero = (numero: string) => soma(numero, NO_NUMERO);
+
 export function numeroDaGrade(fotos: number, videos: number): NumeroDaGrade {
   // filtro só com vídeo: o número conta os vídeos
   const soVideo = fotos === 0 && videos > 0;

@@ -19,16 +19,21 @@ const POUCAS = 3;
 // grade manda; capa e linha do tempo abrem a foto sem marca, de propósito).
 // substituirItem troca a URL no lugar: com uma foto já aberta, abrir outra pela
 // grade é trocar de foto, não um passo novo.
+// emDestaque é para as duas fotos da página do retiro: vêm junto com a página, sem esperar a
+// rolagem, e no computador, onde aparecem grandes, são as de 1600px, porque a miniatura de
+// 600 ficaria embaçada.
 export function GradeFotos({
   itens,
   urlItem,
   estadoItem,
   substituirItem,
+  emDestaque,
 }: {
   itens: ItemGaleria[];
   urlItem?: (item: ItemGaleria) => string;
   estadoItem?: unknown;
   substituirItem?: boolean;
+  emDestaque?: boolean;
 }) {
   const lista = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -44,6 +49,7 @@ export function GradeFotos({
           url={urlItem?.(item)}
           estado={estadoItem}
           substituir={substituirItem}
+          emDestaque={emDestaque}
         />
       ))}
     </ul>
@@ -55,24 +61,36 @@ function Miniatura({
   url,
   estado,
   substituir,
+  emDestaque,
 }: {
   item: ItemGaleria;
   url?: string;
   estado?: unknown;
   substituir?: boolean;
+  emDestaque?: boolean;
 }) {
   const { chegada, eventos } = useChegada();
+  const imagem = (
+    <img
+      {...eventos}
+      src={item.urlExibicao}
+      alt={item.alt}
+      width={item.largura}
+      height={item.altura}
+      loading={emDestaque ? "eager" : "lazy"}
+      decoding="async"
+    />
+  );
   const conteudo = (
     <>
-      <img
-        {...eventos}
-        src={item.urlExibicao}
-        alt={item.alt}
-        width={item.largura}
-        height={item.altura}
-        loading="lazy"
-        decoding="async"
-      />
+      {emDestaque ? (
+        <picture>
+          <source media="(min-width: 1024px)" srcSet={item.urlAmpliada} />
+          {imagem}
+        </picture>
+      ) : (
+        imagem
+      )}
       {/* cada navegador mostra (ou esconde) o texto alternativo de um jeito: o
           site desenha o dele, e o leitor de tela lê só o da imagem */}
       {chegada === "falhou" && (

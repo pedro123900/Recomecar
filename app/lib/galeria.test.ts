@@ -6,7 +6,6 @@ import {
   amostraEstavel,
   criarTravaDoVoltar,
   analisarFiltros,
-  blocosLinhaDoTempo,
   condicoesGrade,
   dataDoDia,
   dataPorExtensoPtBr,
@@ -19,7 +18,9 @@ import {
   ordinalDoDia,
   novaMarcaDeAba,
   paginar,
+  periodoPtBr,
   razaoNaGrade,
+  sorteioEstavel,
   textoAlternativo,
   turnosDaFaixa,
   urlDaGrade,
@@ -38,6 +39,28 @@ describe("dataPorExtensoPtBr", () => {
   test("domingo e virada de mês", () => {
     expect(dataPorExtensoPtBr("2026-11-01")).toBe(
       "domingo, 1 de novembro de 2026",
+    );
+  });
+});
+
+describe("periodoPtBr: do primeiro ao último dia do retiro", () => {
+  test("dado um retiro dentro do mês, então o mês e o ano aparecem uma vez", () => {
+    expect(periodoPtBr("2099-01-02", "2099-01-04")).toBe("2 a 4 de janeiro de 2099");
+  });
+
+  test("dado um retiro que atravessa o mês, então os dois meses aparecem", () => {
+    expect(periodoPtBr("2099-04-30", "2099-05-02")).toBe("30 de abril a 2 de maio de 2099");
+  });
+
+  test("dado um retiro que atravessa o ano, então os dois anos aparecem", () => {
+    expect(periodoPtBr("2099-12-31", "2100-01-02")).toBe(
+      "31 de dezembro de 2099 a 2 de janeiro de 2100",
+    );
+  });
+
+  test("dado o mesmo mês em anos diferentes, então nada é resumido", () => {
+    expect(periodoPtBr("2099-01-02", "2100-01-04")).toBe(
+      "2 de janeiro de 2099 a 4 de janeiro de 2100",
     );
   });
 });
@@ -276,6 +299,17 @@ describe("diasDoRetiro", () => {
   });
 });
 
+describe("sorteioEstavel", () => {
+  test("dada a mesma semente, então os números são os mesmos, na mesma ordem", () => {
+    const [um, outro] = [sorteioEstavel("reserva:97-teste"), sorteioEstavel("reserva:97-teste")];
+    expect([um(), um(), um()]).toEqual([outro(), outro(), outro()]);
+  });
+
+  test("dada outra semente, então os números mudam", () => {
+    expect(sorteioEstavel("reserva:97-teste")()).not.toBe(sorteioEstavel("reserva:98-teste")());
+  });
+});
+
 describe("nomePublicoDoDia (o nome do dia nas telas públicas)", () => {
   test("dado um retiro que começa numa quinta, então o primeiro dia é Quinta, o rotulo do admin continua Dia 1 e o pré continua Pré-retiro", () => {
     const dias = diasDoRetiro({
@@ -508,30 +542,6 @@ describe("paginar", () => {
 
   test("acervo vazio tem uma página vazia", () => {
     expect(paginar(0, undefined)).toEqual({ pagina: 1, paginas: 1, offset: 0 });
-  });
-});
-
-describe("blocosLinhaDoTempo", () => {
-  const momentos = [
-    { id: 2, nome: "Vigília", dia: "2099-09-25", inicio: "2099-09-25 22:00:00", musica: null },
-    { id: 1, nome: "Abertura", dia: "2099-09-25", inicio: "2099-09-25 18:00:00", musica: "Aleluia" },
-    { id: 3, nome: "Missa", dia: "2099-09-26", inicio: "2099-09-26 08:00:00", musica: null },
-  ];
-
-  test("blocos em ordem cronológica, só momentos com fotos", () => {
-    const blocos = blocosLinhaDoTempo(momentos, { 1: 5, 2: 0, 3: 2 });
-    expect(blocos.map((b) => b.nome)).toEqual(["Abertura", "Missa"]);
-    expect(blocos[0]).toEqual({
-      momentoId: 1,
-      nome: "Abertura",
-      dia: "2099-09-25",
-      musica: "Aleluia",
-      total: 5,
-    });
-  });
-
-  test("momento sem contagem registrada conta como zero", () => {
-    expect(blocosLinhaDoTempo(momentos, {})).toEqual([]);
   });
 });
 

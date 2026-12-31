@@ -8,10 +8,12 @@
 
 import { ehInstagramaveis } from "./albuns";
 import {
+  FOTOS_POR_PAGINA,
   itemGaleria,
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "./galeria";
+import { sortearPar, type Par } from "./par-de-fotos";
 import { COLUNAS_GRADE, CONTAGEM_POR_TIPO } from "./retiro-publico.server";
 import type { Retiro } from "./tipos";
 
@@ -154,21 +156,44 @@ export async function carregarAlbumAdmin(
   return { retiro, album };
 }
 
-// Destaques da capa: as primeiras fotos do álbum "Instagramáveis" pela ordem
-// manual. O álbum é achado pelo nome normalizado em JS (o NOCASE do SQL não
-// dobra acento); sem álbum ou vazio, devolve [] e a capa cai no fallback
-// (amostra estável — essa sim temporal, com o fragmento de exclusão).
-export async function destaquesInstagramaveis(
+// O álbum "Instagramáveis" para o sorteio da página do retiro, na ordem da curadoria: só o que
+// ele precisa saber de cada item. Os vídeos não saem, mas contam na página da grade.
+export const SQL_FOTOS_DO_SORTEIO = `SELECT f.id, f.tipo, f.largura, f.altura
+   FROM album_fotos af JOIN fotos f ON f.id = af.foto_id
+  WHERE af.album_id = ? AND f.retiro_id = ?
+  ORDER BY af.ordem, af.foto_id`;
+
+// As duas fotos da página do retiro, sorteadas no álbum. Ele é achado pelo nome
+// normalizado em JS (o NOCASE do SQL não dobra acento). Nulo = o álbum não existe ou não tem
+// foto, e a página usa as de reserva (retiro-publico.server.ts).
+export async function parDoAlbum(
   db: D1Database,
   retiro: Retiro,
   basePublica: string | undefined,
-  limite: number,
-): Promise<ItemGaleria[]> {
+  sorteio: () => number = Math.random,
+): Promise<Par | null> {
   const { results: albuns } = await db
     .prepare("SELECT id, nome FROM albuns WHERE retiro_id = ?")
     .bind(retiro.id)
     .all<{ id: number; nome: string }>();
   const album = albuns.find((a) => ehInstagramaveis(a.nome));
-  if (!album) return [];
-  return itensDoAlbum(db, retiro, album.id, basePublica, limite);
+  if (!album) return null;
+  const { results: naCuradoria } = await db
+    .prepare(SQL_FOTOS_DO_SORTEIO)
+    .bind(album.id, retiro.id)
+    .all<Pick<LinhaFotoGaleria, "id" | "tipo" | "largura" | "altura">>();
+  const candidatas = naCuradoria
+    .map((f, i) => ({ ...f, pagina: Math.floor(i / FOTOS_POR_PAGINA) + 1 }))
+    .filter((f) => f.tipo === "foto");
+  const sorteadas = sortearPar(candidatas, sorteio);
+  const itens = await Promise.all(
+    sorteadas.map((f) => itemDoAlbumPorId(db, retiro, album.id, f.id, basePublica)),
+  );
+  // nulo aqui é a foto apagada entre uma leitura e outra
+  const fotos = itens.filter((f) => f !== null);
+  if (fotos.length === 0) return null;
+  const paginas = Object.fromEntries(
+    sorteadas.filter((f) => f.pagina > 1).map((f) => [f.id, String(f.pagina)]),
+  );
+  return { album: album.id, fotos, paginas, possiveis: candidatas.map((f) => f.id) };
 }

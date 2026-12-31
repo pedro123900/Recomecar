@@ -4,6 +4,7 @@ import {
   SQL_ALBUNS_COM_FOTOS,
   SQL_CONTAR_FOTOS_DO_ALBUM,
   SQL_FOTOS_DO_ALBUM,
+  SQL_FOTOS_DO_SORTEIO,
   SQL_FOTO_DO_ALBUM,
 } from "./albuns.server";
 
@@ -15,9 +16,10 @@ import {
 
 describe("consulta curada não embute a exclusão de álbum exclusivo", () => {
   const consultas: Record<string, string> = {
-    "álbuns com fotos (seção da capa e abas)": SQL_ALBUNS_COM_FOTOS,
+    "álbuns com fotos (abas da grade)": SQL_ALBUNS_COM_FOTOS,
     "álbum que existe, com foto ou sem (página sem foto)": SQL_ALBUM_EXISTE,
-    "fotos do álbum (grade ?album= e destaques)": SQL_FOTOS_DO_ALBUM,
+    "fotos do álbum (grade ?album=)": SQL_FOTOS_DO_ALBUM,
+    "fotos do sorteio da página do retiro": SQL_FOTOS_DO_SORTEIO,
     "contagem do álbum (paginação)": SQL_CONTAR_FOTOS_DO_ALBUM,
     "foto isolada do álbum (lightbox por URL)": SQL_FOTO_DO_ALBUM,
   };

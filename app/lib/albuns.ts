@@ -1,8 +1,8 @@
 ﻿// Regras puras dos álbuns (Bloco C, "Modelo de organização do acervo",
 // item 3). Camadas de validação: o UNIQUE NOCASE do schema pega duplicata
 // exata ASCII; a igualdade ignorando acento, o emoji no nome e o vínculo do
-// álbum de destaques ("Instagramáveis", match por nome — decisão do gate de
-// 26/08/2026) vivem aqui, chamadas pelo admin e pela capa.
+// álbum das fotos da página do retiro ("Instagramáveis", match por nome —
+// decisão do gate de 26/08/2026) vivem aqui, chamadas pelo admin e por ela.
 
 // Mesma normalização do slugify: NFD separa o acento, que é descartado.
 export function normalizarNome(nome: string): string {
@@ -29,9 +29,9 @@ export function validarNome(
   return null;
 }
 
-// O álbum que alimenta os destaques da capa é identificado pelo nome
-// normalizado; renomeá-lo desfaz o vínculo em silêncio e a capa volta ao
-// fallback (amostra estável) — por isso a dica fixa na tela do admin.
+// O álbum de onde saem as duas fotos da página do retiro é identificado pelo nome
+// normalizado; renomeá-lo desfaz o vínculo em silêncio, e a página volta às fotos de
+// reserva. Por isso a dica fixa na tela do admin.
 export function ehInstagramaveis(nome: string): boolean {
   return normalizarNome(nome) === "instagramaveis";
 }
@@ -43,29 +43,4 @@ export function validarCor(cor: string | null): string | null {
   return /^#[0-9a-f]{6}$/i.test(cor)
     ? null
     : "Cor inválida: escolha um coração da paleta.";
-}
-
-// Seção pública: uma única ordem manual (a dos álbuns); o grupo aparece na
-// posição do seu primeiro álbum e reúne os demais; álbum sem grupo fica
-// solto na própria posição (decisão registrada na migration 0006).
-export function agruparAlbuns<T extends { grupo: string | null }>(
-  albuns: T[],
-): { grupo: string | null; albuns: T[] }[] {
-  const grupos: { grupo: string | null; albuns: T[] }[] = [];
-  const porRotulo = new Map<string, T[]>();
-  for (const album of albuns) {
-    if (album.grupo === null) {
-      grupos.push({ grupo: null, albuns: [album] });
-      continue;
-    }
-    const existente = porRotulo.get(album.grupo);
-    if (existente) {
-      existente.push(album);
-    } else {
-      const lista = [album];
-      porRotulo.set(album.grupo, lista);
-      grupos.push({ grupo: album.grupo, albuns: lista });
-    }
-  }
-  return grupos;
 }

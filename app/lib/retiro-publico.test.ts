@@ -4,11 +4,12 @@ import {
   SEM_ALBUM_EXCLUSIVO,
   SQL_EVENTOS_COM_FOTOS,
   SQL_EVENTO_EXISTE,
-  SQL_IDS_POR_EVENTO,
   SQL_IDS_POR_MOMENTO,
+  SQL_ITENS_POR_IDS,
   SQL_MOMENTOS_COM_FOTO_PUBLICA,
   SQL_MOMENTOS_DO_DIA,
   SQL_MOMENTOS_DO_RETIRO,
+  SQL_RESERVA,
   SQL_TEM_GERAL,
 } from "./retiro-publico.server";
 
@@ -30,9 +31,10 @@ describe("fragmento de exclusão", () => {
 describe("toda consulta temporal pública embute a exclusão", () => {
   const consultas: Record<string, string> = {
     "grade única e contagens (DE_FOTOS)": DE_FOTOS,
-    "ids por momento (capa e linha do tempo)": SQL_IDS_POR_MOMENTO,
-    "ids por evento (amostras da Preparação)": SQL_IDS_POR_EVENTO,
-    "eventos com fotos (seção Preparação e abas)": SQL_EVENTOS_COM_FOTOS,
+    "ids por momento (linha do tempo)": SQL_IDS_POR_MOMENTO,
+    "fotos pelos ids (linha do tempo e página do retiro)": SQL_ITENS_POR_IDS,
+    "eventos com fotos (abas da grade)": SQL_EVENTOS_COM_FOTOS,
+    "fotos de reserva da página do retiro": SQL_RESERVA,
     "existe foto Geral (aba Geral, em Extras)": SQL_TEM_GERAL,
     "momentos do dia com fotos (pastas do dia)": SQL_MOMENTOS_DO_DIA,
     "momentos com foto pública (?momento= e abas da grade)": SQL_MOMENTOS_COM_FOTO_PUBLICA,
