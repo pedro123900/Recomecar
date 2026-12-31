@@ -28,20 +28,24 @@ export interface Par {
   fotos: ItemGaleria[];
   // a página da grade do álbum, só das que estão depois da primeira
   paginas: Record<number, string>;
+  // os ids das que podem estar no par: as fotos do álbum, sem os vídeos, ou as duas de reserva
+  possiveis: number[];
 }
 
 // O servidor sorteia a cada leitura da página, e abrir uma foto e voltar é uma leitura nova.
 // O navegador guarda o primeiro par de cada retiro enquanto o site está aberto, e é ele que
-// vale; recarregar a página é uma visita nova. Se o servidor não tem mais foto para mostrar, as
-// guardadas também saíram do ar: vale o que ele diz, e o par é esquecido, para não voltar
-// quando chegarem outras.
+// vale; recarregar a página é uma visita nova. A exceção: se uma das duas saiu do álbum ou foi
+// apagada, ou se elas passaram a sair de outro lugar, o toque na guardada não acharia a foto.
+// Aí entra o par novo, inteiro, e é ele que fica guardado. O par vazio, do retiro sem foto,
+// nunca segura as que chegarem.
 export function parDaVisita(guardados: Map<string, Par>, edicao: string, novo: Par): Par {
-  if (novo.fotos.length === 0) {
-    guardados.delete(edicao);
-    return novo;
-  }
   const guardado = guardados.get(edicao);
-  if (guardado) return guardado;
+  const aindaVale =
+    guardado !== undefined &&
+    guardado.fotos.length > 0 &&
+    guardado.album === novo.album &&
+    guardado.fotos.every((f) => novo.possiveis.includes(f.id));
+  if (aindaVale) return guardado;
   guardados.set(edicao, novo);
   return novo;
 }

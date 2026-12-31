@@ -195,5 +195,5 @@ export async function parDoAlbum(
   const paginas = Object.fromEntries(
     sorteadas.filter((f) => f.pagina > 1).map((f) => [f.id, String(f.pagina)]),
   );
-  return { album: album.id, fotos, paginas };
+  return { album: album.id, fotos, paginas, possiveis: candidatas.map((f) => f.id) };
 }

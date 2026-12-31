@@ -52,10 +52,12 @@ describe("sortearPar: as duas fotos da página do retiro", () => {
 });
 
 describe("parDaVisita: as mesmas duas enquanto a pessoa navega", () => {
+  // o álbum tem as fotos de 1 a 10, todas no ar; sem foto no par, o retiro não tem nenhuma
   const par = (...fotos: number[]): Par => ({
     album: 7,
     fotos: fotos.map((id) => ({ id }) as ItemGaleria),
     paginas: {},
+    possiveis: fotos.length > 0 ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [],
   });
 
   test("dado um par já mostrado, quando a página é lida de novo, então vale o de antes", () => {

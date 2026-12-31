@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { createElement, type FunctionComponent } from "react";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { GradeFotos } from "../componentes/grade-fotos";
 import * as rota from "../routes/retiro/capa";
 import { parDoAlbum } from "./albuns.server";
@@ -70,6 +70,16 @@ describe("parDoAlbum: o sorteio no álbum Instagramáveis", () => {
     foto({ id: 3 });
     album(7, "Instagramáveis", [1, 2, 3]);
     expect(ids((await parDoAlbum(d1, retiro, undefined, primeiro))?.fotos)).toEqual([2, 3]);
+  });
+
+  test("dado um álbum com fotos e vídeos, então a lista das que podem estar no par só tem as fotos", async () => {
+    foto({ id: 1 });
+    foto({ id: 2, video: true, quando: null });
+    foto({ id: 3, emPe: true });
+    foto({ id: 4 });
+    foto({ id: 5 });
+    album(7, "Instagramáveis", [4, 2, 3, 1]);
+    expect((await parDoAlbum(d1, retiro, undefined, primeiro))?.possiveis).toEqual([4, 3, 1]);
   });
 
   test("dado o álbum só com deitadas, então elas saem na ordem da curadoria, e não na do cadastro", async () => {
@@ -229,10 +239,10 @@ describe("o caminho do banco até as fotos", () => {
 });
 
 // O loader da página, com o banco do teste.
-const ler = () =>
+const ler = (edicao = "97-teste") =>
   rota.loader({
     context: { get: () => ({ env: { DB: d1, MIDIA_URL_PUBLICA: "https://midia.teste" } }) },
-    params: { edicao: "97-teste" },
+    params: { edicao },
   } as never);
 
 const noSite = (elemento: ReturnType<typeof createElement>) =>
@@ -362,24 +372,108 @@ describe("a página do retiro, do banco ao HTML", () => {
 });
 
 describe("no navegador, durante a visita", () => {
+  // o par fica guardado por retiro, e o módulo da página é um só neste arquivo: cada teste é a
+  // visita a um endereço próprio
+  let visitas = 0;
+  let edicao: string;
+  beforeEach(() => {
+    edicao = `97-visita-${++visitas}`;
+    db.prepare("UPDATE retiros SET slug = ?").run(edicao);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const doServidor = (numero: number) => {
+    vi.spyOn(Math, "random").mockReturnValue(numero);
+    return ler(edicao);
+  };
+  const parNaPagina = async (numero: number) =>
+    (await rota.clientLoader({
+      params: { edicao },
+      serverLoader: () => doServidor(numero),
+    } as never)).par;
+  const navegar = async (numero: number) => ids((await parNaPagina(numero)).fotos);
+
   test("dada a primeira leitura, quando a página é lida de novo, então o par é o mesmo, mesmo com outro sorteio no servidor", async () => {
     [1, 2, 3, 4].forEach((id) => foto({ id, emPe: id > 2 }));
     album(7, "Instagramáveis", [1, 2, 3, 4]);
-    const sorteio = vi.spyOn(Math, "random");
-    const doServidor = (numero: number) => {
-      sorteio.mockReturnValue(numero);
-      return ler();
-    };
-    const navegar = async (numero: number) =>
-      ids((await rota.clientLoader({
-        params: { edicao: "97-teste" },
-        serverLoader: () => doServidor(numero),
-      } as never)).par.fotos);
     // a leitura que veio com a página passa por aqui também
     expect(rota.clientLoader.hydrate).toBe(true);
     expect(await navegar(0)).toEqual([3, 1]);
     expect(ids((await doServidor(0.99)).par.fotos)).toEqual([4, 2]);
     expect(await navegar(0.99)).toEqual([3, 1]);
-    sorteio.mockRestore();
+  });
+
+  test.each([
+    ["sai do álbum", "DELETE FROM album_fotos WHERE foto_id = 1"],
+    ["é apagada", "DELETE FROM fotos WHERE id = 1"],
+  ])("dado um par guardado, quando uma das duas %s, então valem as novas, e daí em diante são elas", async (_, sql) => {
+    [1, 2, 3, 4].forEach((id) => foto({ id, emPe: id > 2 }));
+    album(7, "Instagramáveis", [1, 2, 3, 4]);
+    expect(await navegar(0)).toEqual([3, 1]);
+    db.exec(sql);
+    expect(await navegar(0.99)).toEqual([4, 2]);
+    expect(await navegar(0)).toEqual([4, 2]);
+  });
+
+  test("dado um par guardado, quando sai do álbum uma foto que não é dele, ou entram outras, então vale o de antes", async () => {
+    [1, 2, 3, 4, 5, 6].forEach((id) => foto({ id, emPe: id % 2 === 0 }));
+    album(7, "Instagramáveis", [1, 2, 3, 4]);
+    expect(await navegar(0)).toEqual([2, 1]);
+    db.exec("DELETE FROM album_fotos WHERE foto_id = 4");
+    expect(await navegar(0.99)).toEqual([2, 1]);
+    db.exec("INSERT INTO album_fotos (album_id, foto_id, ordem) VALUES (7, 5, 5), (7, 6, 6)");
+    expect(await navegar(0.99)).toEqual([2, 1]);
+  });
+
+  test("dadas as de reserva, então a lista das que podem estar no par só tem as duas", async () => {
+    foto({ id: 1 });
+    foto({ id: 2, emPe: true });
+    foto({ id: 3, emPe: true, quando: "2099-01-02 20:00:00" });
+    const { par } = await ler(edicao);
+    expect(ids(par.fotos)).toEqual([2, 1]);
+    expect(par.possiveis).toEqual([2, 1]);
+  });
+
+  test("dado um par de reserva, quando uma das duas é apagada, então vale a reserva nova", async () => {
+    foto({ id: 1 });
+    foto({ id: 2, emPe: true });
+    foto({ id: 3, emPe: true, quando: "2099-01-02 20:00:00" });
+    expect(await navegar(0)).toEqual([2, 1]);
+    db.exec("DELETE FROM fotos WHERE id = 2");
+    expect(await navegar(0)).toEqual([3, 1]);
+  });
+
+  test("dado um par de reserva, quando uma foto nova muda as de reserva, então valem as de agora", async () => {
+    foto({ id: 1, quando: "2099-01-02 20:00:00" });
+    foto({ id: 2, emPe: true, quando: "2099-01-02 20:00:00" });
+    expect(await navegar(0)).toEqual([2, 1]);
+    foto({ id: 3 });
+    foto({ id: 4, emPe: true });
+    expect(await navegar(0)).toEqual([4, 3]);
+  });
+
+  test.each([
+    ["é apagado", "DELETE FROM albuns WHERE id = 7"],
+    ["fica vazio", "DELETE FROM album_fotos WHERE album_id = 7"],
+    ["muda de nome", "UPDATE albuns SET nome = 'Álbum inventado' WHERE id = 7"],
+  ])("dado um par do álbum, quando o álbum %s, então valem as de reserva", async (_, sql) => {
+    foto({ id: 1 });
+    foto({ id: 2, emPe: true });
+    foto({ id: 3, quando: "2099-01-02 20:00:00" });
+    foto({ id: 4, emPe: true, quando: "2099-01-02 20:00:00" });
+    album(7, "Instagramáveis", [3, 4]);
+    expect(await navegar(0)).toEqual([4, 3]);
+    db.exec(sql);
+    expect(await navegar(0)).toEqual([2, 1]);
+  });
+
+  test("dado um par guardado, quando as mesmas duas passam a sair de outro lugar, então é lá que elas abrem", async () => {
+    foto({ id: 1 });
+    foto({ id: 2, emPe: true });
+    expect(await parNaPagina(0)).toMatchObject({ album: null, fotos: [{ id: 2 }, { id: 1 }] });
+    album(7, "Instagramáveis", [1, 2]);
+    expect(await parNaPagina(0)).toMatchObject({ album: 7, fotos: [{ id: 2 }, { id: 1 }] });
+    db.exec("DELETE FROM albuns WHERE id = 7");
+    expect(await parNaPagina(0)).toMatchObject({ album: null, fotos: [{ id: 2 }, { id: 1 }] });
   });
 });

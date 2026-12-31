@@ -25,19 +25,20 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export async function loader({ context, params }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
-  const par: Par = (await parDoAlbum(env.DB, retiro, env.MIDIA_URL_PUBLICA)) ?? {
-    album: null,
-    fotos: await parDeReserva(env.DB, retiro, env.MIDIA_URL_PUBLICA),
-    paginas: {},
-  };
+  let par: Par | null = await parDoAlbum(env.DB, retiro, env.MIDIA_URL_PUBLICA);
+  if (!par) {
+    const fotos = await parDeReserva(env.DB, retiro, env.MIDIA_URL_PUBLICA);
+    par = { album: null, fotos, paginas: {}, possiveis: fotos.map((f) => f.id) };
+  }
   // sem foto nem vídeo nenhum, os três caminhos levariam a páginas vazias
   const vazio = par.fotos.length === 0 && !(await temMidia(env.DB, retiro));
   return { retiro, par, vazio };
 }
 
-// O par da primeira leitura vale até a página ser recarregada: quem abre uma foto, vai à
-// linha do tempo e volta encontra as mesmas duas (par-de-fotos.ts). O hydrate faz a primeira
-// leitura, a que veio no HTML, passar por aqui também, sem outra ida ao servidor.
+// O par da primeira leitura vale até a página ser recarregada, enquanto as duas estiverem no
+// lugar: quem abre uma foto, vai à linha do tempo e volta encontra as mesmas (par-de-fotos.ts).
+// O hydrate faz a primeira leitura, a que veio no HTML, passar por aqui também, sem outra ida
+// ao servidor.
 const paresDaVisita = new Map<string, Par>();
 
 export async function clientLoader({ params, serverLoader }: Route.ClientLoaderArgs) {
