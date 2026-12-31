@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { PipelineVideo } from "~/lib/derivadas.client";
-import { enviarArquivo, type EscolhaLugar } from "~/lib/envio.client";
+import {
+  desistirDoArquivo,
+  enviarArquivo,
+  nadaFeito,
+  redeDoNavegador,
+  type ArquivoParaEnviar,
+  type EscolhaLugar,
+  type JaFeito,
+  type ResultadoEnvio,
+} from "~/lib/envio.client";
 import { CartaoDoLote, type Item } from "~/componentes/cartao-do-lote";
 import { ColunaDoLote } from "~/componentes/coluna-do-lote";
 import { acertarORitmo } from "~/componentes/grade-fotos";
 import { EmCimaDosCartoes, PeDoLugar, type ModoAMao } from "~/componentes/lugar-do-lote";
 import { ModalEnvio } from "~/componentes/modal-envio";
+import { enderecoDaAba } from "~/lib/abas-do-upload";
 import { lerExif, type MetadadosExif } from "~/lib/exif";
+import { criarFila, type Fila } from "~/lib/fila-do-envio";
 import { levarOFoco } from "~/lib/foco";
 import type { DiaDoRetiro } from "~/lib/galeria";
 import { conferirEscolha } from "~/lib/lugar";
@@ -31,22 +42,26 @@ import {
 } from "~/lib/tipo-arquivo";
 import type { AjusteDoBanco } from "~/lib/relogio";
 import {
+  acabarEnvio,
+  andarArquivo,
   aplicarEscolha,
   avisosDoLote,
-  bytesDoLote,
+  comecarEnvio,
+  continuarEnvio,
   criarNumerador,
-  terminarArquivo,
-  type EstadoDoEnvio,
+  empatamNaData,
+  largarArquivo,
   loteQueSobrou,
+  pausarEnvio,
   recusaPorTamanho,
-  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
-  textoFalha,
+  terminarArquivo,
   textoFimDoLote,
   textoResumo,
   tirarDoLote,
   vaiNoEnvio,
+  type EstadoDoEnvio,
   type FalhaDoArquivo,
 } from "~/lib/upload";
 
@@ -109,8 +124,8 @@ export function EnvioUpload({
   escondida: boolean;
   aoComecar: () => void;
   aoTerminar: () => void;
-  // chamado quando pelo menos um arquivo entrou no acervo
-  aoEnviar: () => void;
+  // o acervo ou o cronograma podem ter mudado; `entrou`, se algum arquivo foi
+  aoEnviar: (entrou: boolean) => void;
 }) {
   const [fase, setFase] = useState<Fase>("parado");
   const [itens, setItens] = useState<Item[]>([]);
@@ -132,6 +147,9 @@ export function EnvioUpload({
   // o modal sai da tela durante o envio, e o <dialog> largaria o foco no corpo
   const voltarFoco = useRef(false);
   const videos = useRef(new Map<number, PipelineVideo>());
+  // o que já andou dos arquivos que a pessoa parou no meio (envio.client.ts)
+  const feitos = useRef(new Map<number, JaFeito>());
+  const fila = useRef<Fila<Item> | null>(null);
   const focoDepoisDeTirar = useRef<{ id: number | null; peloTeclado: boolean } | null>(null);
   // ids que não se repetem, nem de um lote para o seguinte (upload.ts)
   const [numerar] = useState(criarNumerador);
@@ -229,97 +247,114 @@ export function EnvioUpload({
     );
   }, []);
 
+  // A fila ouve o navegador, que sabe da queda e da volta antes dela. E quem volta para esta
+  // aba pode ter acabado de entrar de novo na outra.
+  useEffect(() => {
+    if (fase !== "enviando") return;
+    const conferir = () => fila.current?.conferir();
+    const seVoltou = () => {
+      if (!document.hidden) conferir();
+    };
+    window.addEventListener("online", conferir);
+    window.addEventListener("offline", conferir);
+    document.addEventListener("visibilitychange", seVoltou);
+    return () => {
+      window.removeEventListener("online", conferir);
+      window.removeEventListener("offline", conferir);
+      document.removeEventListener("visibilitychange", seVoltou);
+    };
+  }, [fase]);
+
   async function enviar() {
-    const fila = aEnviar;
+    const lote = aEnviar;
     const nomes = new Map(momentos.map((m) => [m.id, m.nome]));
+    const mudar = (passo: (e: EstadoDoEnvio) => EstadoDoEnvio) =>
+      setEnvio((e) => (e === null ? e : passo(e)));
     aoComecar();
     setFase("enviando");
     setFim(null);
     setRepetidos([]);
-    setLinhas(fila.map((i) => ({ id: i.id, nome: i.arquivo.name, texto: "Na fila" })));
-    setEnvio({
-      total: fila.length,
-      totalBytes: bytesDoLote(fila.map((i) => i.arquivo)),
-      terminados: 0,
-      feitosBytes: 0,
-      atual: null,
-      falhas: [],
-      fim: null,
+    setLinhas(lote.map((i) => ({ id: i.id, nome: i.arquivo.name, texto: "Na fila" })));
+    setEnvio(comecarEnvio(lote.map((i) => i.arquivo)));
+    // a barra desta janela começa do zero, e nenhum deles a faz voltar
+    for (const feito of feitos.current.values()) feito.andou = false;
+
+    const daJanela = (item: Item) => ({
+      id: item.id,
+      nome: item.arquivo.name,
+      bytes: item.arquivo.size,
     });
+    const paraEnviar = (item: Item): ArquivoParaEnviar => {
+      const escolha = manual ? item.escolha : null;
+      const feito = feitos.current.get(item.id) ?? nadaFeito();
+      feitos.current.set(item.id, feito);
+      return {
+        arquivo: item.arquivo,
+        mime: item.mime,
+        ehVideo: item.ehVideo,
+        exif: item.exif,
+        escolha,
+        nomeDoMomento:
+          escolha && "momentoId" in escolha
+            ? (nomes.get(escolha.momentoId) ?? null)
+            : null,
+        video: videos.current.get(item.id),
+        feito,
+      };
+    };
+
     let enviados = 0;
     const falhas = new Map<number, FalhaDoArquivo>();
-    let lugarRecusado = false;
-    for (const item of fila) {
-      setEnvio((e) =>
-        e === null
-          ? e
-          : {
-              ...e,
-              atual: {
-                nome: item.arquivo.name,
-                bytes: item.arquivo.size,
-                fase: "preparando",
-                fracao: 0,
-              },
-            },
-      );
-      const escolha = manual ? item.escolha : null;
-      // erro que nenhuma etapa do envio previu vira falha deste arquivo, e o
-      // laço segue nos outros (upload.ts, semDerrubarOLote)
-      const resultado = await semDerrubarOLote(
-        () =>
-          enviarArquivo(
-            {
-              arquivo: item.arquivo,
-              mime: item.mime,
-              ehVideo: item.ehVideo,
-              exif: item.exif,
-              escolha,
-              nomeDoMomento:
-                escolha && "momentoId" in escolha
-                  ? (nomes.get(escolha.momentoId) ?? null)
-                  : null,
-              video: videos.current.get(item.id),
-            },
-            enderecoDaAcao,
-            (texto, andamento) => {
-              atualizarLinha(item.id, texto);
-              setEnvio((e) =>
-                e === null || e.atual === null
-                  ? e
-                  : { ...e, atual: { ...e.atual, ...andamento } },
-              );
-            },
-          ),
-        { ok: false, texto: textoFalha({ tipo: "pagina" }) },
-      );
-      atualizarLinha(item.id, resultado.texto);
-      if (resultado.ok) enviados++;
-      else {
-        const recusado = resultado.lugarRecusado === true;
-        falhas.set(item.id, { texto: resultado.texto, lugarRecusado: recusado });
-        if (recusado) lugarRecusado = true;
-      }
-      // O arquivo que falha anda o tamanho dele do mesmo jeito: a barra conta
-      // o que já foi processado, não o que entrou no acervo (upload.ts).
-      setEnvio((e) =>
-        e === null
-          ? e
-          : terminarArquivo(
-              e,
-              { id: item.id, nome: item.arquivo.name, bytes: item.arquivo.size },
-              resultado,
-            ),
-      );
-    }
-    const resumo = textoFimDoLote(enviados, falhas.size);
+    const rede = redeDoNavegador(enderecoDaAcao);
+    fila.current = criarFila<Item, ResultadoEnvio>({
+      enviar: (item, passo) =>
+        enviarArquivo(paraEnviar(item), passo, rede, (texto, andamento) => {
+          atualizarLinha(item.id, texto);
+          mudar((e) => andarArquivo(e, daJanela(item), andamento));
+        }),
+      desistir: (item, erro, sinal) =>
+        desistirDoArquivo(paraEnviar(item), erro, rede, sinal),
+      sondar: rede.conferir,
+      // Uma queda joga fora o que já subiu de um vídeo, e não de três. E três juntos não
+      // terminariam antes: quem limita um arquivo grande é a internet.
+      naoDivide: (item) => item.ehVideo,
+      empatam: (a, b) => empatamNaData(a, b, ajustes),
+      aoDevolver: (item) => {
+        atualizarLinha(item.id, "Na fila, para tentar de novo");
+        mudar((e) => largarArquivo(e, item.id));
+      },
+      aoTerminar: (item, resultado) => {
+        atualizarLinha(item.id, resultado.texto);
+        if (resultado.ok) {
+          enviados++;
+          // as derivadas dele saem da memória: num lote de centenas, pesam
+          feitos.current.delete(item.id);
+        } else {
+          falhas.set(item.id, {
+            texto: resultado.texto,
+            lugarRecusado: resultado.lugarRecusado === true,
+          });
+        }
+        // O arquivo que falha anda o tamanho dele do mesmo jeito: a barra conta
+        // o que já foi processado, não o que entrou no acervo (upload.ts).
+        mudar((e) => terminarArquivo(e, daJanela(item), resultado));
+      },
+      aoPausar: (pausa) => mudar((e) => pausarEnvio(e, pausa)),
+      aoContinuar: () => mudar(continuarEnvio),
+    });
+    const parados = await fila.current.rodar(lote);
+    fila.current = null;
+    for (const { id } of parados) atualizarLinha(id, "Não enviado: continua no lote.");
+
+    const resumo = textoFimDoLote(enviados, falhas.size + parados.length);
     setFim(resumo);
     // o modal só pode ser fechado a partir daqui
-    setEnvio((e) => (e === null ? e : { ...e, fim: resumo }));
-    // Depois do envio o lote recomeça: ficam o que falhou e o que o envio nem
-    // tentou (upload.ts), que é a foto barrada pelo limite da data de captura,
-    // à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
-    const tentados = new Set(fila.map((i) => i.id));
+    mudar((e) => acabarEnvio(e, resumo, parados.length));
+    // Depois do envio o lote recomeça: ficam o que falhou, o que a pessoa parou e o
+    // que o envio nem tentou (upload.ts), que é a foto barrada pelo limite da data de
+    // captura, à espera do lugar à mão. O que entrou e o que foi recusado na leitura saem.
+    const naoTerminaram = new Set(parados);
+    const tentados = new Set(lote.filter((i) => !naoTerminaram.has(i)).map((i) => i.id));
     const sobrou = loteQueSobrou(
       itens.filter((i) => i.recusa === null),
       falhas,
@@ -331,14 +366,15 @@ export function EnvioUpload({
     setDuracoes((d) =>
       Object.fromEntries(Object.entries(d).filter(([id]) => ficaram.has(Number(id)))),
     );
-    for (const id of [...videos.current.keys()]) {
-      if (!ficaram.has(id)) videos.current.delete(id);
+    for (const guardados of [videos.current, feitos.current]) {
+      for (const id of [...guardados.keys()]) if (!ficaram.has(id)) guardados.delete(id);
     }
     setFase("parado");
     aoTerminar();
     // Recarrega o acervo e o cronograma da tela: entrou arquivo, ou o servidor
     // recusou um lugar, e o seletor precisa mostrar os momentos de agora.
-    if (enviados > 0 || lugarRecusado) aoEnviar();
+    const lugarRecusado = [...falhas.values()].some((f) => f.lugarRecusado);
+    if (enviados > 0 || lugarRecusado || parados.length > 0) aoEnviar(enviados > 0);
   }
 
   const alternar = useCallback(
@@ -359,6 +395,7 @@ export function EnvioUpload({
     setRepetidos([]);
     marcar({ tipo: "tirou", id });
     videos.current.delete(id);
+    feitos.current.delete(id);
   }, [idsAVista]);
 
   // o X que tinha o foco saiu da tela: sem isto o teclado recomeçaria do alto da
@@ -511,6 +548,9 @@ export function EnvioUpload({
         <ModalEnvio
           envio={envio}
           linhas={linhas}
+          // depois de entrar, a pessoa vê as fotos que já foram, e não um lote vazio
+          entrar={enderecoDaAba(new URLSearchParams(), "edicao")}
+          aoParar={() => fila.current?.parar()}
           aoFechar={() => {
             voltarFoco.current = true;
             setEnvio(null);

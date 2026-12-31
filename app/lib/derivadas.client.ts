@@ -54,9 +54,14 @@ export async function abrirImagem(
   tipo: string,
 ): Promise<ImageBitmap> {
   if (!ehHeic(tipo)) return createImageBitmap(arquivo);
-  const { heicTo } = await import("heic-to");
+  const { heicTo } = await import("heic-to").catch(() => {
+    throw new SemConversor();
+  });
   return heicTo({ blob: arquivo, type: "bitmap" });
 }
+
+// O conversor não foi baixado: quem falhou foi a conexão, e não a foto.
+export class SemConversor extends Error {}
 
 export async function derivadasDeFoto(
   arquivo: File,

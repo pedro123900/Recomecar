@@ -57,6 +57,16 @@ describe("abrirImagem", () => {
   );
 });
 
+test("o conversor que não foi baixado não é defeito da foto", async () => {
+  vi.resetModules();
+  vi.doMock("heic-to", () => {
+    throw new TypeError("Failed to fetch dynamically imported module");
+  });
+  const { abrirImagem: abrir, SemConversor } = await import("./derivadas.client");
+  const arquivo = new File([new Uint8Array(4)], "IMG_0001.HEIC");
+  await expect(abrir(arquivo, "image/heic")).rejects.toBeInstanceOf(SemConversor);
+});
+
 // O canvas do navegador, só com o que as derivadas usam. O arquivo que ele
 // devolve diz o tamanho em que a imagem foi desenhada.
 function canvasFalso() {

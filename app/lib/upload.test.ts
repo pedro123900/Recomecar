@@ -3,9 +3,15 @@ import { dataHoraBr } from "./formato";
 import { diasDoRetiro } from "./galeria";
 import {
   aplicarEscolha,
-  semDerrubarOLote,
   separarRepetidos,
   somarAoLote,
+  acabarEnvio,
+  andamentoNaJanela,
+  andarArquivo,
+  comecarEnvio,
+  continuarEnvio,
+  largarArquivo,
+  pausarEnvio,
   terminarArquivo,
   tirarDoLote,
   type EstadoDoEnvio,
@@ -16,9 +22,15 @@ import {
   progressoDoEnvio,
   contagemDoEnvio,
   motivoNaLista,
-  textoDoArquivoDaVez,
+  textoDaPausa,
+  linhaDosArquivosEmCurso,
+  linhasDaJanela,
+  nomeDaAba,
+  tituloDasFalhas,
+  textoDosQueFicaram,
   tituloDoEnvio,
   desfechoSemDestino,
+  empatamNaData,
   limiteImpedeRegistro,
   textoRecusaLimiteNoRegistro,
   destinoGravado,
@@ -421,6 +433,18 @@ describe("erros do envio: o que houve e o próximo passo", () => {
     );
     expect(textoFalha({ tipo: "foto" })).toBe(
       "Não enviado: o navegador não conseguiu abrir esta foto. Confira se o arquivo abre no computador e escolha de novo.",
+    );
+    expect(textoFalha({ tipo: "parado" })).toBe(
+      "Não enviado: o envio ficou 1 minuto parado, duas vezes. O arquivo fica no lote para enviar de novo.",
+    );
+    expect(textoFalha({ tipo: "parado-abrindo" })).toBe(
+      "Não enviado: o navegador passou 1 minuto tentando abrir o arquivo. Se ele está no Google Drive ou no OneDrive, baixe o arquivo e envie de novo.",
+    );
+    expect(textoFalha({ tipo: "arquivo" })).toBe(
+      "Não enviado: o navegador não conseguiu mais ler o arquivo. Se ele está num cartão ou pen drive, conecte de novo e envie outra vez. Se não resolver, tire do lote e escolha de novo.",
+    );
+    expect(textoFalha({ tipo: "conversor" })).toBe(
+      "Não enviado: a parte do site que abre foto HEIC não carregou. Anote as fotos não enviadas, recarregue a página e escolha só elas.",
     );
     expect(textoFalha({ tipo: "pagina" })).toBe(
       "Não enviado: o envio deste arquivo parou por um erro na página. O arquivo fica no lote para enviar de novo; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.",
@@ -844,6 +868,61 @@ describe("horasDoRegistro", () => {
   });
 });
 
+// O site ordena pela hora corrigida, e quem empata nela fica na ordem do registro.
+describe("quem empata na data", () => {
+  // a câmera ajustada está 12 horas adiantada
+  const AJUSTES: AjusteDoBanco[] = [
+    {
+      aparelho_marca: "CamTeste",
+      aparelho_modelo: "Alfa",
+      aparelho_serial: null,
+      minutos: -720,
+      origem: "foto",
+      referencia_lida: "2099-09-27 09:54:37",
+      referencia_certa: "2099-09-26 21:54:00",
+      criado_em: "2099-12-19 19:00:00",
+    },
+  ];
+  const daCamera = (modelo: string, capturadaEm: string | null, ehVideo = false) => ({
+    ehVideo,
+    exif: { capturadaEm, marca: "CamTeste", modelo, serial: null },
+  });
+  const ajustada = (capturadaEm: string | null) => daCamera("Alfa", capturadaEm);
+  const certa = (capturadaEm: string | null) => daCamera("Beta", capturadaEm);
+
+  test("dadas duas fotos com a mesma hora corrigida, então elas empatam", () => {
+    expect(
+      empatamNaData(ajustada("2099-09-27 09:54:37"), certa("2099-09-26 21:54:37"), AJUSTES),
+    ).toBe(true);
+  });
+
+  test("dadas duas fotos com a mesma hora só no arquivo, então elas não empatam", () => {
+    expect(
+      empatamNaData(ajustada("2099-09-27 09:54:37"), certa("2099-09-27 09:54:37"), AJUSTES),
+    ).toBe(false);
+  });
+
+  test("dada a foto que com o ajuste cai fora do limite, então ela entra sem data, e empata com as sem data", () => {
+    const foraDoLimite = ajustada("1970-01-01 00:30:00");
+    expect(empatamNaData(foraDoLimite, certa(null), AJUSTES)).toBe(true);
+    expect(empatamNaData(foraDoLimite, certa("1970-01-01 00:30:00"), AJUSTES)).toBe(false);
+  });
+
+  test("dadas duas fotos sem data, ou da mesma câmera no mesmo segundo, então elas empatam", () => {
+    expect(empatamNaData(ajustada(null), certa(null), AJUSTES)).toBe(true);
+    const rajada = "2099-09-27 09:54:37";
+    expect(empatamNaData(ajustada(rajada), ajustada(rajada), AJUSTES)).toBe(true);
+    expect(empatamNaData(certa(rajada), certa("2099-09-27 09:54:38"), AJUSTES)).toBe(false);
+  });
+
+  test("dado um vídeo, que entra sempre sem data, então ele não empata nem com a foto sem data", () => {
+    const video = daCamera("Beta", null, true);
+    expect(empatamNaData(video, certa(null), AJUSTES)).toBe(false);
+    expect(empatamNaData(certa(null), video, AJUSTES)).toBe(false);
+    expect(empatamNaData(video, video, AJUSTES)).toBe(false);
+  });
+});
+
 describe("limite da data de captura no upload", () => {
   test("dada uma foto de 01/01/1970 00:30 numa câmera 12 h adiantada, a hora corrigida fica fora do limite", () => {
     expect(horaForaDoLimite("1970-01-01 00:30:00", -720)).toBe("1969-12-31 12:30:00");
@@ -1010,35 +1089,44 @@ describe("progresso do lote no modal de envio", () => {
   });
 
   test("dado o lote no começo, quando nada terminou e nenhum arquivo está em envio, então o valor é 0 e o máximo é o total", () => {
-    expect(progressoDoEnvio(6000, 0, null)).toEqual({ valor: 0, maximo: 6000 });
+    expect(progressoDoEnvio(6000, 0, [])).toEqual({ valor: 0, maximo: 6000 });
   });
 
   test("dado 300 bytes terminados e um arquivo de 100 bytes com metade enviada, quando se calcula o progresso, então o valor é 350", () => {
-    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: 0.5 })).toEqual({
+    expect(progressoDoEnvio(6000, 300, [{ bytes: 100, fracao: 0.5 }])).toEqual({
       valor: 350,
       maximo: 6000,
     });
   });
 
+  test("dados três arquivos em curso, então a barra soma o que cada um já andou", () => {
+    const emCurso = [
+      { bytes: 1000, fracao: 0.5 },
+      { bytes: 200, fracao: 0.25 },
+      { bytes: 400, fracao: 0 },
+    ];
+    expect(progressoDoEnvio(6000, 300, emCurso).valor).toBe(850);
+  });
+
   test("dado um arquivo em Preparando, quando a fração é 0, então o valor conta só os bytes dos arquivos terminados", () => {
-    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: 0 }).valor).toBe(300);
+    expect(progressoDoEnvio(6000, 300, [{ bytes: 100, fracao: 0 }]).valor).toBe(300);
   });
 
   test("dado o navegador informando fração acima de 1, quando se calcula, então o valor para no total do lote", () => {
-    expect(progressoDoEnvio(400, 300, { bytes: 100, fracao: 1.4 }).valor).toBe(400);
+    expect(progressoDoEnvio(400, 300, [{ bytes: 100, fracao: 1.4 }]).valor).toBe(400);
   });
 
   test("dado fração negativa, quando se calcula, então o valor conta só os terminados", () => {
-    expect(progressoDoEnvio(6000, 300, { bytes: 100, fracao: -0.2 }).valor).toBe(300);
+    expect(progressoDoEnvio(6000, 300, [{ bytes: 100, fracao: -0.2 }]).valor).toBe(300);
   });
 
   test("dado o lote inteiro terminado, quando se calcula, então o valor é igual ao máximo", () => {
-    const { valor, maximo } = progressoDoEnvio(6000, 6000, null);
+    const { valor, maximo } = progressoDoEnvio(6000, 6000, []);
     expect(valor).toBe(maximo);
   });
 
   test("dado um lote em que todo arquivo tem 0 byte, quando se calcula, então o máximo é 1 e o valor é 0", () => {
-    expect(progressoDoEnvio(0, 0, { bytes: 0, fracao: 1 })).toEqual({ valor: 0, maximo: 1 });
+    expect(progressoDoEnvio(0, 0, [{ bytes: 0, fracao: 1 }])).toEqual({ valor: 0, maximo: 1 });
   });
 });
 
@@ -1063,12 +1151,111 @@ describe("textos do modal de envio", () => {
     expect(tituloDoEnvio(1)).toBe("Enviando 1 arquivo");
   });
 
-  test("dado o arquivo na fase de preparar, quando se monta a linha do arquivo da vez, então ela é Preparando: IMG_0001.JPG", () => {
-    expect(textoDoArquivoDaVez("IMG_0001.JPG", "preparando")).toBe("Preparando: IMG_0001.JPG");
+  const emCurso = (...fases: ("preparando" | "enviando" | "de novo" | "subiu" | "na fila")[]) =>
+    fases.map((fase, i) => ({
+      nome: `IMG_${i + 1}.JPG`,
+      fase: fase === "de novo" ? ("enviando" as const) : fase,
+      deNovo: fase === "de novo",
+    }));
+  const linha = (...fases: Parameters<typeof emCurso>) => {
+    const l = linhaDosArquivosEmCurso(emCurso(...fases));
+    return l && `${l.verbo}: ${l.nome}${l.mais}`;
+  };
+
+  test("dado um arquivo só em curso, então a linha diz o que se faz com ele e para no nome", () => {
+    expect(linha("preparando")).toBe("Preparando: IMG_1.JPG");
+    expect(linha("enviando")).toBe("Enviando: IMG_1.JPG");
   });
 
-  test("dado o arquivo na fase de enviar, quando se monta a linha, então ela é Enviando: IMG_0001.JPG", () => {
-    expect(textoDoArquivoDaVez("IMG_0001.JPG", "enviando")).toBe("Enviando: IMG_0001.JPG");
+  test("dados três em curso, então ela traz o que está há mais tempo e quantos vão com ele, também os que se preparam", () => {
+    expect(linha("enviando", "enviando", "enviando")).toBe("Enviando: IMG_1.JPG e mais 2");
+    expect(linha("enviando", "preparando", "preparando")).toBe("Enviando: IMG_1.JPG e mais 2");
+  });
+
+  test("dado um que prepara e outro que sobe, então a linha é do que sobe", () => {
+    expect(linha("preparando", "enviando")).toBe("Enviando: IMG_2.JPG e mais 1");
+  });
+
+  test("dado o arquivo que recomeçou do zero, então a linha diz de novo; se não é o da linha, não diz", () => {
+    expect(linha("de novo", "enviando", "enviando")).toBe("Enviando de novo: IMG_1.JPG e mais 2");
+    expect(linha("enviando", "de novo")).toBe("Enviando: IMG_1.JPG e mais 1");
+  });
+
+  test("dado quem já subiu e espera a vez, então a linha é de quem está subindo, e não conta com ele", () => {
+    expect(linha("subiu", "enviando", "enviando", "subiu")).toBe("Enviando: IMG_2.JPG e mais 1");
+    // a troca de um para o outro: a linha não some por um instante
+    expect(linha("subiu", "subiu")).toBe("Enviando: IMG_1.JPG");
+  });
+
+  test("sem nenhum em curso, não há linha; quem voltou para a fila não está em curso", () => {
+    expect(linha()).toBeNull();
+    expect(linha("na fila")).toBeNull();
+    expect(linha("na fila", "enviando", "preparando")).toBe("Enviando: IMG_2.JPG e mais 1");
+  });
+
+  test("dada a pausa, então cada causa diz desde quando e, embaixo, o que acontece depois", () => {
+    const as1432 = new Date("2099-01-02T14:32:40").getTime();
+    expect(textoDaPausa({ causa: "internet", desde: as1432 })).toEqual({
+      causa: "Sem internet desde as 14:32.",
+      depois: "O envio continua sozinho quando ela voltar.",
+    });
+    expect(textoDaPausa({ causa: "site", desde: as1432 })).toEqual({
+      causa: "O site não responde desde as 14:32.",
+      depois: "O envio continua sozinho quando ele voltar.",
+    });
+    expect(textoDaPausa({ causa: "login", desde: as1432 })).toEqual({
+      causa: "Seu login venceu.",
+      depois: "Entre de novo em outra aba, e o envio continua sozinho.",
+    });
+  });
+
+  test("dada a pausa à 1 da manhã, então é desde a 01:05", () => {
+    const a0105 = new Date("2099-01-02T01:05:00").getTime();
+    expect(textoDaPausa({ causa: "internet", desde: a0105 }).causa).toBe("Sem internet desde a 01:05.");
+  });
+
+  test("dada a pausa, então quem estava no meio aparece como Pausado, sem a porcentagem; sem ela, as linhas são as mesmas", () => {
+    const linhas = [
+      { id: 1, texto: "Enviado: Geral." },
+      { id: 2, texto: "Enviando: 45%" },
+      { id: 3, texto: "Na fila" },
+      { id: 4, texto: "Na fila, para tentar de novo" },
+    ];
+    const envio = {
+      emCurso: emCurso("na fila", "enviando").map((a, i) => ({
+        ...a,
+        id: [4, 2][i],
+        bytes: 1,
+        fracao: 0.45,
+      })),
+    };
+    expect(linhasDaJanela(linhas, { ...envio, pausa: null })).toBe(linhas);
+    const pausa = { causa: "internet" as const, desde: 0 };
+    expect(linhasDaJanela(linhas, { ...envio, pausa }).map((l) => l.texto)).toEqual([
+      "Enviado: Geral.",
+      "Pausado",
+      "Na fila",
+      "Na fila, para tentar de novo",
+    ]);
+  });
+
+  test("dado o envio que a pessoa parou, então a janela diz até quando o resto continua no lote", () => {
+    expect(textoDosQueFicaram(1)).toBe(
+      "Ele continua no lote até esta aba ser fechada ou recarregada.",
+    );
+    expect(textoDosQueFicaram(1200)).toBe(
+      "Os 1.200 continuam no lote até esta aba ser fechada ou recarregada.",
+    );
+  });
+
+  test("dado o envio parado com falhas no meio, então a lista conta só as falhas; no fim comum, ela é a dos não enviados", () => {
+    expect(tituloDasFalhas(3, 20)).toBe("3 com erro");
+    expect(tituloDasFalhas(3, 0)).toBe("Não enviados");
+  });
+
+  test("dado o título da janela, então o nome da aba do navegador é ele, sem o ponto final", () => {
+    expect(nomeDaAba("Enviando 40 arquivos")).toBe("Enviando 40 arquivos | Grupo Recomeçar");
+    expect(nomeDaAba("40 arquivos enviados.")).toBe("40 arquivos enviados | Grupo Recomeçar");
   });
 
   test("dado o motivo de uma falha, quando ele vai para a lista Não enviados, então o começo Não enviado: sai", () => {
@@ -1085,91 +1272,120 @@ describe("textos do modal de envio", () => {
 });
 
 describe("estado do envio, arquivo a arquivo", () => {
-  const inicio: EstadoDoEnvio = {
-    total: 3,
-    totalBytes: 100,
-    terminados: 1,
-    feitosBytes: 10,
-    atual: { nome: "B.jpg", bytes: 10, fase: "enviando", fracao: 1 },
-    falhas: [],
-    fim: null,
-  };
+  const A = { id: 6, nome: "A.jpg", bytes: 10 };
+  const B = { id: 7, nome: "B.jpg", bytes: 10 };
+  const C = { id: 8, nome: "C.jpg", bytes: 80 };
+  const OK = { ok: true, texto: "Enviado: Geral." };
+  const FALHOU = { ok: false, texto: "Não enviado: a conexão caiu." };
+  const subindo = (fracao: number) => ({ fase: "enviando" as const, fracao, deNovo: false });
+  const inicio = comecarEnvio([{ size: 10 }, { size: 10 }, { size: 80 }]);
+  const valor = (e: EstadoDoEnvio) =>
+    progressoDoEnvio(e.totalBytes, e.feitosBytes, e.emCurso).valor;
 
-  test("dado um arquivo que terminou enviado, quando ele sai da vez, então a contagem e os bytes andam e o arquivo da vez fica vazio", () => {
-    expect(
-      terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: true, texto: "Enviado: Geral." }),
-    ).toEqual({
-      ...inicio,
-      terminados: 2,
-      feitosBytes: 20,
-      atual: null,
-      falhas: [],
-    });
+  test("dado o começo, então o lote inteiro está por fazer", () => {
+    expect(inicio).toMatchObject({ total: 3, totalBytes: 100, terminados: 0, emCurso: [] });
+    expect(inicio.fim).toBeNull();
   });
 
-  test("dado o arquivo que terminou, quando a barra é calculada logo depois, então o tamanho dele não conta duas vezes", () => {
-    const depois = terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: true, texto: "Enviado: Geral." });
-    expect(progressoDoEnvio(depois.totalBytes, depois.feitosBytes, depois.atual).valor).toBe(20);
-  });
-
-  test("dado um arquivo que falhou, então ele anda o tamanho dele e entra na lista de falhas com o motivo", () => {
-    const depois = terminarArquivo(
-      inicio,
-      { id: 7, nome: "B.jpg", bytes: 10 },
-      { ok: false, texto: "Não enviado: a conexão caiu." },
-    );
-    expect(depois.feitosBytes).toBe(20);
-    expect(depois.terminados).toBe(2);
-    expect(depois.falhas).toEqual([
-      { id: 7, nome: "B.jpg", texto: "Não enviado: a conexão caiu." },
+  test("dado o andamento de um arquivo, então ele entra no fim da lista e, dali em diante, muda no mesmo lugar", () => {
+    const dois = andarArquivo(andarArquivo(inicio, A, subindo(0.2)), B, subindo(0));
+    expect(dois.emCurso.map((a) => a.nome)).toEqual(["A.jpg", "B.jpg"]);
+    const andou = andarArquivo(dois, A, subindo(0.7));
+    expect(andou.emCurso.map((a) => [a.nome, a.fracao])).toEqual([
+      ["A.jpg", 0.7],
+      ["B.jpg", 0],
     ]);
   });
 
-  test("dado um segundo arquivo que falha, então a falha nova entra depois da que já estava", () => {
-    const uma = terminarArquivo(inicio, { id: 7, nome: "B.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: a." });
-    const duas = terminarArquivo(uma, { id: 8, nome: "C.jpg", bytes: 10 }, { ok: false, texto: "Não enviado: b." });
-    expect(duas.falhas.map((f) => f.nome)).toEqual(["B.jpg", "C.jpg"]);
+  test("dado um arquivo que terminou, então a contagem anda, o tamanho dele não conta duas vezes, e os outros continuam em curso", () => {
+    const dois = andarArquivo(andarArquivo(inicio, A, subindo(1)), C, subindo(0.5));
+    expect(valor(dois)).toBe(50);
+    const depois = terminarArquivo(dois, A, OK);
+    expect(depois).toMatchObject({ terminados: 1, feitosBytes: 10, falhas: [] });
+    expect(depois.emCurso.map((a) => a.nome)).toEqual(["C.jpg"]);
+    expect(valor(depois)).toBe(50);
   });
-});
 
-describe("o erro de um arquivo não derruba o lote", () => {
-  type Resultado = { ok: boolean; texto: string };
-  const falha: Resultado = { ok: false, texto: "Não enviado: erro na página." };
+  test("dado um arquivo que falhou, então ele anda o tamanho dele e entra na lista de falhas, depois das que já estavam", () => {
+    const duas = terminarArquivo(terminarArquivo(inicio, B, FALHOU), A, FALHOU);
+    expect(duas).toMatchObject({ terminados: 2, feitosBytes: 20 });
+    expect(duas.falhas.map((f) => [f.id, f.nome, f.texto])).toEqual([
+      [7, "B.jpg", FALHOU.texto],
+      [6, "A.jpg", FALHOU.texto],
+    ]);
+  });
 
-  test("dado um envio que termina, então vem o resultado dele", async () => {
-    const r = await semDerrubarOLote(
-      async (): Promise<Resultado> => ({ ok: true, texto: "Enviado: Geral." }),
-      falha,
+  test("dado o arquivo que vai para o fim da fila, então a barra só volta o pedaço dele quando ele recomeça", () => {
+    const dois = andarArquivo(andarArquivo(inicio, C, subindo(0.5)), A, subindo(0.5));
+    const largado = largarArquivo(dois, C.id);
+    expect(valor(largado)).toBe(45);
+    expect(largado.terminados).toBe(0);
+    // só ele: o outro continua no lugar
+    expect(largado.emCurso.map((a) => [a.nome, a.fase])).toEqual([
+      ["C.jpg", "na fila"],
+      ["A.jpg", "enviando"],
+    ]);
+    const recomecou = andarArquivo(largado, C, { ...subindo(0), deNovo: true });
+    expect(valor(recomecou)).toBe(5);
+    // o da linha é o que está há mais tempo no lugar, e ele acabou de voltar
+    expect(recomecou.emCurso.map((a) => a.nome)).toEqual(["A.jpg", "C.jpg"]);
+    expect(valor(terminarArquivo(largado, C, FALHOU))).toBe(85);
+  });
+
+  test("dado o lote que terminou, então a janela fica com o resumo, e ninguém ficou para trás", () => {
+    const fim = terminarArquivo(terminarArquivo(inicio, A, OK), B, FALHOU);
+    expect(acabarEnvio(fim, "2 arquivos: 1 enviado, 1 não enviado.", 0)).toMatchObject({
+      fim: "2 arquivos: 1 enviado, 1 não enviado.",
+      ficaram: 0,
+    });
+  });
+
+  test("dado o envio que a pessoa parou na pausa, então os que ficaram contam com os que já tinham falhado, e nada mais está em curso", () => {
+    const pausado: EstadoDoEnvio = {
+      ...terminarArquivo(andarArquivo(inicio, C, subindo(0.3)), A, FALHOU),
+      pausa: { causa: "internet", desde: 0 },
+    };
+    const parou = acabarEnvio(pausado, "fim", 2);
+    expect(parou).toMatchObject({ ficaram: 3, emCurso: [], pausa: null, fim: "fim" });
+    // a barra fica onde parou
+    expect(valor(parou)).toBe(valor(pausado));
+  });
+
+  // Quando só o site cai, ou o login vence, o que já estava subindo para o bucket continua.
+  describe("a barra e a contagem na pausa", () => {
+    const antes = terminarArquivo(
+      andarArquivo(andarArquivo(inicio, C, subindo(0.5)), A, subindo(0.5)),
+      B,
+      OK,
     );
-    expect(r).toEqual({ ok: true, texto: "Enviado: Geral." });
-  });
+    const pausado = pausarEnvio(antes, { causa: "site", desde: 0 });
+    // com a pausa na tela, o C subiu mais um pedaço, e o A terminou
+    const andou = terminarArquivo(andarArquivo(pausado, C, subindo(0.9)), A, OK);
 
-  test("dado um envio que lança, então vem a falha, sem recusar a promessa", async () => {
-    const r = await semDerrubarOLote(async (): Promise<Resultado> => {
-      throw new TypeError("erro que ninguém previu");
-    }, falha);
-    expect(r).toEqual(falha);
-  });
+    test("dada a pausa, quando um arquivo continua subindo e outro termina, então elas ficam onde estavam", () => {
+      expect(andamentoNaJanela(antes)).toEqual({ valor: 55, maximo: 100, terminados: 1 });
+      expect(andamentoNaJanela(andou)).toEqual({ valor: 55, maximo: 100, terminados: 1 });
+    });
 
-  test("dado um lote em que o do meio lança, então os seguintes são enviados e o lote termina", async () => {
-    const lote = ["A.jpg", "B.jpg", "C.jpg"];
-    const tentados: string[] = [];
-    let enviados = 0;
-    const falhas: string[] = [];
-    for (const nome of lote) {
-      const r = await semDerrubarOLote(async (): Promise<Resultado> => {
-        tentados.push(nome);
-        if (nome === "B.jpg") throw new Error("erro que ninguém previu");
-        return { ok: true, texto: "Enviado: Geral." };
-      }, falha);
-      if (r.ok) enviados++;
-      else falhas.push(nome);
-    }
-    expect(tentados).toEqual(["A.jpg", "B.jpg", "C.jpg"]);
-    expect(enviados).toBe(2);
-    expect(falhas).toEqual(["B.jpg"]);
-    expect(textoFimDoLote(enviados, falhas.length)).toBe(
-      "3 arquivos: 2 enviados, 1 não enviado.",
-    );
+    test("dada essa pausa, quando ela acaba, então as duas vão de uma vez para onde os arquivos estão", () => {
+      const voltou = continuarEnvio(andou);
+      expect(voltou.pausa).toBeNull();
+      expect(andamentoNaJanela(voltou)).toEqual({ valor: 92, maximo: 100, terminados: 2 });
+    });
+
+    test("dada a causa que muda no meio da pausa, então a frase muda, e as duas continuam onde estavam", () => {
+      const outra = pausarEnvio(andou, { causa: "login", desde: 5 });
+      expect(outra.pausa).toEqual({ causa: "login", desde: 5 });
+      expect(andamentoNaJanela(outra)).toEqual({ valor: 55, maximo: 100, terminados: 1 });
+    });
+
+    test("dada essa pausa, quando a pessoa para, então a barra fica onde a janela mostrava", () => {
+      expect(andamentoNaJanela(acabarEnvio(andou, "fim", 1)).valor).toBe(55);
+    });
+
+    test("dado o último arquivo, quando ele termina com a pausa na tela, então a barra chega ao fim", () => {
+      const fim = acabarEnvio(terminarArquivo(andou, C, OK), "fim", 0);
+      expect(andamentoNaJanela(fim)).toEqual({ valor: 100, maximo: 100, terminados: 3 });
+    });
   });
 });

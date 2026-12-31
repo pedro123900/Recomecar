@@ -4,7 +4,10 @@
 // Regra dos textos (DESIGN.md, "Copy e microtexto"): toda frase traz um fato,
 // erro diz o que houve e o próximo passo, e nome de momento vai sem artigo.
 
-import { listarNomes } from "./corrente";
+import { horaDoAparelho } from "./agora-no-cronograma";
+import { horaDe, listarNomes } from "./corrente";
+import type { MetadadosExif } from "./exif";
+import type { Pausa } from "./fila-do-envio";
 import type { DiaDoRetiro } from "./galeria";
 import { rotuloDoOrdinal, type LugarGravado, type RecusaLugar } from "./lugar";
 import { contarMidia, dataHoraBr, milhar } from "./formato";
@@ -298,6 +301,27 @@ export function horasDoRegistro(
   };
 }
 
+interface FotoOuVideo {
+  ehVideo: boolean;
+  exif: MetadadosExif;
+}
+
+// O site ordena pela hora corrigida e, no empate, pela ordem do registro. Sem data também
+// empata, e a foto que o ajuste joga para fora do limite entra sem data. O vídeo entra sempre
+// sem data e fica de fora: as fotos sem data esperariam um inteiro.
+export function empatamNaData(
+  a: FotoOuVideo,
+  b: FotoOuVideo,
+  ajustes: AjusteDoBanco[],
+): boolean {
+  if (a.ehVideo || b.ehVideo) return false;
+  const [umaHora, outraHora] = [a, b].map(({ exif }) => {
+    const minutos = ajusteDaFoto(ajustes, exif.marca, exif.modelo, exif.serial);
+    return horasDoRegistro(exif.capturadaEm, minutos).corrigida;
+  });
+  return umaHora === outraHora;
+}
+
 // A exigência de lugar à mão conferida de novo, agora no registro: entre assinar
 // e gravar, inclusive durante os PUTs, o ajuste da câmera pode ter mudado e
 // jogado a hora da foto para fora do limite. Sem esta conferência ela entraria
@@ -438,6 +462,15 @@ export type FalhaEnvio =
   | { tipo: "servidor" }
   | { tipo: "video" }
   | { tipo: "foto" }
+  // o arquivo passou do prazo, no meio do envio ou enquanto o navegador o abria
+  | { tipo: "parado" }
+  | { tipo: "parado-abrindo" }
+  // o que abre as fotos HEIC é baixado do site na primeira vez, e não chegou
+  | { tipo: "conversor" }
+  // o arquivo escolhido mudou, ou saiu do computador com o cartão de memória
+  | { tipo: "arquivo" }
+  // o servidor recusou o registro, e o motivo é o que a pessoa precisa para resolver
+  | { tipo: "registro"; motivo: string }
   // erro que nenhuma etapa do envio previu: o lote segue nos outros arquivos
   | { tipo: "pagina" };
 
@@ -452,10 +485,20 @@ export function textoFalha(falha: FalhaEnvio): string {
         : `Não enviado: o envio parou com erro ${falha.status}. ${DE_NOVO}; ${SE_VOLTAR}.`;
     case "banco":
       return `Não enviado: o banco recusou o registro. ${DE_NOVO}; ${SE_VOLTAR}.`;
+    case "registro":
+      return falha.motivo;
     case "servidor":
       return "Não enviado: o site não respondeu. Confira a internet: o arquivo fica no lote para enviar de novo.";
     case "video":
       return "Não enviado: o navegador não conseguiu abrir este vídeo. Converta para MP4 e escolha o arquivo de novo.";
+    case "parado":
+      return `Não enviado: o envio ficou 1 minuto parado, duas vezes. ${DE_NOVO}.`;
+    case "parado-abrindo":
+      return "Não enviado: o navegador passou 1 minuto tentando abrir o arquivo. Se ele está no Google Drive ou no OneDrive, baixe o arquivo e envie de novo.";
+    case "arquivo":
+      return "Não enviado: o navegador não conseguiu mais ler o arquivo. Se ele está num cartão ou pen drive, conecte de novo e envie outra vez. Se não resolver, tire do lote e escolha de novo.";
+    case "conversor":
+      return "Não enviado: a parte do site que abre foto HEIC não carregou. Anote as fotos não enviadas, recarregue a página e escolha só elas.";
     case "pagina":
       return `Não enviado: o envio deste arquivo parou por um erro na página. ${DE_NOVO}; se o erro voltar, anote os arquivos não enviados, recarregue a página e escolha só eles.`;
     case "foto":
@@ -479,11 +522,11 @@ function ehDestino(valor: unknown): valor is Destino {
   }
 }
 
-// O gravar não devolveu destino (sem resposta, ou erro do banco), e a tela
-// pediu o descartar, que confere no banco antes de apagar. Se o registro
-// existe, a resposta do gravar é que se perdeu no caminho: o arquivo ENTROU,
-// e o descartar devolve o destino dele. Dizer "não enviado" aqui faria a
-// pessoa enviar de novo, e a mesma foto ficaria duas vezes no acervo.
+// O arquivo não foi, e a tela pediu o descartar, que confere no banco antes de
+// apagar. Se o registro existe, a resposta do gravar é que se perdeu no
+// caminho: o arquivo ENTROU, e o descartar devolve o destino dele. Dizer
+// "não enviado" aqui faria a pessoa enviar de novo, e a mesma foto ficaria
+// duas vezes no acervo.
 export function desfechoSemDestino(
   gravado: Record<string, unknown> | null,
   descartado: Record<string, unknown> | null,
@@ -682,16 +725,18 @@ export function bytesDoLote(arquivos: { size: number }[]): number {
   return arquivos.reduce((soma, a) => soma + a.size, 0);
 }
 
-// `atual` é o arquivo em envio: o tamanho dele e a fração já enviada do
-// original (0 enquanto prepara). O máximo nunca é 0, porque <progress max="0">
+// `emCurso` são os arquivos em envio: o tamanho de cada um e a fração já enviada
+// do original (0 enquanto prepara). O máximo nunca é 0, porque <progress max="0">
 // é inválido e o navegador desenha a barra como indeterminada.
 export function progressoDoEnvio(
   totalBytes: number,
   feitosBytes: number,
-  atual: { bytes: number; fracao: number } | null,
+  emCurso: { bytes: number; fracao: number }[],
 ): { valor: number; maximo: number } {
-  const fracao = atual ? Math.min(Math.max(atual.fracao, 0), 1) : 0;
-  const bruto = feitosBytes + (atual ? atual.bytes * fracao : 0);
+  const bruto = emCurso.reduce(
+    (soma, a) => soma + a.bytes * Math.min(Math.max(a.fracao, 0), 1),
+    feitosBytes,
+  );
   return {
     valor: Math.min(Math.max(bruto, 0), totalBytes),
     maximo: Math.max(totalBytes, 1),
@@ -706,15 +751,78 @@ export function contagemDoEnvio(terminados: number, total: number): string {
   return `${milhar(terminados)} de ${milhar(total)} ${total === 1 ? "arquivo" : "arquivos"}`;
 }
 
-// A linha do arquivo da vez. Sem porcentagem: a barra já mostra o andamento do
-// lote, e esta linha existe para dizer QUAL arquivo segura a fila enquanto o
-// navegador prepara as derivadas, quando a barra não anda.
-export function textoDoArquivoDaVez(
-  nome: string,
-  fase: "preparando" | "enviando",
-): string {
-  return `${fase === "preparando" ? "Preparando" : "Enviando"}: ${nome}`;
+// A linha dos arquivos em curso, em pedaços, porque só o nome encolhe. Sem porcentagem: a
+// barra já mostra o andamento do lote, e esta linha existe para dizer QUAL arquivo segura a
+// fila. É uma só, com o que está há mais tempo: três nomes trocando a cada segundo não
+// dariam para ler.
+export function linhaDosArquivosEmCurso(
+  emCurso: Pick<ArquivoEmCurso, "nome" | "fase" | "deNovo">[],
+): { verbo: string; nome: string; mais: string } | null {
+  const nosLugares = emCurso.filter((a) => a.fase !== "na fila");
+  // quem só espera a vez de gravar não segura ninguém
+  const andando = nosLugares.filter((a) => a.fase !== "subiu");
+  const daLinha =
+    andando.find((a) => a.fase === "enviando") ?? andando[0] ?? nosLugares[0];
+  if (daLinha === undefined) return null;
+  const enviando = daLinha.deNovo ? "Enviando de novo" : "Enviando";
+  return {
+    verbo: daLinha.fase === "preparando" ? "Preparando" : enviando,
+    nome: daLinha.nome,
+    // conta também quem ainda se prepara: senão o número piscaria a cada foto
+    mais: andando.length > 1 ? ` e mais ${andando.length - 1}` : "",
+  };
 }
+
+// "Arquivo por arquivo" durante a pausa. Sem a porcentagem: ela prometeria continuar dali,
+// e o arquivo pode recomeçar do zero.
+export function linhasDaJanela<L extends { id: number; texto: string }>(
+  linhas: L[],
+  { pausa, emCurso }: Pick<EstadoDoEnvio, "pausa" | "emCurso">,
+): L[] {
+  if (pausa === null) return linhas;
+  const parados = new Set(emCurso.filter((a) => a.fase !== "na fila").map((a) => a.id));
+  return linhas.map((l) => (parados.has(l.id) ? { ...l, texto: "Pausado" } : l));
+}
+
+// A pausa: a causa e, embaixo, o que acontece depois. É o que a pessoa mais quer saber, e
+// numa frase corrida ficaria no meio do texto.
+export const TITULO_DA_PAUSA = "Envio pausado";
+
+export function textoDaPausa({ causa, desde }: Pausa): { causa: string; depois: string } {
+  if (causa === "login") {
+    return {
+      causa: "Seu login venceu.",
+      depois: "Entre de novo em outra aba, e o envio continua sozinho.",
+    };
+  }
+  const hora = horaDe(horaDoAparelho(new Date(desde)));
+  const quando = `desde ${hora.startsWith("01") ? "a" : "as"} ${hora}`;
+  return causa === "internet"
+    ? {
+        causa: `Sem internet ${quando}.`,
+        depois: "O envio continua sozinho quando ela voltar.",
+      }
+    : {
+        causa: `O site não responde ${quando}.`,
+        depois: "O envio continua sozinho quando ele voltar.",
+      };
+}
+
+// No lugar da contagem, quando a pessoa parou o envio. O recarregar está na frase porque é
+// a reação comum à internet que cai, e ele esvazia o lote sem o navegador perguntar nada.
+export function textoDosQueFicaram(n: number): string {
+  const quem = n === 1 ? "Ele continua" : `Os ${milhar(n)} continuam`;
+  return `${quem} no lote até esta aba ser fechada ou recarregada.`;
+}
+
+// Num envio parado, "Não enviados" valeria também para os que nem tentaram.
+export const tituloDasFalhas = (falhas: number, ficaram: number): string =>
+  ficaram > 0 ? `${milhar(falhas)} com erro` : "Não enviados";
+
+// Com a janela do envio aberta, a aba do navegador diz o mesmo que o título dela: quem foi
+// para outra aba vê ali que parou, ou que acabou.
+export const nomeDaAba = (titulo: string): string =>
+  `${titulo.replace(/\.$/, "")} | Grupo Recomeçar`;
 
 // O motivo da falha sob o título "Não enviados": o começo da frase repetiria o
 // título (DESIGN.md, "Copy e microtexto"), então sai. No cartão não há título
@@ -733,11 +841,18 @@ export const AVISO_FECHAR_ABA = "Fechar esta aba interrompe o envio.";
 
 // O estado do lote enquanto o modal está aberto. Mora aqui, e não no
 // componente, porque as transições são conta pura: a tela só guarda e mostra.
-export interface ArquivoDaVez {
+interface ArquivoDoEnvio {
+  id: number;
   nome: string;
   bytes: number;
-  fase: "preparando" | "enviando";
+}
+
+export interface ArquivoEmCurso extends ArquivoDoEnvio {
+  // "na fila": voltou para ela no meio, e o que já tinha subido continua na barra
+  fase: "preparando" | "enviando" | "subiu" | "na fila";
   fracao: number;
+  // recomeçou do zero depois de já ter subido um pedaço
+  deNovo: boolean;
 }
 
 interface FalhaNoModal {
@@ -753,46 +868,113 @@ export interface EstadoDoEnvio {
   // dos arquivos que já terminaram, enviados ou não
   terminados: number;
   feitosBytes: number;
-  atual: ArquivoDaVez | null;
+  // os que estão em curso, do que entrou primeiro ao último
+  emCurso: ArquivoEmCurso[];
   falhas: FalhaNoModal[];
+  // a conexão caiu, e o lote espera por ela
+  pausa: Pausa | null;
+  // o que a barra e a contagem mostravam quando a pausa apareceu
+  parada: { valor: number; terminados: number } | null;
+  // A pessoa parou o envio: quantos não foram, com os que já tinham falhado.
+  ficaram: number;
   // a frase de fim do lote; enquanto é nula, o envio anda e o modal não fecha
   fim: string | null;
 }
 
+export function comecarEnvio(arquivos: { size: number }[]): EstadoDoEnvio {
+  return {
+    total: arquivos.length,
+    totalBytes: bytesDoLote(arquivos),
+    terminados: 0,
+    feitosBytes: 0,
+    emCurso: [],
+    falhas: [],
+    pausa: null,
+    parada: null,
+    ficaram: 0,
+    fim: null,
+  };
+}
+
+export function andarArquivo(
+  estado: EstadoDoEnvio,
+  arquivo: ArquivoDoEnvio,
+  andamento: Pick<ArquivoEmCurso, "fase" | "fracao" | "deNovo">,
+): EstadoDoEnvio {
+  const agora = { ...arquivo, ...andamento };
+  const noLugar = estado.emCurso.some((a) => a.id === arquivo.id && a.fase !== "na fila");
+  return {
+    ...estado,
+    emCurso: noLugar
+      ? estado.emCurso.map((a) => (a.id === arquivo.id ? agora : a))
+      : [...estado.emCurso.filter((a) => a.id !== arquivo.id), agora],
+  };
+}
+
+// O arquivo foi para o fim da fila. O que ele já tinha andado só sai da barra quando ele
+// recomeça: antes disso, nada na tela explicaria por que ela voltou.
+export function largarArquivo(estado: EstadoDoEnvio, id: number): EstadoDoEnvio {
+  return {
+    ...estado,
+    emCurso: estado.emCurso.map((a) => (a.id === id ? { ...a, fase: "na fila" } : a)),
+  };
+}
+
+// Quando só o site cai, ou o login vence, o que já estava subindo para o bucket continua. A
+// barra e a contagem ficam onde estavam, porque andariam embaixo de "Envio pausado", e vão de
+// uma vez para o lugar certo quando a pausa acaba. A causa que muda no meio não as mexe.
+export function pausarEnvio(estado: EstadoDoEnvio, pausa: Pausa): EstadoDoEnvio {
+  const { valor, terminados } = andamentoNaJanela(estado);
+  return { ...estado, pausa, parada: { valor, terminados } };
+}
+
+export function continuarEnvio(estado: EstadoDoEnvio): EstadoDoEnvio {
+  return { ...estado, pausa: null, parada: null };
+}
+
+// O que a barra, o mascote e a contagem mostram agora.
+export function andamentoNaJanela(estado: EstadoDoEnvio): {
+  valor: number;
+  maximo: number;
+  terminados: number;
+} {
+  const { totalBytes, feitosBytes, emCurso, terminados, parada } = estado;
+  return { ...progressoDoEnvio(totalBytes, feitosBytes, emCurso), terminados, ...parada };
+}
+
 // Arquivo que terminou, enviado ou não: a contagem e os bytes andam, e o
-// arquivo sai da vez. Tirar de `atual` é o que impede o tamanho dele de contar
-// duas vezes na barra, uma em `feitosBytes` e outra na fração do arquivo da
-// vez (achado do Gemini na revisão desta tarefa).
+// arquivo sai de `emCurso`. É o que impede o tamanho dele de contar duas vezes
+// na barra, uma em `feitosBytes` e outra na fração (achado do Gemini na revisão
+// da tarefa do modal).
 export function terminarArquivo(
   estado: EstadoDoEnvio,
-  arquivo: { id: number; nome: string; bytes: number },
+  arquivo: ArquivoDoEnvio,
   resultado: { ok: boolean; texto: string },
 ): EstadoDoEnvio {
   return {
     ...estado,
+    emCurso: estado.emCurso.filter((a) => a.id !== arquivo.id),
     terminados: estado.terminados + 1,
     feitosBytes: estado.feitosBytes + arquivo.bytes,
-    atual: null,
     falhas: resultado.ok
       ? estado.falhas
       : [...estado.falhas, { id: arquivo.id, nome: arquivo.nome, texto: resultado.texto }],
   };
 }
 
-/**
- * O envio de um arquivo nunca derruba o lote: erro que nenhuma etapa do envio
- * previu vira falha deste arquivo, e o laço segue nos outros. Sem isto o lote
- * não publica fim, o modal fica travado sem botão nem Esc, e os arquivos que
- * faltavam somem do lote sem terem sido tentados, porque o fim do envio conta
- * a fila inteira como tentada.
- */
-export async function semDerrubarOLote<R>(
-  enviar: () => Promise<R>,
-  seExplodir: R,
-): Promise<R> {
-  try {
-    return await enviar();
-  } catch {
-    return seExplodir;
-  }
+// O lote acabou, ou a pessoa parou no meio: `parados` são os que não chegaram a terminar. Se ela
+// parou, a barra fica onde a janela mostrava.
+export function acabarEnvio(
+  estado: EstadoDoEnvio,
+  fim: string,
+  parados: number,
+): EstadoDoEnvio {
+  const parou = parados > 0;
+  return {
+    ...continuarEnvio(estado),
+    feitosBytes: parou ? andamentoNaJanela(estado).valor : estado.feitosBytes,
+    emCurso: [],
+    ficaram: parou ? parados + estado.falhas.length : 0,
+    fim,
+  };
 }

@@ -388,6 +388,17 @@ describe("fim do lote", () => {
     expect(menor.quadro).toBe(3);
   });
 
+  it("envio parado pela pessoa depois de a barra voltar: ele vira de frente onde está", () => {
+    const parou = { alvo: 66, limite: 480, terminou: true, temFalha: true };
+    const comecou = avancar({ ...estadoInicial(0), x: 251 }, { agora: 1, ...parou });
+    const { estado, saida } = relogioPerfeito(comecou, () => parou, 12);
+    expect(estado).toMatchObject({ tira: "virar", quadro: 2, x: 251 });
+    expect(saida.every((q) => q.x === 251)).toBe(true);
+    // a janela que estreita continua mandando nele
+    const estreita = avancar(estado, { agora: estado.desde + 50, ...parou, limite: 200 });
+    expect(estreita.x).toBe(200);
+  });
+
   it("com falha ele só vira de frente, sem auréola e sem joinha", () => {
     const comecou = avancar(
       { ...estadoInicial(0), x: 480 },

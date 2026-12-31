@@ -317,7 +317,10 @@ function prender(
   estado: EstadoDoMascote,
   entrada: EntradaDoMascote,
 ): EstadoDoMascote {
-  const x = estado.fase === "fim" ? entrada.alvo : Math.min(estado.x, entrada.limite);
+  const x = Math.min(
+    estado.fase === "fim" ? Math.max(estado.x, entrada.alvo) : estado.x,
+    entrada.limite,
+  );
   return x === estado.x ? estado : { ...estado, x };
 }
 
@@ -337,7 +340,8 @@ export function avancar(
   // mascote parado: andar para trás não existe, porque não há arte dele virado
   // para a esquerda, e saltar para trás é justamente o que a regra 3 proíbe.
   // Ele nunca fica encalhado por isso: no fim do lote o alvo é o próprio
-  // limite, então a caminhada final sempre acontece.
+  // limite, então a caminhada final sempre acontece. Se a pessoa para o envio
+  // com a barra atrás dele, ele vira de frente onde está.
   let e = prender(estado, entrada);
   e = transicao(e, entrada, entrada.agora);
 

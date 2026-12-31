@@ -1,16 +1,23 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Dialogo } from "~/componentes/dialogo";
 import { IconeCaretRight, IconeWarningCircle } from "~/componentes/icones";
 import { Mascote } from "~/componentes/mascote";
 import { levarOFoco } from "~/lib/foco";
-import { juntar } from "~/lib/na-tela";
+import { cortarNome, juntar } from "~/lib/na-tela";
 import {
+  andamentoNaJanela,
   AVISO_FECHAR_ABA,
   contagemDoEnvio,
+  linhaDosArquivosEmCurso,
+  linhasDaJanela,
   motivoNaLista,
-  progressoDoEnvio,
-  textoDoArquivoDaVez,
+  nomeDaAba,
+  textoDaPausa,
+  textoDosQueFicaram,
+  TITULO_DA_PAUSA,
+  tituloDasFalhas,
   tituloDoEnvio,
+  type ArquivoEmCurso,
   type EstadoDoEnvio,
 } from "~/lib/upload";
 
@@ -27,22 +34,78 @@ const Linha = memo(function Linha({ nome, texto }: { nome: string; texto: string
   );
 });
 
+// Sempre uma linha: se um nome comprido a quebrasse, a janela cresceria e encolheria a cada
+// arquivo.
+function LinhaDaVez({ emCurso }: { emCurso: ArquivoEmCurso[] }) {
+  const linha = linhaDosArquivosEmCurso(emCurso);
+  if (linha === null) return null;
+  const [inicio, fim] = cortarNome(linha.nome);
+  return (
+    <p className="janela-da-vez" title={linha.nome}>
+      <span>{linha.verbo}: </span>
+      <span className="inicio">{inicio}</span>
+      <span className="fim">{fim}</span>
+      <span>{linha.mais}</span>
+    </p>
+  );
+}
+
+// Os botões saem da tela com a pausa. Quem estava num deles pelo teclado recomeçaria do alto
+// da página, e por isso quem usa é avisado antes de eles saírem.
+function BotoesDaPausa({
+  entrar,
+  aoParar,
+  aoSairComOFoco,
+}: {
+  // só quando o login venceu
+  entrar: string | null;
+  aoParar: () => void;
+  aoSairComOFoco: () => void;
+}) {
+  const botoes = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const lugar = botoes.current;
+    return () => {
+      if (lugar?.contains(document.activeElement)) aoSairComOFoco();
+    };
+  }, [aoSairComOFoco]);
+  return (
+    <div ref={botoes} className="janela-botoes">
+      <button type="button" onClick={aoParar} className="botao">
+        Parar o envio
+      </button>
+      {entrar !== null && (
+        <a href={entrar} target="_blank" className="botao botao-cheio">
+          Abrir o login
+        </a>
+      )}
+    </div>
+  );
+}
+
 export function ModalEnvio({
   envio,
   linhas,
+  entrar,
+  aoParar,
   aoFechar,
 }: {
   envio: EstadoDoEnvio;
   // uma linha por arquivo, como antes: fica dentro de "Arquivo por arquivo"
   linhas: { id: number; nome: string; texto: string }[];
+  // o endereço que pede o login do admin
+  entrar: string;
+  aoParar: () => void;
   aoFechar: () => void;
 }) {
+  const { pausa } = envio;
   const terminou = envio.fim !== null;
-  const { valor, maximo } = progressoDoEnvio(
-    envio.totalBytes,
-    envio.feitosBytes,
-    envio.atual,
-  );
+  const parou = envio.ficaram > 0;
+  const titulo =
+    envio.fim ?? (pausa === null ? tituloDoEnvio(envio.total) : TITULO_DA_PAUSA);
+  const { valor, maximo, terminados } = andamentoNaJanela(envio);
+  const fraseDaPausa = pausa && textoDaPausa(pausa);
+  const falhas = tituloDasFalhas(envio.falhas.length, envio.ficaram);
   const fechar = useRef<HTMLButtonElement>(null);
   // a barra é o chão do mascote: ele lê a largura dela para saber onde andar
   const barra = useRef<HTMLProgressElement>(null);
@@ -53,12 +116,33 @@ export function ModalEnvio({
     if (terminou && fechar.current) levarOFoco(fechar.current);
   }, [terminou]);
 
+  const levarAoTitulo = useCallback(() => {
+    const alvo = barra.current?.closest("dialog")?.querySelector("h2");
+    if (!alvo) return;
+    alvo.tabIndex = -1;
+    levarOFoco(alvo);
+  }, []);
+
+  // Quem foi para outra aba do navegador lê nesta o título da janela. Fechada, volta o da
+  // página. Quem sai da página com ela aberta já está com o nome da outra, e ele fica.
+  const naAba = useRef("");
+  useEffect(() => {
+    const deAntes = document.title;
+    return () => {
+      if (document.title === naAba.current) document.title = deAntes;
+    };
+  }, []);
+  useEffect(() => {
+    naAba.current = nomeDaAba(titulo);
+    document.title = naAba.current;
+  }, [titulo]);
+
   return (
     <Dialogo
       aberto
       travado={!terminou}
       aoFechar={aoFechar}
-      titulo={juntar(envio.fim ?? tituloDoEnvio(envio.total))}
+      titulo={juntar(titulo)}
       // o mascote precisa de barra para andar: sem largura, o <progress> fica
       // nos ~150 px do navegador e não há passeio nenhum
       largura="36rem"
@@ -68,7 +152,7 @@ export function ModalEnvio({
           barra={barra}
           fracao={valor / maximo}
           terminou={terminou}
-          temFalha={envio.falhas.length > 0}
+          temFalha={envio.falhas.length > 0 || parou}
         />
         <progress
           ref={barra}
@@ -77,23 +161,33 @@ export function ModalEnvio({
           max={maximo}
         />
       </div>
-      {/* Só a contagem é região viva: ela muda uma vez por arquivo terminado,
-          enquanto a barra e a linha do arquivo da vez mudam o tempo todo. */}
-      <p role="status" className="janela-andamento">
-        {juntar(contagemDoEnvio(envio.terminados, envio.total))}
+      {/* As regiões vivas são a contagem, que muda uma vez por arquivo terminado, e a
+          pausa. A barra e a linha dos arquivos em curso mudam o tempo todo. */}
+      <p role="status" className={parou ? "janela-ficaram" : "janela-andamento"}>
+        {juntar(
+          parou
+            ? textoDosQueFicaram(envio.ficaram)
+            : contagemDoEnvio(terminados, envio.total),
+        )}
       </p>
-      {envio.atual && !terminou && (
-        <p className="janela-da-vez">
-          {textoDoArquivoDaVez(envio.atual.nome, envio.atual.fase)}
-        </p>
-      )}
+      {pausa === null && <LinhaDaVez emCurso={envio.emCurso} />}
+      <div role="status" className={fraseDaPausa ? "janela-pausa" : undefined}>
+        {fraseDaPausa && (
+          <>
+            <IconeWarningCircle tamanho={20} />
+            <p>
+              <b>{fraseDaPausa.causa}</b> <span>{fraseDaPausa.depois}</span>
+            </p>
+          </>
+        )}
+      </div>
       {envio.falhas.length > 0 && (
         <>
           <h3>
             <IconeWarningCircle tamanho={20} />
-            Não enviados
+            {falhas}
           </h3>
-          <ul aria-label="Não enviados" tabIndex={0} className="janela-lista">
+          <ul aria-label={falhas} tabIndex={0} className="janela-lista">
             {envio.falhas.map((f) => (
               <Linha key={f.id} nome={f.nome} texto={motivoNaLista(f.texto)} />
             ))}
@@ -107,7 +201,7 @@ export function ModalEnvio({
             Arquivo por arquivo
           </summary>
           <ul aria-label="Arquivo por arquivo" tabIndex={0} className="janela-lista">
-            {linhas.map((l) => (
+            {linhasDaJanela(linhas, envio).map((l) => (
               <Linha key={l.id} nome={l.nome} texto={l.texto} />
             ))}
           </ul>
@@ -125,7 +219,16 @@ export function ModalEnvio({
           </button>
         </div>
       ) : (
-        <p className="janela-aviso">{AVISO_FECHAR_ABA}</p>
+        <>
+          <p className="janela-aviso">{AVISO_FECHAR_ABA}</p>
+          {pausa !== null && (
+            <BotoesDaPausa
+              entrar={pausa.causa === "login" ? entrar : null}
+              aoParar={aoParar}
+              aoSairComOFoco={levarAoTitulo}
+            />
+          )}
+        </>
       )}
     </Dialogo>
   );
