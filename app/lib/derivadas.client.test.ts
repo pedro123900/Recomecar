@@ -55,6 +55,14 @@ describe("abrirImagem", () => {
       expect(conversor.carregamentos).toBe(1);
     },
   );
+
+  test("dada a foto que larga o lugar enquanto o conversor é baixado, então ela não é convertida depois", async () => {
+    const controle = new AbortController();
+    const abrindo = derivadasDeFoto(new File([], "IMG_0001.HEIC"), "image/heic", controle.signal);
+    controle.abort();
+    await abrindo.catch(() => {});
+    expect(conversor.heicTo).not.toHaveBeenCalled();
+  });
 });
 
 test("o conversor que não foi baixado não é defeito da foto", async () => {
@@ -128,6 +136,75 @@ function videoDe(largura: number, altura: number) {
   });
   return derivadasDeVideo(new File([], "VID_0001.mp4"));
 }
+
+describe("o arquivo que larga o lugar enquanto o navegador o abre", () => {
+  test("dado o vídeo que não termina de abrir, então o navegador o solta", async () => {
+    const video = { src: "", removeAttribute: vi.fn(), load: vi.fn() };
+    vi.stubGlobal("document", { createElement: () => video });
+    const soltar = vi.spyOn(URL, "revokeObjectURL");
+    const controle = new AbortController();
+    const largou = vi.fn();
+    derivadasDeVideo(new File([], "VID_0001.mp4"), controle.signal).catch(largou);
+    const endereco = video.src;
+    controle.abort();
+    await Promise.resolve();
+    // sem endereço, e mandado carregar de novo, o <video> para de ler o arquivo
+    expect(video.removeAttribute).toHaveBeenCalledWith("src");
+    expect(video.load).toHaveBeenCalledOnce();
+    expect(soltar).toHaveBeenCalledWith(endereco);
+    expect(largou).toHaveBeenCalledOnce();
+  });
+
+  test("dada a foto que termina de abrir depois disso, então ela é fechada sem ser desenhada", async () => {
+    const foto = { width: 6000, height: 4000, close: vi.fn() };
+    let terminar!: (aberta: typeof foto) => void;
+    nativo.mockReturnValue(new Promise((seguir) => (terminar = seguir)));
+    const desenhar = vi.fn(canvasFalso);
+    vi.stubGlobal("document", { createElement: desenhar });
+    const controle = new AbortController();
+    const abrindo = derivadasDeFoto(new File([], "IMG_0001.jpg"), "image/jpeg", controle.signal);
+    controle.abort();
+    terminar(foto);
+    await abrindo.catch(() => {});
+    expect(desenhar).not.toHaveBeenCalled();
+    expect(foto.close).toHaveBeenCalledOnce();
+  });
+
+  // o arquivo larga o lugar enquanto o navegador grava a primeira derivada
+  function largaNaPrimeira() {
+    const controle = new AbortController();
+    const canvas = vi.fn(() => ({
+      ...canvasFalso(),
+      toBlob: (entregar: (b: Blob) => void, tipo: string) => {
+        controle.abort();
+        entregar(new Blob([], { type: tipo }));
+      },
+    }));
+    return { sinal: controle.signal, canvas };
+  }
+
+  test("dada a foto que larga o lugar entre uma derivada e a outra, então a segunda não é desenhada", async () => {
+    const foto = { width: 6000, height: 4000, close: vi.fn() };
+    nativo.mockResolvedValue(foto);
+    const { sinal, canvas } = largaNaPrimeira();
+    vi.stubGlobal("document", { createElement: canvas });
+    await derivadasDeFoto(new File([], "IMG_0001.jpg"), "image/jpeg", sinal).catch(() => {});
+    expect(canvas).toHaveBeenCalledOnce();
+    expect(foto.close).toHaveBeenCalledOnce();
+  });
+
+  test("dado o vídeo que larga o lugar entre o pôster e a miniatura, então ela não é desenhada", async () => {
+    const video = Object.assign(videoFalso(1920, 1080), { removeAttribute() {}, load() {} });
+    const { sinal, canvas } = largaNaPrimeira();
+    vi.stubGlobal("document", {
+      createElement: (nome: string) => (nome === "video" ? video : canvas()),
+    });
+    await derivadasDeVideo(new File([], "VID_0001.mp4"), sinal).catch(() => {});
+    // o que viria depois da recusa ainda tem a vez de acontecer
+    await new Promise((seguir) => setTimeout(seguir));
+    expect(canvas).toHaveBeenCalledOnce();
+  });
+});
 
 describe("tamanho das derivadas", () => {
   test("dada uma foto de 6000x4000, então a miniatura sai com 600x400 e a média com 1600x1067", async () => {

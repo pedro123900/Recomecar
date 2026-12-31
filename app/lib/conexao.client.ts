@@ -23,19 +23,20 @@ export async function pedirAoSite(
   corpo: unknown,
   sinal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  try {
-    const resposta = await comPrazo(
-      fetch(endereco, {
-        ...AO_SITE,
-        method: "POST",
-        headers: { ...AO_SITE.headers, "Content-Type": "application/json" },
-        body: JSON.stringify(corpo),
-        signal: sinal,
-      }),
-    );
-    const dados = await comPrazo(resposta.json<Record<string, unknown>>());
+  async function pedir() {
+    const resposta = await fetch(endereco, {
+      ...AO_SITE,
+      method: "POST",
+      headers: { ...AO_SITE.headers, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: sinal,
+    });
+    const dados = await resposta.json<Record<string, unknown>>();
     if (!resposta.ok && typeof dados.erro !== "string") throw new Error("não é do site");
     return dados;
+  }
+  try {
+    return await comPrazo(pedir());
   } catch {
     throw new SemResposta({ tipo: "servidor" });
   }

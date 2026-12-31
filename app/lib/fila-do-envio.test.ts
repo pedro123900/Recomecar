@@ -897,6 +897,19 @@ describe("a pausa", () => {
     await passar(0);
     expect(eventos.at(-1)).toBe("continua");
   });
+
+  test("dada uma pergunta no ar, quando o último arquivo termina e a resposta chega depois, então a janela terminada não fica sabendo", async () => {
+    const { eventos, ultimo, sondar, envio } = montar(["a"]);
+    let responder!: (causa: Causa) => void;
+    sondar.mockImplementation(() => new Promise((resolver) => (responder = resolver)));
+    await passar(12);
+    ultimo("a").responder();
+    await passar(0);
+    expect(envio.sobraram).toEqual([]);
+    responder("internet");
+    await passar(5);
+    expect(eventos).toEqual(["a enviado"]);
+  });
 });
 
 describe("sem resposta, com a conexão boa", () => {

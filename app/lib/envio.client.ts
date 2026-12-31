@@ -108,7 +108,7 @@ export type ResultadoEnvio =
 
 // O que o envio pede ao navegador e à rede, cada coisa uma vez só.
 export interface Rede {
-  preparar(item: ArquivoParaEnviar): Promise<Dados>;
+  preparar(item: ArquivoParaEnviar, sinal: AbortSignal): Promise<Dados>;
   pedir(corpo: unknown, sinal: AbortSignal): Promise<Record<string, unknown>>;
   subir(
     url: string,
@@ -179,9 +179,9 @@ export async function enviarArquivo(
 
   // 1. Derivadas ANTES de assinar: arquivo que o navegador não abre falha
   // aqui, sem nada no R2.
-  const dados = (feito.dados ??= await passo.umPorVez(() => {
+  const dados = (feito.dados ??= await passo.umPorVez((sinal) => {
     preparando();
-    return rede.preparar(item);
+    return rede.preparar(item, sinal);
   }));
 
   // 2. Assinatura deste arquivo, com a escolha de lugar conferida no servidor.
@@ -368,14 +368,14 @@ async function legivel(arquivo: File): Promise<boolean> {
   }
 }
 
-async function preparar(item: ArquivoParaEnviar): Promise<Dados> {
+async function preparar(item: ArquivoParaEnviar, sinal: AbortSignal): Promise<Dados> {
   const { arquivo, mime, ehVideo } = item;
   try {
     if (ehVideo) {
-      const d = item.video ?? (await derivadasDeVideo(arquivo));
+      const d = item.video ?? (await derivadasDeVideo(arquivo, sinal));
       return { ...d, segunda: d.poster };
     }
-    const d = await derivadasDeFoto(arquivo, mime);
+    const d = await derivadasDeFoto(arquivo, mime, sinal);
     return { ...d, duracao: null, segunda: d.media };
   } catch (erro) {
     if (erro instanceof SemConversor) throw new SemResposta({ tipo: "conversor" });

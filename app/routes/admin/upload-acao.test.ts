@@ -50,6 +50,23 @@ describe("gravar outra vez, quando a primeira resposta se perdeu", () => {
     expect(quantas()).toBe(1);
   });
 
+  test("dado o registro que já entrou, quando o ajuste da câmera muda e a hora dela deixa de caber, então a segunda resposta continua sendo o destino dele", async () => {
+    const zerada = { ...FOTO, capturadaEm: "1970-01-01 00:10:00", marca: "Sony", modelo: "A6000" };
+    const primeira = await gravar(zerada);
+    db.exec(`
+      INSERT INTO ajustes_relogio (retiro_id, aparelho_marca, aparelho_modelo, minutos, origem,
+          referencia_lida, referencia_certa, criado_em)
+        VALUES (1, 'Sony', 'A6000', -60, 'camera',
+          '1970-01-01 02:00:00', '1970-01-01 01:00:00', '2099-01-04 10:00:00');
+    `);
+    await expect(gravar(zerada)).resolves.toEqual(primeira);
+    // a que não tinha entrado continua recusada, com o motivo
+    db.exec("DELETE FROM fotos");
+    await expect(gravar(zerada)).resolves.toEqual({
+      erro: expect.stringMatching(/^A foto não entra: o ajuste de Sony A6000 mudou/),
+    });
+  });
+
   test("dado o banco que recusa, então nada entra, e a resposta diz isso", async () => {
     db.exec("CREATE TRIGGER recusar BEFORE INSERT ON fotos BEGIN SELECT RAISE(ABORT, 'não'); END");
     await expect(gravar(FOTO)).resolves.toEqual({ falha: "banco" });
@@ -108,9 +125,31 @@ describe("o apagar, e a pergunta de quem ficou sem a resposta dele", () => {
     expect(quantas()).toBe(1);
   });
 
+  test("dada a dúvida que juntou mais de 250 fotos, então o site responde do mesmo jeito; apagar tantas de uma vez é que não pode", async () => {
+    await gravar(FOTO);
+    const ids = Array.from({ length: 300 }, (_, i) => i + 1);
+    const muitas = Object.fromEntries(ids.map((id) => [id, id === 1 ? CHAVE : `outra-${id}.jpg`]));
+    await expect(restam({ ids, chaves: muitas })).resolves.toEqual({
+      status: 200,
+      corpo: { restam: [1] },
+    });
+    const apagando = await action(pedido({ intent: "apagar", ids, chaves: muitas }));
+    expect(apagando.status).toBe(400);
+    expect(quantas()).toBe(1);
+  });
+
+  test.for([{}, { 0: CHAVE }, { "-1": CHAVE }, { 1.5: CHAVE }, { foto: CHAVE }])(
+    "dada a pergunta com as fotos %j, então ela é recusada: a resposta vazia diria que todas saíram",
+    async (vistas) => {
+      await gravar(FOTO);
+      await expect(restam({ ids: [1], chaves: vistas })).resolves.toMatchObject({ status: 400 });
+    },
+  );
+
   test("dado o pedido sem a lista ou sem as chaves, então ele é recusado", async () => {
     await expect(restam({})).resolves.toMatchObject({ status: 400 });
     await expect(restam({ ids: [1] })).resolves.toMatchObject({ status: 400 });
+    expect((await action(pedido({ intent: "apagar", chaves }))).status).toBe(400);
   });
 });
 

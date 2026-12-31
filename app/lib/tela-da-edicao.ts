@@ -70,6 +70,13 @@ export function resultadoDoApagar(
   return { tipo: inteiro ? "frase" : "problema", texto, sobraram };
 }
 
+// O que vai no pedido, com a chave que a pessoa viu. O banco reaproveita o número da última
+// foto apagada: na lista nova, o da foto em dúvida pode ser de outra, que ninguém marcou.
+export function pedidasDoApagar(marcadas: Pedida[], resultado: ResultadoDoApagar): Pedida[] {
+  const emDuvida = resultado?.tipo === "duvida" ? resultado.pedidas : [];
+  return marcadas.map((marcada) => emDuvida.find((d) => d.id === marcada.id) ?? marcada);
+}
+
 // O que a pessoa marcou, sem o que o site disse que já não existe.
 export function continuaMarcado(
   marcadas: ReadonlySet<number>,

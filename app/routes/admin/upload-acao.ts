@@ -39,6 +39,16 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   return retiro;
 }
 
+// As fotos da pergunta de quem apagou e ficou sem resposta. O teto por pedido é do apagar, por
+// causa do R2, e a dúvida da tela pode juntar mais de um. Sem foto nenhuma ela é recusada: a
+// resposta vazia quer dizer que todas saíram.
+function lerIdsDaPergunta(chaves: unknown): ReturnType<typeof lerIdsParaApagar> {
+  const ids = Object.keys(chaves ?? {}).map(Number);
+  return ids.length > 0 && ids.every((id) => Number.isInteger(id) && id > 0)
+    ? { ok: true, ids }
+    : { ok: false, erro: "A pergunta não trouxe a lista das fotos." };
+}
+
 // A tela pergunta aqui se o site está no ar e se o login vale: é o que decide a pausa do
 // envio e a hora de continuar (conexao.client.ts). A consulta não lê linha nenhuma, e falha
 // quando o banco está fora.
@@ -223,6 +233,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           horas,
         })
       ) {
+        // o ajuste pode ter mudado depois de um gravar que entrou e ficou sem resposta
+        const destino = await destinoDoQueJaEntrou();
+        if (destino) return Response.json({ destino });
         return Response.json({
           erro: textoRecusaLimiteNoRegistro(
             tituloDaCamera({
@@ -293,7 +306,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   // O "restam" é a pergunta de quem apagou e ficou sem resposta: quais das
   // fotos pedidas ainda existem.
   if (corpo.intent === "apagar" || corpo.intent === "restam") {
-    const pedido = lerIdsParaApagar(corpo.ids);
+    const pedido =
+      corpo.intent === "apagar" ? lerIdsParaApagar(corpo.ids) : lerIdsDaPergunta(corpo.chaves);
     if (!pedido.ok) return Response.json({ erro: pedido.erro }, { status: 400 });
     // A chave que a grade mostrou vai junto de cada id, só para conferir: a
     // linha sai se o id ainda for da mesma foto (lerChavesVistas, em apagar.ts).

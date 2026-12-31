@@ -3,6 +3,7 @@ import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
+  pedidasDoApagar,
   problemaDaEdicao,
   resultadoDoApagar,
   telaDaEdicao,
@@ -137,6 +138,21 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
     expect(
       resultadoDoApagar(DUVIDA, { tipo: "apagou", resposta, pedidas: PEDIDAS.slice(0, 1) }),
     ).toEqual({ tipo: "frase", texto: "1 foto apagada.", sobraram: [] });
+  });
+});
+
+describe("pedidasDoApagar: a chave que vai no pedido", () => {
+  test("dada a dúvida, quando a lista nova traz outra foto com o número de uma delas, então vai a chave que a pessoa tinha visto", () => {
+    const nova = { id: 1, chave: "outra", tipo: "video" } as const;
+    expect(pedidasDoApagar([nova, PEDIDAS[1]], DUVIDA)).toEqual([PEDIDAS[0], PEDIDAS[1]]);
+  });
+
+  test("dada a foto que não está em dúvida, então vai a chave que está na lista", () => {
+    const outra = { id: 9, chave: "k9", tipo: "foto" } as const;
+    expect(pedidasDoApagar([PEDIDAS[0], outra], DUVIDA)).toEqual([PEDIDAS[0], outra]);
+    for (const resultado of [null, FRASE, SOBROU]) {
+      expect(pedidasDoApagar([outra], resultado)).toEqual([outra]);
+    }
   });
 });
 

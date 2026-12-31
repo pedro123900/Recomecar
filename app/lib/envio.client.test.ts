@@ -41,7 +41,7 @@ const arquivo = (nome: string, resto: Partial<ArquivoParaEnviar> = {}): ArquivoP
 
 // Uma volta só, como a fila entrega: quem repete é ela, e aqui não há fila.
 const passo: Passo = {
-  umPorVez: (fazer) => fazer(),
+  umPorVez: (fazer) => fazer(new AbortController().signal),
   pelaRede: (pedir) => pedir(new AbortController().signal, () => {}),
   minhaVez: async () => {},
 };
@@ -144,7 +144,7 @@ test("dado o que se faz no navegador, então é dentro da vez de um arquivo só"
     ...passo,
     async umPorVez(fazer) {
       chamadas.push("a vez dele");
-      const feito = await fazer();
+      const feito = await fazer(new AbortController().signal);
       chamadas.push("a vez do seguinte");
       return feito;
     },
@@ -735,7 +735,8 @@ describe("o que vale repetir e o que não vale", () => {
 
 describe("abrir o arquivo no navegador", () => {
   const { preparar } = redeDoNavegador("/acao");
-  const naoAbre = (item: ArquivoParaEnviar) => preparar(item).catch((erro) => erro);
+  const { signal } = new AbortController();
+  const naoAbre = (item: ArquivoParaEnviar) => preparar(item, signal).catch((erro) => erro);
   const video = arquivo("teatro.mp4", { ehVideo: true });
 
   test("dado o conversor de HEIC que não foi baixado, então o que falhou foi a conexão", async () => {
@@ -764,10 +765,34 @@ describe("abrir o arquivo no navegador", () => {
   test("dado o vídeo que o cartão já abriu, então ele não é aberto de novo", async () => {
     vi.mocked(derivadasDeVideo).mockClear();
     const pronto = { largura: 40, altura: 30, duracao: 8, thumb: derivada("t"), poster: derivada("p") };
-    await expect(preparar({ ...video, video: pronto })).resolves.toMatchObject({
+    await expect(preparar({ ...video, video: pronto }, signal)).resolves.toMatchObject({
       duracao: 8,
       segunda: pronto.poster,
     });
     expect(derivadasDeVideo).not.toHaveBeenCalled();
+  });
+
+  test("dado o arquivo que passa 1 minuto abrindo, então quem o abre fica sabendo que ele largou o lugar", async () => {
+    const { rede } = montar();
+    const sinais: AbortSignal[] = [];
+    rede.preparar = (_, sinal) => {
+      sinais.push(sinal);
+      return new Promise(() => {});
+    };
+    naFila(rede, arquivo("IMG_1.JPG"));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(sinais.map((s) => s?.aborted)).toEqual([false]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    // a primeira vez foi largada, e a segunda já começou
+    expect(sinais.map((s) => s?.aborted)).toEqual([true, false]);
+  });
+
+  test("dado o sinal da fila, então ele chega às derivadas, da foto e do vídeo", async () => {
+    const foto = arquivo("IMG_1.JPG");
+    vi.mocked(derivadasDeFoto).mockRejectedValueOnce(new Error("defeito"));
+    vi.mocked(derivadasDeVideo).mockRejectedValueOnce(new Error("defeito"));
+    for (const item of [foto, video]) await preparar(item, signal).catch(() => {});
+    expect(derivadasDeFoto).toHaveBeenLastCalledWith(foto.arquivo, "image/jpeg", signal);
+    expect(derivadasDeVideo).toHaveBeenLastCalledWith(video.arquivo, signal);
   });
 });

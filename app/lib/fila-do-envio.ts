@@ -71,8 +71,9 @@ class PassouAVez extends Error {}
 
 export interface Passo {
   // O que se faz no navegador, um arquivo de cada vez: abrir três fotos de 24 MP juntas
-  // ocuparia uns 300 MB de memória.
-  umPorVez<T>(fazer: () => Promise<T>): Promise<T>;
+  // ocuparia uns 300 MB de memória. Quando o `sinal` manda, o arquivo já largou o lugar, e quem
+  // o abria solta o que puder: o seguinte começa ao lado.
+  umPorVez<T>(fazer: (sinal: AbortSignal) => Promise<T>): Promise<T>;
   // Um pedido pela rede. Quem o faz chama `andou` a cada sinal de vida e larga tudo quando
   // o `sinal` manda.
   pelaRede<T>(pedir: (sinal: AbortSignal, andou: () => void) => Promise<T>): Promise<T>;
@@ -456,6 +457,8 @@ export function criarFila<I, R>({
       await algoMudar();
     }
     clearInterval(relogio);
+    // a resposta de uma pergunta que ainda está no ar não mexe na janela que já terminou
+    fim.abort();
     return itens.filter((item) => !terminados.has(item));
   }
 

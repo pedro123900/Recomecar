@@ -27,6 +27,7 @@ import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
+  pedidasDoApagar,
   problemaDaEdicao,
   telaDaEdicao,
   type Acontecimento,
@@ -217,12 +218,13 @@ export function GradeApagar({
     setConfirmando(false);
     setApagando(true);
     listaDoPedido.current = itens;
+    const pedidas = pedidasDoApagar(selecionados, resultado);
     // nulo quando o site não respondeu, ou quando a resposta não é a dele
     const resposta: RespostaDoApagar | null = await pedirAoSite(
       enderecoDaAcao,
-      pedidoDe("apagar", selecionados),
+      pedidoDe("apagar", pedidas),
     ).catch(() => null);
-    aoAcontecer({ tipo: "apagou", resposta, pedidas: selecionados });
+    aoAcontecer({ tipo: "apagou", resposta, pedidas });
     // o que estava marcado já saiu, ou a grade vai ser lida de novo de qualquer jeito
     if (resposta !== null) setSelecao(new Set());
     emPedido.current = false;

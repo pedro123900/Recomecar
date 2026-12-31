@@ -163,6 +163,18 @@ describe("pedirAoSite", () => {
       await expect(resposta).resolves.toBeInstanceOf(SemResposta);
     }
   });
+
+  test("os 20 segundos são do pedido inteiro: a resposta que só começa no fim deles não ganha outros 20", async () => {
+    vi.useFakeTimers();
+    const semCorpo = { status: 200, json: () => new Promise(() => {}) } as Response;
+    buscar.mockImplementation(
+      () => new Promise((responder) => setTimeout(() => responder(semCorpo), 19_000)),
+    );
+    const desistiu = vi.fn();
+    pedirAoSite(ACAO, {}).catch(desistiu);
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect(desistiu).toHaveBeenCalledExactlyOnceWith(expect.any(SemResposta));
+  });
 });
 
 describe("esperarOSite", () => {
