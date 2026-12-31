@@ -1,4 +1,4 @@
-import { useLayoutEffect, useReducer, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef } from "react";
 import {
   Link,
   useLocation,
@@ -18,8 +18,10 @@ import {
   abaDoEndereco,
   criarLeituraDoAcervo,
   enderecoDaAba,
+  esperandoALista,
   queryDaTela,
   type AbaDoUpload,
+  type Novidade,
 } from "~/lib/abas-do-upload";
 import {
   COLUNAS_ACERVO,
@@ -27,6 +29,7 @@ import {
   legendaAcervo,
   type LinhaAcervo,
 } from "~/lib/acervo-admin.server";
+import { esperarOSite } from "~/lib/conexao.client";
 import { contextoCloudflare } from "~/lib/contexto";
 import { faixasDosDias } from "~/lib/faixas";
 import { milhar } from "~/lib/formato";
@@ -139,8 +142,17 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 // As ações vivem na resource route irmã (upload-acao.ts, POST em ./acao):
 // rota com componente devolveria o HTML do documento num POST puro.
 
-// Mora aqui fora porque o shouldRevalidate também mora.
-const leituraDoAcervo = criarLeituraDoAcervo();
+// Mora aqui fora porque o clientLoader e o shouldRevalidate também moram.
+const leituraDoAcervo =
+  criarLeituraDoAcervo<Awaited<ReturnType<Route.ClientLoaderArgs["serverLoader"]>>>();
+
+// Sem resposta do site, a tela fica com a última lista. O hydrate guarda também a que veio
+// com a página.
+export function clientLoader({ request, params, serverLoader }: Route.ClientLoaderArgs) {
+  const url = new URL(request.url);
+  return leituraDoAcervo.ler(params.edicao, url, serverLoader, request.signal);
+}
+clientLoader.hydrate = true as const;
 
 export function shouldRevalidate({
   currentUrl,
@@ -159,15 +171,24 @@ export default function AdminUpload({ loaderData, params }: Route.ComponentProps
 function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) {
   const { retiro, dias, momentos, eventos, ajustes, acervo, naEdicao, total, pag, filtros } =
     loaderData;
-  const params = queryDaTela(useLocation(), useNavigation().location);
+  const agora = useLocation();
+  const { location: indoPara } = useNavigation();
+  const params = queryDaTela(agora, indoPara);
   const aba = abaDoEndereco(params);
   const revalidador = useRevalidator();
   // mora aqui porque o envio, que é da outra aba, também tira o resultado da tela
   const [resultado, acontecer] = useReducer(resultadoDoApagar, null);
   const acao = `/admin/retiros/${retiro.slug}/upload/acao`;
   // envio ou apagar mudam o acervo: a grade busca de novo
-  const recarregar = () =>
-    void leituraDoAcervo.pedir(() => revalidador.revalidate());
+  const recarregar = (novidade: Novidade | null) =>
+    void leituraDoAcervo.pedir(retiro.slug, novidade, () => revalidador.revalidate());
+
+  // a lista de antes se atualiza sozinha quando o site volta
+  const atraso = "atraso" in loaderData ? loaderData.atraso : null;
+  const lerDeNovo = useEffectEvent(() => recarregar(null));
+  useEffect(() => {
+    if (atraso) return esperarOSite(acao, () => lerDeNovo());
+  }, [atraso, acao]);
 
   // Trocar de aba leva ao alto na hora. O roteador só rola quando a navegação termina,
   // e com uma leitura no meio a pessoa já estaria descendo pelos cartões.
@@ -203,7 +224,7 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
           escondida={aba !== "enviar"}
           aoComecar={() => acontecer({ tipo: "enviou" })}
           aoTerminar={() => acontecer({ tipo: "terminou-o-envio" })}
-          aoEnviar={recarregar}
+          aoEnviar={(entrou) => recarregar(entrou ? "envio" : null)}
         />
         <GradeApagar
           enderecoDaAcao={acao}
@@ -215,10 +236,12 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
           dias={dias}
           momentos={momentos}
           filtros={filtros}
+          atraso={atraso}
+          esperando={esperandoALista(agora, indoPara)}
           escondida={aba !== "edicao"}
           resultado={resultado}
           aoAcontecer={acontecer}
-          aoApagar={recarregar}
+          aoApagar={(saiu) => recarregar(saiu ? "apagar" : null)}
         />
       </div>
     </main>

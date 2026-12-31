@@ -3725,11 +3725,64 @@ body {
   }
 
   .janela p.janela-da-vez {
+    display: flex;
     margin-top: 0;
     color: var(--letra-secundaria);
     font-size: 16px;
     line-height: 22px;
-    overflow-wrap: anywhere;
+    white-space: pre;
+  }
+
+  .janela-da-vez span {
+    flex: none;
+  }
+
+  /* o começo do nome some primeiro; o fim só encolhe em tela muito estreita */
+  .janela-da-vez .inicio,
+  .janela-da-vez .fim {
+    flex: 0 9999 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .janela-da-vez .fim {
+    flex-shrink: 1;
+  }
+
+  /* A pausa, no lugar da linha dos arquivos em curso: a causa e, embaixo, o que acontece
+     depois. */
+  .janela-pausa {
+    display: flex;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .janela-pausa svg {
+    margin-top: 1px;
+  }
+
+  .janela .janela-pausa p {
+    margin-top: 0;
+    color: var(--letra-secundaria);
+    font-size: 16px;
+    line-height: 22px;
+  }
+
+  .janela-pausa b {
+    display: block;
+    color: var(--letra);
+    font-weight: 600;
+  }
+
+  /* no celular, sem uma palavra sozinha na segunda linha */
+  .janela-pausa span {
+    display: block;
+    text-wrap: balance;
+  }
+
+  .janela p.janela-ficaram {
+    margin-top: 14px;
   }
 
   .janela-lista {

@@ -39,14 +39,32 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
   return retiro;
 }
 
+// As fotos da pergunta de quem apagou e ficou sem resposta. O teto por pedido é do apagar, por
+// causa do R2, e a dúvida da tela pode juntar mais de um. Sem foto nenhuma ela é recusada: a
+// resposta vazia quer dizer que todas saíram.
+function lerIdsDaPergunta(chaves: unknown): ReturnType<typeof lerIdsParaApagar> {
+  const ids = Object.keys(chaves ?? {}).map(Number);
+  return ids.length > 0 && ids.every((id) => Number.isInteger(id) && id > 0)
+    ? { ok: true, ids }
+    : { ok: false, erro: "A pergunta não trouxe a lista das fotos." };
+}
+
+// A tela pergunta aqui se o site está no ar e se o login vale: é o que decide a pausa do
+// envio e a hora de continuar (conexao.client.ts). A consulta não lê linha nenhuma, e falha
+// quando o banco está fora.
+export async function loader({ context }: Route.LoaderArgs) {
+  await context.get(contextoCloudflare).env.DB.prepare("SELECT 1").first();
+  return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+}
+
 // Resource route (sem componente): rota com componente devolve o HTML do
 // documento num POST puro, então o JSON das ações precisa viver aqui.
 //
-// O cliente (upload.tsx) trabalha arquivo por arquivo: assinar -> PUTs no R2
-// -> gravar. Nenhuma ação trata o lote inteiro: um lote longo não perde
-// arquivo por URL vencida, e fechar a aba no meio não deixa no R2 mais que o
-// arquivo que estava em envio. As regras vivem nas funções puras de app/lib;
-// aqui só se lê, chama e grava.
+// O cliente (envio.client.ts) trabalha arquivo por arquivo: assinar -> PUTs no
+// R2 -> gravar. Nenhuma ação trata o lote inteiro: um lote longo não perde
+// arquivo por URL vencida, e fechar a aba no meio só deixa no R2 os três que
+// estavam subindo e os que esperavam a vez de gravar. As regras vivem nas
+// funções puras de app/lib; aqui só se lê, chama e grava.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { env } = context.get(contextoCloudflare);
   const retiro = await carregarRetiro(env.DB, params.edicao);
@@ -155,11 +173,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         diasDoRetiro(retiro),
       );
 
-    // Envio que falhou no meio: tira do R2 o que já tinha subido deste
-    // arquivo. Nunca de um arquivo que chegou a ser gravado no banco: se o
-    // registro existe, a resposta do gravar se perdeu no caminho, e a tela
-    // recebe aqui o destino dele, para não mandar o mesmo arquivo outra vez.
-    if (corpo.intent === "descartar") {
+    // O arquivo que já está no banco: a resposta do gravar se perdeu no caminho, e
+    // a tela pede de novo. Nulo se ele não está lá.
+    const destinoDoQueJaEntrou = async () => {
       const gravada = await env.DB.prepare(
         `SELECT momento_id, evento_id, manual, dia_manual, capturada_em
            FROM fotos WHERE arquivo_r2 = ?`,
@@ -172,21 +188,23 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           dia_manual: string | null;
           capturada_em: string | null;
         }>();
-      if (gravada) {
-        return Response.json({
-          ok: false,
-          destino: destinoDoRegistro(
-            gravada,
-            gravada.capturada_em,
-            await lerCronograma(),
-          ),
-        });
-      }
+      return (
+        gravada &&
+        destinoDoRegistro(gravada, gravada.capturada_em, await lerCronograma())
+      );
+    };
+
+    // Envio que falhou no meio: tira do R2 o que já tinha subido deste
+    // arquivo. Nunca de um arquivo que chegou a ser gravado no banco.
+    if (corpo.intent === "descartar") {
+      const destino = await destinoDoQueJaEntrou();
+      if (destino) return Response.json({ ok: false, destino });
       const sobraram = await apagarOriginais(env, [bilhete.chave], prefixoR2());
       return Response.json({ ok: sobraram.length === 0 });
     }
 
-    // Grava UM arquivo, logo depois dos PUTs dele.
+    // Grava UM arquivo, logo depois dos PUTs dele. Sem resposta, a tela manda o mesmo
+    // pedido outra vez: a chave é única, e o segundo recebe o destino do primeiro.
     const dados = lerDadosDaFoto(corpo.foto, bilhete.tipo);
     if (!dados) return Response.json({ falha: "banco" });
     try {
@@ -205,8 +223,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       // A exigência de lugar à mão conferida de novo: o ajuste da câmera pode
       // ter mudado entre assinar e gravar, inclusive durante os PUTs, e a foto
       // entraria em Geral sem a escolha que a regra exige. Recusando aqui, o
-      // navegador apaga do R2 o que este arquivo subiu e o cartão diz por quê
-      // (achado do CodeRabbit no PR #17).
+      // cartão diz por quê, e o navegador apaga do R2 o que este arquivo subiu, a
+      // não ser que um gravar dele tenha ficado sem resposta (achado do CodeRabbit
+      // no PR #17).
       if (
         limiteImpedeRegistro({
           tipo: bilhete.tipo,
@@ -214,6 +233,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           horas,
         })
       ) {
+        // o ajuste pode ter mudado depois de um gravar que entrou e ficou sem resposta
+        const destino = await destinoDoQueJaEntrou();
+        if (destino) return Response.json({ destino });
         return Response.json({
           erro: textoRecusaLimiteNoRegistro(
             tituloDaCamera({
@@ -272,7 +294,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         destino: destinoDoRegistro(gravada, horas.corrigida, cronograma),
       });
     } catch {
-      return Response.json({ falha: "banco" });
+      const destino = await destinoDoQueJaEntrou().catch(() => null);
+      return Response.json(destino ? { destino } : { falha: "banco" });
     }
   }
 
@@ -280,8 +303,11 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   // deste retiro. Registro primeiro (album_fotos vai na cascata), arquivo
   // depois: nunca sobra registro apontando para arquivo apagado. Arquivo que
   // não sair do R2 volta na resposta, para a tela listar.
-  if (corpo.intent === "apagar") {
-    const pedido = lerIdsParaApagar(corpo.ids);
+  // O "restam" é a pergunta de quem apagou e ficou sem resposta: quais das
+  // fotos pedidas ainda existem.
+  if (corpo.intent === "apagar" || corpo.intent === "restam") {
+    const pedido =
+      corpo.intent === "apagar" ? lerIdsParaApagar(corpo.ids) : lerIdsDaPergunta(corpo.chaves);
     if (!pedido.ok) return Response.json({ erro: pedido.erro }, { status: 400 });
     // A chave que a grade mostrou vai junto de cada id, só para conferir: a
     // linha sai se o id ainda for da mesma foto (lerChavesVistas, em apagar.ts).
@@ -289,17 +315,22 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (!vistas.ok) return Response.json({ erro: vistas.erro }, { status: 400 });
     // os pares vão num parâmetro só (json_each): o D1 aceita 100 por consulta
     const pares = JSON.stringify(vistas.pares);
+    const daPedida = `retiro_id = ?
+            AND (id, arquivo_r2) IN (
+              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+                FROM json_each(?))`;
+    if (corpo.intent === "restam") {
+      const { results } = await env.DB.prepare(`SELECT id FROM fotos WHERE ${daPedida}`)
+        .bind(retiro.id, pares)
+        .all<{ id: number }>();
+      return Response.json({ restam: results.map((f) => f.id) });
+    }
     let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
     try {
       // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
       // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto.
       ({ results: fotos } = await env.DB.prepare(
-        `DELETE FROM fotos
-          WHERE retiro_id = ?
-            AND (id, arquivo_r2) IN (
-              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
-                FROM json_each(?))
-          RETURNING id, arquivo_r2, tipo`,
+        `DELETE FROM fotos WHERE ${daPedida} RETURNING id, arquivo_r2, tipo`,
       )
         .bind(retiro.id, pares)
         .all());
