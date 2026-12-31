@@ -1,15 +1,14 @@
 import { describe, expect, test } from "vitest";
 import {
-  agruparAlbuns,
   ehInstagramaveis,
   normalizarNome,
   validarCor,
   validarNome,
 } from "./albuns";
 
-// Regras puras do CRUD de álbuns e da seção pública (Bloco C, "Modelo de
-// organização do acervo", item 3). As camadas: o UNIQUE NOCASE do schema pega
-// duplicata exata ASCII; acento, emoji e o vínculo dos destaques são daqui.
+// Regras puras do CRUD de álbuns (Bloco C, "Modelo de organização do acervo",
+// item 3). As camadas: o UNIQUE NOCASE do schema pega duplicata exata ASCII;
+// acento, emoji e o álbum das fotos da página do retiro são daqui.
 
 describe("normalizarNome", () => {
   test("remove acento e caixa", () => {
@@ -52,39 +51,8 @@ describe("ehInstagramaveis", () => {
     expect(ehInstagramaveis("instagramaveis")).toBe(true);
   });
 
-  test("qualquer outro álbum não é a fonte dos destaques", () => {
+  test("qualquer outro álbum não é a fonte das fotos da página do retiro", () => {
     expect(ehInstagramaveis("Partilhas")).toBe(false);
-  });
-});
-
-describe("agruparAlbuns", () => {
-  const a = (nome: string, grupo: string | null) => ({ nome, grupo });
-
-  test("grupo aparece na posição do seu primeiro álbum e reúne os demais", () => {
-    const grupos = agruparAlbuns([
-      a("Anjos", "Equipes"),
-      a("Instagramáveis", null),
-      a("Cozinha", "Equipes"),
-    ]);
-    expect(grupos).toEqual([
-      { grupo: "Equipes", albuns: [a("Anjos", "Equipes"), a("Cozinha", "Equipes")] },
-      { grupo: null, albuns: [a("Instagramáveis", null)] },
-    ]);
-  });
-
-  // triangulação: álbuns soltos não se fundem num bloco único — cada um
-  // preserva a própria posição na ordem manual
-  test("álbuns sem grupo ficam soltos, cada um na própria posição", () => {
-    const grupos = agruparAlbuns([
-      a("Instagramáveis", null),
-      a("Anjos", "Equipes"),
-      a("Partilhas", null),
-    ]);
-    expect(grupos).toEqual([
-      { grupo: null, albuns: [a("Instagramáveis", null)] },
-      { grupo: "Equipes", albuns: [a("Anjos", "Equipes")] },
-      { grupo: null, albuns: [a("Partilhas", null)] },
-    ]);
   });
 });
 

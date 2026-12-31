@@ -10,8 +10,8 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", () => (peloTeclado = false), true);
 }
 
-export function levarOFoco(alvo: HTMLElement) {
-  alvo.focus({ focusVisible: peloTeclado } as FocusOptions);
+export function levarOFoco(alvo: HTMLElement, opcoes?: FocusOptions) {
+  alvo.focus({ ...opcoes, focusVisible: peloTeclado } as FocusOptions);
 }
 
 // Na janela que abre, quem dá o foco é o navegador, e o Safari põe o anel também

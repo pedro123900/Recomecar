@@ -43,6 +43,8 @@ export function comoD1(db: DatabaseSync, antesDeLer?: (sql: string) => void): D1
     let binds: never[] = [];
     const preparada = {
       bind(...valores: unknown[]) {
+        // como o D1, que recusa a consulta com mais de 100 valores; o SQLite do Node aceita
+        if (valores.length > 100) throw new Error("too many SQL variables");
         binds = valores as never[];
         return preparada;
       },
