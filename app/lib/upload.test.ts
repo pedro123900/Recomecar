@@ -1256,6 +1256,7 @@ describe("textos do modal de envio", () => {
     expect(tentou.tentativasDeSair).toBe(2);
     const parado = acabarEnvio(envio, "1 arquivo não enviado.", 1);
     expect(tentarSair(parado)).toBe(parado);
+    expect(parado.tentativasDeSair).toBe(0);
   });
 
   test("dado o envio parado com falhas no meio, então a lista conta só as falhas; no fim comum, ela é a dos não enviados", () => {
