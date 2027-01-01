@@ -8,6 +8,7 @@
 // Nenhuma daqui percorre as fotos do retiro: o D1 conta a linha percorrida, e
 // contar e filtrar é da lista pronta (lista-do-acervo.server.ts).
 
+import type { EdicaoNoAr } from "./card-de-edicao";
 import { itemGaleria, sorteioEstavel, type ItemGaleria, type LinhaFotoGaleria } from "./galeria";
 import { sortearPar } from "./par-de-fotos";
 import { CORTE_TARDE } from "./turnos";
@@ -113,4 +114,14 @@ export const SQL_TEM_MIDIA = `SELECT 1 FROM fotos WHERE retiro_id = ? LIMIT 1`;
 
 export async function temMidia(db: D1Database, retiro: Retiro): Promise<boolean> {
   return (await db.prepare(SQL_TEM_MIDIA).bind(retiro.id).first()) !== null;
+}
+
+// As edições da página Retiros: as publicadas, da mais nova para a mais velha. De cada uma lê só
+// a primeira foto, no índice.
+export const SQL_EDICOES_NO_AR = `SELECT r.serie, r.numero, r.slug, r.link_drive, r.tema,
+    EXISTS (SELECT 1 FROM fotos WHERE retiro_id = r.id) AS tem_midia
+  FROM retiros r WHERE r.publicado = 1 ORDER BY r.data_dia1 DESC`;
+
+export async function edicoesNoAr(db: D1Database): Promise<EdicaoNoAr[]> {
+  return (await db.prepare(SQL_EDICOES_NO_AR).all<EdicaoNoAr>()).results;
 }
