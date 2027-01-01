@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode, type Touch } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { levarOFoco } from "~/lib/foco";
 import { criarTravaDoVoltar, type AcaoDeFechar, type ItemGaleria } from "~/lib/galeria";
 import { criarGesto, type Ponto } from "~/lib/gesto";
@@ -23,23 +23,35 @@ export function Lightbox({
   urlFechar,
   urlAnterior,
   urlProxima,
+  urlVizinha,
+  noEndereco,
   acaoFechar,
   estado,
 }: {
   item: ItemGaleria;
   urlFechar: string;
+  // as da foto desenhada: dizem se há seta, e são o href dela
   urlAnterior: string | null;
   urlProxima: string | null;
+  // a de agora, na hora do toque, que pode vir antes de a foto anterior ser desenhada
+  urlVizinha: (passo: 1 | -1) => string | null;
+  // se o endereço ainda é o de uma foto: ele muda antes da tela
+  noEndereco: () => boolean;
   acaoFechar: AcaoDeFechar;
   estado?: unknown;
 }) {
   const navigate = useNavigate();
-  const { key } = useLocation();
   const gesto = useRef(criarGesto()).current;
   // um voltar só por passo: Esc e Fechar repetidos antes de a rota mudar não
-  // podem tirar a pessoa da grade (a trava solta quando a rota muda)
+  // podem tirar a pessoa da grade. A trava solta quando o voltar chega, e quem diz isso é o
+  // navegador, e não a tela: num celular lento, a foto pedida antes dele ainda pode ser
+  // desenhada no meio, e ela não solta nada.
   const trava = useRef(criarTravaDoVoltar()).current;
-  useEffect(() => trava.soltar(), [key, trava]);
+  useEffect(() => {
+    const soltar = () => trava.soltar();
+    window.addEventListener("popstate", soltar);
+    return () => window.removeEventListener("popstate", soltar);
+  }, [trava]);
   // o foco entra no lightbox ao abrir: a página atrás fica inert (rota), e o
   // teclado não pode ficar num elemento que não responde mais
   const fecharRef = useRef<HTMLAnchorElement>(null);
@@ -47,28 +59,33 @@ export function Lightbox({
     if (fecharRef.current) levarOFoco(fecharRef.current);
   }, []);
 
+  // Depois do Voltar do navegador, a foto só espera sair da tela: fechar de novo sairia da página, e
+  // passar poria outra no lugar da grade.
+  const fechar = () => {
+    if (!noEndereco()) return;
+    if (acaoFechar === "voltar") trava.voltar(() => navigate(-1));
+    else navigate(urlFechar, { replace: true, preventScrollReset: true });
+  };
+  // com o voltar pendente a troca é barrada: ela substituiria a entrada da grade
+  const passar = (passo: 1 | -1) =>
+    trava.trocar(() => {
+      const destino = noEndereco() && urlVizinha(passo);
+      if (destino) navigate(destino, { replace: true, state: estado, preventScrollReset: true });
+    });
+
   useEffect(() => {
-    const fechar = () => {
-      if (acaoFechar === "voltar") trava.voltar(() => navigate(-1));
-      else navigate(urlFechar, { replace: true, preventScrollReset: true });
-    };
-    // com o voltar pendente a troca é barrada: ela substituiria a entrada da grade
-    const trocarDeFoto = (destino: string) =>
-      trava.trocar(() =>
-        navigate(destino, { replace: true, state: estado, preventScrollReset: true }),
-      );
     const aoTeclar = (e: KeyboardEvent) => {
       if (e.key === "Escape") fechar();
-      if (e.key === "ArrowLeft" && urlAnterior) trocarDeFoto(urlAnterior);
-      if (e.key === "ArrowRight" && urlProxima) trocarDeFoto(urlProxima);
+      if (e.key === "ArrowLeft") passar(-1);
+      if (e.key === "ArrowRight") passar(1);
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [navigate, urlFechar, urlAnterior, urlProxima, acaoFechar, estado, trava]);
+  }, [navigate, urlFechar, urlVizinha, noEndereco, acaoFechar, estado, trava]);
 
   // Na primeira e na última foto o lugar da seta que falta continua reservado,
   // para o botão do meio não mudar de lugar.
-  const seta = (url: string | null, nome: string, lugar: string, icone: ReactNode) =>
+  const seta = (url: string | null, passo: 1 | -1, nome: string, lugar: string, icone: ReactNode) =>
     url ? (
       <Link
         to={url}
@@ -76,7 +93,10 @@ export function Lightbox({
         state={estado}
         preventScrollReset
         onClick={(e) => {
-          if (trava.presa()) e.preventDefault();
+          // clique com modificador abre em outra aba: deixa o link ser link
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          passar(passo);
         }}
         aria-label={nome}
         className={`botao botao-redondo ${lugar}`}
@@ -102,11 +122,7 @@ export function Lightbox({
           e.touches.length,
           window.visualViewport?.scale ?? 1,
         );
-        const destino = troca && (troca === "anterior" ? urlAnterior : urlProxima);
-        if (destino)
-          trava.trocar(() =>
-            navigate(destino, { replace: true, state: estado, preventScrollReset: true }),
-          );
+        if (troca) passar(troca === "anterior" ? -1 : 1);
       }}
     >
       <Link
@@ -119,9 +135,8 @@ export function Lightbox({
           // deixa o link ser link
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
             return;
-          if (acaoFechar !== "voltar") return;
           e.preventDefault();
-          trava.voltar(() => navigate(-1));
+          fechar();
         }}
         className="aberta-fechar"
       >
@@ -133,14 +148,14 @@ export function Lightbox({
       <Quadro key={item.id} item={item} />
       <p className="aberta-legenda">{item.legenda}</p>
       <div className="aberta-acoes">
-        {seta(urlAnterior, "Foto anterior", "aberta-anterior", <IconeCaretLeft tamanho={20} />)}
+        {seta(urlAnterior, -1, "Foto anterior", "aberta-anterior", <IconeCaretLeft tamanho={20} />)}
         <a href={item.urlDownload} className="botao botao-cheio aberta-baixar">
           <IconeDownloadSimple tamanho={20} />
           <span className="aberta-rotulo">
             {item.tipo === "video" ? "Baixar vídeo" : "Baixar foto"}
           </span>
         </a>
-        {seta(urlProxima, "Próxima foto", "aberta-proxima", <IconeCaretRight tamanho={20} />)}
+        {seta(urlProxima, 1, "Próxima foto", "aberta-proxima", <IconeCaretRight tamanho={20} />)}
       </div>
     </div>
   );

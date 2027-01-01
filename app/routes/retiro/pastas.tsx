@@ -2,17 +2,9 @@ import { Link } from "react-router";
 import type { Route } from "./+types/pastas";
 import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
-import {
-  condicoesGrade,
-  dataDoDia,
-  diasDoRetiro,
-  nomePublicoDoDia,
-} from "~/lib/galeria";
-import {
-  DE_FOTOS,
-  carregarRetiroPublicado,
-  faixasDoRetiro,
-} from "~/lib/retiro-publico.server";
+import { dataDoDia, nomePublicoDoDia } from "~/lib/galeria";
+import { fotosDoFiltro } from "~/lib/lista-do-acervo";
+import { carregarAcervo } from "~/lib/lista-do-acervo.server";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -23,21 +15,12 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ context, params }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
-  const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
-  const dias = diasDoRetiro(retiro);
-  const faixas = await faixasDoRetiro(env.DB, retiro);
-
-  // contagem por dia com a herança de faixa (mesma condição da grade)
-  const pastas = [];
-  for (const dia of dias) {
-    const cond = condicoesGrade({ dia: dia.ordinal }, faixas, dias);
-    const linha = await env.DB.prepare(
-      `SELECT COUNT(*) AS total ${DE_FOTOS} AND ${cond.sql}`,
-    )
-      .bind(retiro.id, ...cond.binds)
-      .first<{ total: number }>();
-    pastas.push({ ...dia, total: linha?.total ?? 0 });
-  }
+  const { retiro, acervo } = await carregarAcervo(env.DB, params.edicao);
+  // o total de cada dia é o da grade dele, com as fotos sem momento que o dia herda
+  const pastas = acervo.dias.map((dia) => ({
+    ...dia,
+    total: fotosDoFiltro(acervo, { dia: dia.ordinal }).length,
+  }));
   return { retiro, pastas };
 }
 

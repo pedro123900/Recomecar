@@ -1,3 +1,4 @@
+import { esquecerLista } from "./lista-do-acervo.server";
 import {
   COLUNAS_DA_JANELA,
   calcularRetag,
@@ -26,8 +27,6 @@ export async function aplicarRetag(db: D1Database, retiroId: number) {
     )
     .bind(retiroId)
     .all<FotoParaRetag>();
-  if (fotos.length === 0) return;
-
   const { results: momentos } = await db
     .prepare(`SELECT ${COLUNAS_DA_JANELA} FROM momentos WHERE retiro_id = ?`)
     .bind(retiroId)
@@ -38,10 +37,12 @@ export async function aplicarRetag(db: D1Database, retiroId: number) {
     .all<EventoDia>();
 
   const mudancas = calcularRetag(fotos, momentos, eventos);
-  if (mudancas.length === 0) return;
-  await db.batch(
-    mudancas.map((m) =>
+  // a lista do site sai mesmo quando nenhuma foto muda de lugar, ou quando não há mais foto: o
+  // nome ou o horário do momento pode ter mudado
+  await db.batch([
+    ...mudancas.map((m) =>
       db.prepare(SQL_RETAG).bind(m.momentoId, m.eventoId, m.fotoId, retiroId),
     ),
-  );
+    esquecerLista(db, retiroId),
+  ]);
 }

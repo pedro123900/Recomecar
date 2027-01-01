@@ -270,8 +270,7 @@ export interface FiltrosGrade {
 
 // Momento como os filtros precisam dele: o dia a que pertence (data do dia
 // lógico) e o início, de onde sai o turno. Na página de fotos são só os que têm
-// foto pública (momentosComFotoPublica), porque a lista vai inteira para o
-// navegador.
+// foto pública (abrirLista), porque a lista vai inteira para o navegador.
 export interface MomentoDoFiltro {
   id: number;
   nome: string;
@@ -611,13 +610,12 @@ export function aberturaPelaGrade(
   return { substituir: false, estado: estadoAoAbrirFoto(marca) };
 }
 
-// Esc e Fechar disparados duas vezes antes de a rota mudar (duplo clique, tecla
+// Esc e Fechar disparados duas vezes antes de o voltar chegar (duplo clique, tecla
 // repetida) pediriam dois voltares, e o segundo tiraria a pessoa da grade. A
-// trava deixa passar um voltar só, e é solta quando a rota muda. Com o voltar
-// pendente, o navegador já está na entrada da grade enquanto o lightbox ainda
-// aparece: uma troca de foto (seta, Anterior, Próxima, swipe) nesse intervalo
-// substituiria a entrada da grade, e o Fechar seguinte sairia dela. Por isso a
-// trava presa também barra as trocas.
+// trava deixa passar um voltar só, e é solta quando ele chega. Presa, ela também
+// barra as trocas de foto (seta, Anterior, Próxima, swipe). Daí até a foto sair
+// da tela, o navegador já está na entrada da grade, e quem barra as duas coisas é
+// temFoto (pagina-na-tela.ts).
 export function criarTravaDoVoltar(): {
   voltar: (acao: () => void) => void;
   trocar: (acao: () => void) => void;

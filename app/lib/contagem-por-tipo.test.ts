@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import * as rota from "../routes/retiro/fotos";
 import { FECHADO, arranjarAbas } from "./abas-da-grade";
 import { SQL_ALBUM_EXISTE } from "./albuns.server";
+import { venceALista } from "./banco-de-teste";
 import { fundoDaPagina } from "./fundos";
 import { SQL_EVENTO_EXISTE } from "./retiro-publico.server";
 
@@ -391,6 +392,7 @@ describe("as listas que as abas recebem", () => {
     midia(db, "foto", { evento: evento(db, "Evento") });
     expect((await pagina(db, "")).dados.geral).toBe(false);
     midia(db, "foto");
+    venceALista(db);
     expect((await pagina(db, "")).dados.geral).toBe(true);
   });
 
@@ -434,10 +436,11 @@ describe("mais fotos do que cabem numa página", () => {
     });
   });
 
-  test("dado ?pagina=2, então a grade do tempo traz da foto 121 em diante", async () => {
+  test("dado ?pagina=2, então a grade do tempo traz da foto 121 em diante, e a primeira, só as 120", async () => {
     const { dados } = await pagina(db, "?pagina=2");
     expect(dados.pag).toMatchObject({ pagina: 2, paginas: 2 });
     expect(dados.itens.map((i) => i.id)).toEqual(ids.slice(120));
+    expect((await pagina(db, "")).dados.itens.map((i) => i.id)).toEqual(ids.slice(0, 120));
   });
 
   test("dado um álbum exclusivo, então a segunda página traz o resto, na ordem da curadoria, e a foto dele que está em outra página abre", async () => {
@@ -475,6 +478,7 @@ describe("retiro sem foto pública nenhuma", () => {
     }
     // com a primeira foto, o número e as abas entram no lugar dela
     midia(db, "foto");
+    venceALista(db);
     const html = await desenhar(db, "");
     expect(html).toContain("1 foto");
     expect(html).toContain('aria-label="Filtros"');

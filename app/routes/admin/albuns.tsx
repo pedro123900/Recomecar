@@ -6,6 +6,7 @@ import { IconeCaretDown } from "~/componentes/icones";
 import { validarCor, validarNome } from "~/lib/albuns";
 import { contextoCloudflare } from "~/lib/contexto";
 import { PALETA, opcoesDeCor, type OpcaoDeCor } from "~/lib/coracoes";
+import { esquecerLista } from "~/lib/lista-do-acervo.server";
 import type { Retiro } from "~/lib/tipos";
 
 export function meta() {
@@ -61,10 +62,12 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (intent === "excluir") {
       // CASCADE apaga os vínculos; as fotos voltam ao tempo sozinhas
       // (exclusividade é computada na consulta, nada a re-taggear)
-      await db
-        .prepare("DELETE FROM albuns WHERE id = ? AND retiro_id = ?")
-        .bind(Number(form.get("id")), retiro.id)
-        .run();
+      await db.batch([
+        db
+          .prepare("DELETE FROM albuns WHERE id = ? AND retiro_id = ?")
+          .bind(Number(form.get("id")), retiro.id),
+        esquecerLista(db, retiro.id),
+      ]);
       return { ok: true };
     }
 
@@ -97,13 +100,15 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         .bind(retiro.id, nome, grupo, cor, ordem, exclusivo)
         .run();
     } else if (intent === "editar") {
-      await db
-        .prepare(
-          `UPDATE albuns SET nome = ?, grupo = ?, cor = ?, ordem = ?, exclusivo = ?
-            WHERE id = ? AND retiro_id = ?`,
-        )
-        .bind(nome, grupo, cor, ordem, exclusivo, id, retiro.id)
-        .run();
+      await db.batch([
+        db
+          .prepare(
+            `UPDATE albuns SET nome = ?, grupo = ?, cor = ?, ordem = ?, exclusivo = ?
+              WHERE id = ? AND retiro_id = ?`,
+          )
+          .bind(nome, grupo, cor, ordem, exclusivo, id, retiro.id),
+        esquecerLista(db, retiro.id),
+      ]);
     } else {
       return data({ erro: "Ação desconhecida." }, { status: 400 });
     }

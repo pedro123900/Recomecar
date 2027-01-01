@@ -1,8 +1,8 @@
-// Turnos nas pastas no nível do SQL: a pasta do dia agrupa os momentos de
-// SQL_MOMENTOS_DO_DIA por turnoDoMomento, e a grade filtra ?turno= pelo
-// recorte de condicoesGrade. Aqui se prova, com linhas de verdade, que os dois
-// caminhos contam as mesmas fotos, e o que fica fora dos turnos (foto sem
-// momento, foto de evento, foto de álbum exclusivo).
+// Turnos nas pastas, contra o banco: a pasta do dia agrupa os momentos por
+// turno, e a grade filtra ?turno=, os dois em cima da lista pronta do retiro.
+// Aqui se prova, com linhas de verdade, que os dois caminhos contam as mesmas
+// fotos, e o que fica fora dos turnos (foto sem momento, foto de evento, foto de
+// álbum exclusivo).
 //
 // O banco é um SQLite em memória construído pelas PRÓPRIAS migrations, como em
 // relogio-sql.test.ts (node:sqlite é do Node 22, não é dependência nova).
@@ -12,19 +12,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { faixasDosDias } from "./faixas";
-import {
-  analisarFiltros,
-  condicoesGrade,
-  diasDoRetiro,
-  type MomentoDoFiltro,
-} from "./galeria";
-import {
-  DE_FOTOS,
-  SQL_MOMENTOS_COM_FOTO_PUBLICA,
-  SQL_MOMENTOS_DO_DIA,
-} from "./retiro-publico.server";
-import { agruparPorTurno, type Turno } from "./turnos";
+import { acervoDeAgora } from "./banco-de-teste";
+import { analisarFiltros } from "./galeria";
+import { fotosDoFiltro, pastaDoDia } from "./lista-do-acervo";
+import type { Turno } from "./turnos";
 
 const RETIRO = {
   data_pre: null,
@@ -32,7 +23,6 @@ const RETIRO = {
   data_dia2: "2099-09-26",
   data_dia3: "2099-09-27",
 };
-const DIAS = diasDoRetiro(RETIRO);
 const DIA2 = "2099-09-26";
 
 function bancoDeTeste(): DatabaseSync {
@@ -111,33 +101,17 @@ function colocarEmAlbum(db: DatabaseSync, fotoId: number, exclusivo: 0 | 1) {
 
 // O que a pasta do dia 2 mostra: os momentos com foto, agrupados por turno.
 function pastaDoDia2(db: DatabaseSync) {
-  const momentos = db.prepare(SQL_MOMENTOS_DO_DIA).all(1, DIA2) as unknown as {
-    id: number;
-    nome: string;
-    inicio: string;
-    total: number;
-  }[];
-  return agruparPorTurno("dia-2", DIA2, momentos);
+  const acervo = acervoDeAgora(db, RETIRO);
+  return pastaDoDia(acervo, acervo.dias.find((d) => d.data === DIA2)!).turnos;
 }
 
 // O que a grade mostra para a query dada: os ids, pelo mesmo caminho da rota.
 function idsDaGrade(db: DatabaseSync, brutos: Record<string, string>): number[] {
-  const momentos = db
-    .prepare("SELECT dia, inicio FROM momentos WHERE retiro_id = 1")
-    .all() as unknown as { dia: string; inicio: string }[];
-  const faixas = faixasDosDias(
-    DIAS.map((d) => d.data),
-    momentos,
-  );
-  const comFoto = db
-    .prepare(SQL_MOMENTOS_COM_FOTO_PUBLICA)
-    .all(1) as unknown as MomentoDoFiltro[];
-  const cond = condicoesGrade(analisarFiltros(brutos, DIAS, comFoto), faixas, DIAS);
-  const onde = cond.sql ? ` AND ${cond.sql}` : "";
-  const linhas = db
-    .prepare(`SELECT f.id ${DE_FOTOS}${onde} ORDER BY f.id`)
-    .all(1, ...cond.binds) as unknown as { id: number }[];
-  return linhas.map((l) => l.id);
+  const acervo = acervoDeAgora(db, RETIRO);
+  const filtros = analisarFiltros(brutos, acervo.dias, acervo.momentos);
+  return fotosDoFiltro(acervo, filtros)
+    .map((f) => f.id)
+    .sort((a, b) => a - b);
 }
 
 describe("turnos da pasta do dia e da grade, contra o banco", () => {

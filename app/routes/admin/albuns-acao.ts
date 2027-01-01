@@ -2,6 +2,7 @@ import { data } from "react-router";
 import type { Route } from "./+types/albuns-acao";
 import { carregarAlbumAdmin } from "~/lib/albuns.server";
 import { contextoCloudflare } from "~/lib/contexto";
+import { esquecerLista } from "~/lib/lista-do-acervo.server";
 
 // Resource route das ações de curadoria (vincular/desvincular/reordenar),
 // chamada via useFetcher pela tela de curadoria — POST de documento em rota
@@ -39,8 +40,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         .bind(album.id)
         .first<{ m: number }>();
       let ordem = (maxLinha?.m ?? -1) + 1;
-      await db.batch(
-        ids.map((fotoId) =>
+      await db.batch([
+        ...ids.map((fotoId) =>
           db
             .prepare(
               `INSERT OR IGNORE INTO album_fotos (album_id, foto_id, ordem)
@@ -48,7 +49,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
             )
             .bind(album.id, ordem++, fotoId, retiro.id),
         ),
-      );
+        esquecerLista(db, retiro.id),
+      ]);
       return { ok: true };
     }
 
@@ -56,13 +58,16 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       if (ids.length === 0) {
         return data({ erro: "Nenhuma foto indicada." }, { status: 400 });
       }
-      const marcadores = ids.map(() => "?").join(", ");
-      await db
-        .prepare(
-          `DELETE FROM album_fotos WHERE album_id = ? AND foto_id IN (${marcadores})`,
-        )
-        .bind(album.id, ...ids)
-        .run();
+      // os ids vão num valor só: o D1 aceita no máximo 100 por consulta
+      await db.batch([
+        db
+          .prepare(
+            `DELETE FROM album_fotos WHERE album_id = ?
+               AND foto_id IN (SELECT value FROM json_each(?))`,
+          )
+          .bind(album.id, JSON.stringify(ids)),
+        esquecerLista(db, retiro.id),
+      ]);
       return { ok: true };
     }
 

@@ -2,18 +2,9 @@ import { Link } from "react-router";
 import type { Route } from "./+types/pastas-dia";
 import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
-import {
-  condicoesGrade,
-  dataDoDia,
-  diasDoRetiro,
-  nomePublicoDoDia,
-} from "~/lib/galeria";
-import {
-  DE_FOTOS,
-  carregarRetiroPublicado,
-  faixasDoRetiro,
-  turnosDoDiaComFotos,
-} from "~/lib/retiro-publico.server";
+import { dataDoDia, nomePublicoDoDia } from "~/lib/galeria";
+import { pastaDoDia } from "~/lib/lista-do-acervo";
+import { carregarAcervo } from "~/lib/lista-do-acervo.server";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -26,25 +17,11 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ context, params }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
-  const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
-  const dias = diasDoRetiro(retiro);
-  const dia = dias.find((d) => d.ordinal === params.dia);
+  const { retiro, acervo } = await carregarAcervo(env.DB, params.edicao);
+  const dia = acervo.dias.find((d) => d.ordinal === params.dia);
   if (!dia) throw new Response("Dia não encontrado", { status: 404 });
-
-  // pastas de momento: só as que têm fotos (o público mostra o que tem;
-  // exclusão de álbum exclusivo embutida no helper), agrupadas por turno
-  const turnos = await turnosDoDiaComFotos(env.DB, retiro, dia);
-
-  // total do dia inclui as fotos sem momento herdadas pela faixa
-  const faixas = await faixasDoRetiro(env.DB, retiro);
-  const cond = condicoesGrade({ dia: dia.ordinal }, faixas, dias);
-  const linha = await env.DB.prepare(
-    `SELECT COUNT(*) AS total ${DE_FOTOS} AND ${cond.sql}`,
-  )
-    .bind(retiro.id, ...cond.binds)
-    .first<{ total: number }>();
-
-  return { retiro, dia, turnos, totalDoDia: linha?.total ?? 0 };
+  const { turnos, total } = pastaDoDia(acervo, dia);
+  return { retiro, dia, turnos, totalDoDia: total };
 }
 
 export default function PastasDia({ loaderData }: Route.ComponentProps) {

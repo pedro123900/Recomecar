@@ -8,20 +8,16 @@ import { IconeMusicNote } from "~/componentes/icones";
 import { LinkDeVoltar } from "~/componentes/link-de-voltar";
 import { contextoCloudflare } from "~/lib/contexto";
 import { milhar } from "~/lib/formato";
-import { amostraEstavel, diasDoRetiro, urlDaGrade, type OrdinalDia } from "~/lib/galeria";
+import { amostraEstavel, urlDaGrade, type OrdinalDia } from "~/lib/galeria";
 import {
   AMOSTRA,
   montarLinhaDoTempo,
   paginasNaGrade,
   type DiaDaLinha,
   type MomentoDaLinha,
-  type MomentoLido,
 } from "~/lib/linha-do-tempo";
-import {
-  carregarRetiroPublicado,
-  idsPorMomento,
-  itensPorIds,
-} from "~/lib/retiro-publico.server";
+import { carregarAcervo } from "~/lib/lista-do-acervo.server";
+import { itensPorIds } from "~/lib/retiro-publico.server";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [
@@ -34,24 +30,11 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export async function loader({ context, params }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
-  const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
+  const { retiro, acervo } = await carregarAcervo(env.DB, params.edicao);
 
-  const { results: momentos } = await env.DB.prepare(
-    `SELECT id, nome, dia, inicio, fim, musica, ao_mesmo_tempo FROM momentos WHERE retiro_id = ?`,
-  )
-    .bind(retiro.id)
-    .all<Omit<MomentoLido, "total" | "fotos" | "paginas">>();
-
-  // os ids de cada momento, na ordem da hora: deles saem a contagem e a amostra
-  const porMomento = new Map<number, number[]>();
-  for (const { id, momento_id } of await idsPorMomento(env.DB, retiro)) {
-    if (momento_id === null) continue; // a linha do tempo é só a narrativa dos momentos
-    const ids = porMomento.get(momento_id) ?? [];
-    ids.push(id);
-    porMomento.set(momento_id, ids);
-  }
+  // dos ids de cada momento, na ordem da hora, saem a contagem e a amostra
   const amostras = new Map(
-    [...porMomento].map(([momentoId, ids]) => [
+    [...acervo.idsDoMomento].map(([momentoId, ids]) => [
       momentoId,
       amostraEstavel(ids, AMOSTRA, `${retiro.slug}:${momentoId}`),
     ]),
@@ -66,9 +49,9 @@ export async function loader({ context, params }: Route.LoaderArgs) {
   const itemPorId = new Map(itens.map((i) => [i.id, i]));
 
   const dias = montarLinhaDoTempo(
-    diasDoRetiro(retiro),
-    momentos.map((m) => {
-      const ids = porMomento.get(m.id) ?? [];
+    acervo.dias,
+    acervo.cronograma.map((m) => {
+      const ids = acervo.idsDoMomento.get(m.id) ?? [];
       const fotos = (amostras.get(m.id) ?? []).flatMap((id) => itemPorId.get(id) ?? []);
       return { ...m, total: ids.length, fotos, paginas: paginasNaGrade(ids, fotos) };
     }),
