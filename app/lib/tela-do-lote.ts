@@ -186,13 +186,13 @@ export function previaDoCartao(previa: {
 
 // Um toque marca ou desmarca. Com Shift, marca do último clicado até este, na ordem
 // da tela. `ids` são só os que estão à vista.
-export function marcarNoLote(
-  selecao: ReadonlySet<number>,
-  ids: number[],
-  ultimoClicado: number | null,
-  id: number,
+export function marcarNoLote<I>(
+  selecao: ReadonlySet<I>,
+  ids: I[],
+  ultimoClicado: I | null,
+  id: I,
   comShift: boolean,
-): Set<number> {
+): Set<I> {
   const nova = new Set(selecao);
   const de = ultimoClicado === null ? -1 : ids.indexOf(ultimoClicado);
   const ate = ids.indexOf(id);

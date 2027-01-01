@@ -3,7 +3,7 @@ import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
-  marcadasNaListaNova,
+  guardaAsMarcas,
   problemaDaEdicao,
   resultadoDoApagar,
   telaDaEdicao,
@@ -64,6 +64,24 @@ describe("resultadoDoApagar: quando a frase entra, quando sai e quando vira prob
     expect(apagou({})).toEqual(DUVIDA);
   });
 
+  test("dado o login vencido, então a tela sabe que nada saiu; quando a pessoa entra de novo, a frase sai", () => {
+    const vencido = apagou({ login: true });
+    expect(vencido).toEqual({
+      tipo: "problema",
+      texto:
+        "Seu login venceu, e as fotos selecionadas não foram apagadas. Entre de novo em outra aba e depois tente aqui.",
+      sobraram: [],
+      login: true,
+    });
+    const entrou = resultadoDoApagar(vencido, { tipo: "entrou" });
+    expect(problemaDaEdicao(entrou, null, false)).toBeNull();
+    expect(fraseDaFaixa(0, 0, entrou)).toBe("");
+    // a lista nova, que chega logo depois, não tira o que a pessoa vai tentar apagar de novo
+    for (const resultado of [vencido, entrou, DUVIDA]) expect(guardaAsMarcas(resultado)).toBe(true);
+    for (const resultado of [null, FRASE, SOBROU]) expect(guardaAsMarcas(resultado)).toBe(false);
+    expect(resultadoDoApagar(entrou, { tipo: "filtrou" })).toBeNull();
+  });
+
   test("dado um resultado na tela, quando a pessoa marca, filtra, troca de página ou envia, então ele sai", () => {
     for (const tipo of ["marcou", "filtrou", "trocou-de-pagina", "enviou"] as const) {
       expect(resultadoDoApagar(FRASE, { tipo }), tipo).toBeNull();
@@ -78,8 +96,55 @@ describe("resultadoDoApagar: quando a frase entra, quando sai e quando vira prob
   });
 });
 
+describe("resultadoDoApagar: o Apagar que o login vencido barrou", () => {
+  const BARRADO = resultadoDoApagar(null, {
+    tipo: "apagou",
+    resposta: { login: true },
+    pedidas: [...PEDIDAS],
+  });
+  const ENTROU = resultadoDoApagar(BARRADO, { tipo: "entrou" });
+
+  test("dada alguma ainda selecionada, quando a pessoa marca ou desmarca outra, ou envia um lote, então a frase fica, e a lista nova não desmarca nada", () => {
+    for (const tipo of ["marcou", "enviou", "terminou-o-envio"] as const) {
+      const depois = resultadoDoApagar(BARRADO, { tipo });
+      expect(depois, tipo).toBe(BARRADO);
+      expect(guardaAsMarcas(depois), tipo).toBe(true);
+    }
+  });
+
+  test("dada a pessoa que entrou de novo, então a frase sai, e a lista nova não desmarca nada, também se ela marcar outra antes de a lista chegar", () => {
+    for (const tipo of ["marcou", "enviou", "terminou-o-envio"] as const) {
+      const depois = resultadoDoApagar(ENTROU, { tipo });
+      expect(problemaDaEdicao(depois, null, false), tipo).toBeNull();
+      expect(guardaAsMarcas(depois), tipo).toBe(true);
+    }
+  });
+
+  test("dada a última desmarcada, à mão ou no Limpar seleção, então a frase sai, e a lista seguinte vale como sempre", () => {
+    for (const antes of [BARRADO, ENTROU]) {
+      expect(resultadoDoApagar(antes, { tipo: "desmarcou-todas" })).toBeNull();
+    }
+    // o que não fala da seleção não sai por causa dela
+    for (const antes of [null, FRASE, SOBROU, DUVIDA]) {
+      expect(resultadoDoApagar(antes, { tipo: "desmarcou-todas" })).toBe(antes);
+    }
+  });
+
+  test("dado o Filtrar, o Anterior ou a Próxima, então a frase sai", () => {
+    for (const tipo of ["filtrou", "trocou-de-pagina"] as const) {
+      expect(resultadoDoApagar(BARRADO, { tipo }), tipo).toBeNull();
+    }
+  });
+
+  test("dado o Apagar que terminou logo depois de a pessoa entrar, quando o aviso de que ela entrou chega atrasado, então o fim do apagar fica", () => {
+    for (const fim of [FRASE, SOBROU, null]) {
+      expect(resultadoDoApagar(fim, { tipo: "entrou" })).toBe(fim);
+    }
+  });
+});
+
 describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", () => {
-  const conferiu = (restam: number[], antes: ResultadoDoApagar = DUVIDA) =>
+  const conferiu = (restam: string[], antes: ResultadoDoApagar = DUVIDA) =>
     resultadoDoApagar(antes, { tipo: "conferiu", restam });
 
   test("nada do que a pessoa faz tira a dúvida da tela", () => {
@@ -103,7 +168,7 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
   });
 
   test("dado que alguma ainda existe, então a tela diz que não foi e manda tentar de novo", () => {
-    expect(conferiu([2])).toEqual({
+    expect(conferiu(["k2"])).toEqual({
       tipo: "problema",
       texto: "O site não respondeu, e as fotos selecionadas não foram apagadas. Tente de novo.",
       sobraram: [],
@@ -111,8 +176,18 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
   });
 
   test("dada a resposta que chega depois de a dúvida acabar, então ela não muda nada", () => {
-    expect(conferiu([1], FRASE)).toBe(FRASE);
-    expect(conferiu([1], null)).toBeNull();
+    expect(conferiu(["k1"], FRASE)).toBe(FRASE);
+    expect(conferiu(["k1"], null)).toBeNull();
+  });
+
+  test("dado o login vencido no segundo Apagar, então continua a dúvida do primeiro", () => {
+    expect(
+      resultadoDoApagar(DUVIDA, {
+        tipo: "apagou",
+        resposta: { login: true },
+        pedidas: PEDIDAS.slice(0, 1),
+      }),
+    ).toBe(DUVIDA);
   });
 
   test("dado o segundo Apagar, também sem resposta, então a dúvida é sobre as duas vezes, sem repetir", () => {
@@ -129,6 +204,18 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
     expect(depois).toEqual(DUVIDA);
   });
 
+  test("dada a foto nova com o número da que saiu, quando o Apagar dela também fica sem resposta, então a dúvida é das duas", () => {
+    const nova = { id: 1, chave: "nova", tipo: "foto" } as const;
+    const antes = resultadoDoApagar(null, {
+      tipo: "apagou",
+      resposta: null,
+      pedidas: [PEDIDAS[0]],
+    });
+    const depois = resultadoDoApagar(antes, { tipo: "apagou", resposta: null, pedidas: [nova] });
+    expect(depois).toEqual({ tipo: "duvida", pedidas: [PEDIDAS[0], nova] });
+    expect(conferiu(["nova"], depois)?.tipo).toBe("problema");
+  });
+
   test("dado o segundo Apagar que não achou nada, então o primeiro tinha dado certo, e é isso que a tela diz", () => {
     const resposta = {
       apagadas: 0,
@@ -141,35 +228,22 @@ describe("resultadoDoApagar: a dúvida, até o site dizer quais ainda existem", 
   });
 });
 
-describe("marcadasNaListaNova: a seleção quando chega outra lista", () => {
-  const marcadas = new Set([1, 2, 9]);
-
-  test("sem dúvida, então nada continua marcado", () => {
-    for (const resultado of [null, FRASE, SOBROU]) {
-      expect(marcadasNaListaNova(marcadas, resultado, [...PEDIDAS])).toEqual(new Set());
-    }
-  });
-
-  test("dada a dúvida, então as fotos continuam marcadas, também a que foi para outra página", () => {
-    expect(marcadasNaListaNova(marcadas, DUVIDA, [PEDIDAS[0]])).toEqual(marcadas);
-  });
-
-  test("dada a dúvida, quando a lista nova traz outra foto com o número de uma delas, então essa não vem marcada", () => {
-    const nova = { id: 1, chave: "outra", tipo: "video" } as const;
-    expect(marcadasNaListaNova(marcadas, DUVIDA, [nova, PEDIDAS[1]])).toEqual(new Set([2, 9]));
-  });
-});
-
 describe("continuaMarcado: a seleção depois da dúvida", () => {
   test("dado o que o site respondeu, então só sai quem se pediu para apagar e já não existe", () => {
-    const marcadas = new Set([1, 2, 9]);
-    expect(continuaMarcado(marcadas, [...PEDIDAS], [2])).toEqual(new Set([2, 9]));
-    expect(continuaMarcado(marcadas, [...PEDIDAS], [])).toEqual(new Set([9]));
+    // a última é outra foto, que a pessoa marcou depois
+    const marcadas = new Set(["k1", "k2", "nova"]);
+    expect(continuaMarcado(marcadas, [...PEDIDAS], ["k2"])).toEqual(new Set(["k2", "nova"]));
+    expect(continuaMarcado(marcadas, [...PEDIDAS], [])).toEqual(new Set(["nova"]));
   });
 });
 
 describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
-  const atraso = (falta: "envio" | "apagar" | null, troca = false) => ({ falta, troca, vez: 1 });
+  const atraso = (falta: "envio" | "apagar" | null, troca = false, login = false) => ({
+    falta,
+    troca,
+    login,
+    vez: 1,
+  });
   type Args = Parameters<typeof problemaDaEdicao>;
   const texto = (resultado: Args[0], atraso: Args[1], esperando = false) =>
     problemaDaEdicao(resultado, atraso, esperando)?.texto ?? null;
@@ -180,7 +254,48 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
     expect(problemaDaEdicao(SOBROU, null, false)).toEqual({
       texto: SOBROU.texto,
       sobraram: SOBROU.sobraram,
+      login: false,
     });
+  });
+
+  test("dado o login vencido, então cada frase diz a causa e manda entrar de novo, com o caminho do login", () => {
+    const casos: [Args[0], Args[1], string][] = [
+      [
+        null,
+        atraso("envio", false, true),
+        "O último envio ainda não aparece aqui: seu login venceu. Entre de novo em outra aba, e a lista se atualiza sozinha.",
+      ],
+      [
+        null,
+        atraso("apagar", false, true),
+        "As fotos apagadas ainda aparecem aqui: seu login venceu. Entre de novo em outra aba, e a lista se atualiza sozinha.",
+      ],
+      [
+        null,
+        atraso(null, true, true),
+        "Seu login venceu, e a lista continua como estava. Entre de novo em outra aba e depois tente aqui.",
+      ],
+      [
+        DUVIDA,
+        atraso(null, false, true),
+        "Seu login venceu, e não dá para saber se as fotos foram apagadas. Entre de novo em outra aba, e a lista se atualiza sozinha.",
+      ],
+    ];
+    for (const [resultado, atraso, frase] of casos) {
+      expect(problemaDaEdicao(resultado, atraso, false), frase).toEqual({
+        texto: frase,
+        sobraram: [],
+        login: true,
+      });
+    }
+    const noApagar = resultadoDoApagar(null, {
+      tipo: "apagou",
+      resposta: { login: true },
+      pedidas: [...PEDIDAS],
+    });
+    expect(problemaDaEdicao(noApagar, null, false)?.login).toBe(true);
+    // o problema do apagar que não é do login não leva o caminho dele
+    expect(problemaDaEdicao(SOBROU, atraso("envio", false, true), false)?.login).toBe(false);
   });
 
   test("dada a lista de antes, então a linha diz o que falta nela", () => {
@@ -211,6 +326,23 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
       "O site não respondeu, e não dá para saber se as fotos foram apagadas. A lista se atualiza sozinha quando a conexão voltar.";
     expect(texto(DUVIDA, null)).toBe(naoDaParaSaber);
     expect(texto(DUVIDA, atraso("apagar", true))).toBe(naoDaParaSaber);
+  });
+
+  test("dada a dúvida com a lista em dia, quando o login vence na espera, então a frase é a do login, com o caminho dele", () => {
+    expect(problemaDaEdicao(DUVIDA, null, false, true)).toEqual({
+      texto:
+        "Seu login venceu, e não dá para saber se as fotos foram apagadas. Entre de novo em outra aba, e a lista se atualiza sozinha.",
+      sobraram: [],
+      login: true,
+    });
+  });
+
+  test("dada uma causa mais nova que a do atraso, então vale a mais nova", () => {
+    const comLogin = atraso("envio", false, true);
+    const semLogin = atraso("envio");
+    expect(problemaDaEdicao(null, comLogin, false, false)?.texto).toMatch(/o site não respondeu/);
+    expect(problemaDaEdicao(null, semLogin, false, true)?.texto).toMatch(/seu login venceu/);
+    expect(problemaDaEdicao(null, comLogin, false, undefined)?.login).toBe(true);
   });
 
   test("dados vários ao mesmo tempo, então vale o do apagar, depois a troca, depois a lista de antes", () => {

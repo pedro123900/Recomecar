@@ -42,12 +42,10 @@ async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
 // As fotos da pergunta de quem apagou e ficou sem resposta. O teto por pedido é do apagar, por
 // causa do R2, e a dúvida da tela pode juntar mais de um. Sem foto nenhuma ela é recusada: a
 // resposta vazia quer dizer que todas saíram.
-function lerIdsDaPergunta(chaves: unknown): ReturnType<typeof lerIdsParaApagar> {
-  const ids = Object.keys(chaves ?? {}).map(Number);
-  return ids.length > 0 && ids.every((id) => Number.isInteger(id) && id > 0)
-    ? { ok: true, ids }
-    : { ok: false, erro: "A pergunta não trouxe a lista das fotos." };
-}
+const lerChavesDaPergunta = (bruto: unknown): string[] | null =>
+  Array.isArray(bruto) && bruto.length > 0 && bruto.every((c) => typeof c === "string" && c !== "")
+    ? bruto
+    : null;
 
 // A tela pergunta aqui se o site está no ar e se o login vale: é o que decide a pausa do
 // envio e a hora de continuar (conexao.client.ts). A consulta não lê linha nenhuma, e falha
@@ -199,6 +197,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (corpo.intent === "descartar") {
       const destino = await destinoDoQueJaEntrou();
       if (destino) return Response.json({ ok: false, destino });
+      // Um gravar deste arquivo ficou sem resposta, e pode chegar depois desta pergunta: o que
+      // subiu fica, para o registro não nascer sem arquivo.
+      if (corpo.soPerguntar === true) return Response.json({ ok: true });
       const sobraram = await apagarOriginais(env, [bilhete.chave], prefixoR2());
       return Response.json({ ok: sobraram.length === 0 });
     }
@@ -299,15 +300,29 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
   }
 
+  // A pergunta de quem apagou e ficou sem resposta: quais das fotos pedidas ainda existem. É
+  // pela chave, que não se repete: o número da que saiu pode já ser de outra.
+  if (corpo.intent === "restam") {
+    const chaves = lerChavesDaPergunta(corpo.chaves);
+    if (chaves === null) {
+      return Response.json({ erro: "A pergunta não trouxe a lista das fotos." }, { status: 400 });
+    }
+    // a lista vai num parâmetro só (json_each): o D1 aceita 100 por consulta
+    const { results } = await env.DB.prepare(
+      `SELECT arquivo_r2 FROM fotos
+        WHERE retiro_id = ? AND arquivo_r2 IN (SELECT value FROM json_each(?))`,
+    )
+      .bind(retiro.id, JSON.stringify(chaves))
+      .all<{ arquivo_r2: string }>();
+    return Response.json({ restam: results.map((f) => f.arquivo_r2) });
+  }
+
   // Apagar foto: as chaves saem do banco, nunca do navegador, e só de fotos
   // deste retiro. Registro primeiro (album_fotos vai na cascata), arquivo
   // depois: nunca sobra registro apontando para arquivo apagado. Arquivo que
   // não sair do R2 volta na resposta, para a tela listar.
-  // O "restam" é a pergunta de quem apagou e ficou sem resposta: quais das
-  // fotos pedidas ainda existem.
-  if (corpo.intent === "apagar" || corpo.intent === "restam") {
-    const pedido =
-      corpo.intent === "apagar" ? lerIdsParaApagar(corpo.ids) : lerIdsDaPergunta(corpo.chaves);
+  if (corpo.intent === "apagar") {
+    const pedido = lerIdsParaApagar(corpo.ids);
     if (!pedido.ok) return Response.json({ erro: pedido.erro }, { status: 400 });
     // A chave que a grade mostrou vai junto de cada id, só para conferir: a
     // linha sai se o id ainda for da mesma foto (lerChavesVistas, em apagar.ts).
@@ -315,22 +330,17 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     if (!vistas.ok) return Response.json({ erro: vistas.erro }, { status: 400 });
     // os pares vão num parâmetro só (json_each): o D1 aceita 100 por consulta
     const pares = JSON.stringify(vistas.pares);
-    const daPedida = `retiro_id = ?
-            AND (id, arquivo_r2) IN (
-              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
-                FROM json_each(?))`;
-    if (corpo.intent === "restam") {
-      const { results } = await env.DB.prepare(`SELECT id FROM fotos WHERE ${daPedida}`)
-        .bind(retiro.id, pares)
-        .all<{ id: number }>();
-      return Response.json({ restam: results.map((f) => f.id) });
-    }
     let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
     try {
       // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
       // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto.
       ({ results: fotos } = await env.DB.prepare(
-        `DELETE FROM fotos WHERE ${daPedida} RETURNING id, arquivo_r2, tipo`,
+        `DELETE FROM fotos
+          WHERE retiro_id = ?
+            AND (id, arquivo_r2) IN (
+              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+                FROM json_each(?))
+          RETURNING id, arquivo_r2, tipo`,
       )
         .bind(retiro.id, pares)
         .all());

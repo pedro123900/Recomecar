@@ -74,6 +74,39 @@ describe("gravar outra vez, quando a primeira resposta se perdeu", () => {
   });
 });
 
+describe("o descartar", () => {
+  const descartar = async (resto: object = {}) => {
+    const apagados: string[] = [];
+    vi.stubGlobal("fetch", async (enviado: Request) => {
+      apagados.push(await enviado.text());
+      return new Response("<DeleteResult/>");
+    });
+    const lugar = null;
+    const bilhete = await selarBilhete(SEGREDO, { chave: CHAVE, retiroId: 1, tipo: "foto", lugar });
+    const resposta = await action(pedido({ intent: "descartar", bilhete, ...resto }));
+    return { corpo: await resposta.json(), apagados: apagados.length };
+  };
+
+  test("dado o arquivo que não entrou, então o que subiu sai do bucket; dada só a pergunta, então fica: o registro pode chegar atrasado", async () => {
+    await expect(descartar({ soPerguntar: true })).resolves.toEqual({
+      corpo: { ok: true },
+      apagados: 0,
+    });
+    await expect(descartar()).resolves.toEqual({ corpo: { ok: true }, apagados: 1 });
+  });
+
+  test.each([{}, { soPerguntar: true }])(
+    "dado o que entrou, com %j, então a resposta é o destino dele, e nada sai",
+    async (resto) => {
+      const { destino } = (await gravar(FOTO)) as { destino: object };
+      await expect(descartar(resto)).resolves.toEqual({
+        corpo: { ok: false, destino },
+        apagados: 0,
+      });
+    },
+  );
+});
+
 describe("o apagar, e a pergunta de quem ficou sem a resposta dele", () => {
   const chaves = { 1: CHAVE, 2: "_teste/97-teste/originais/outra.jpg" };
   const restam = async (corpo: object) => {
@@ -87,16 +120,16 @@ describe("o apagar, e a pergunta de quem ficou sem a resposta dele", () => {
 
   test("dadas as fotos que se pediu para apagar, então o site diz quais ainda existem, e nada sai", async () => {
     await gravar(FOTO);
-    await expect(restam({ ids: [1, 2], chaves })).resolves.toEqual({
+    await expect(restam({ chaves: Object.values(chaves) })).resolves.toEqual({
       status: 200,
-      corpo: { restam: [1] },
+      corpo: { restam: [CHAVE] },
     });
     expect(quantas()).toBe(1);
   });
 
   test("dado o número que passou para outra foto, então a antiga não existe mais", async () => {
     await gravar(FOTO);
-    await expect(restam({ ids: [1], chaves: { 1: chaves[2] } })).resolves.toMatchObject({
+    await expect(restam({ chaves: [chaves[2]] })).resolves.toMatchObject({
       corpo: { restam: [] },
     });
   });
@@ -120,7 +153,7 @@ describe("o apagar, e a pergunta de quem ficou sem a resposta dele", () => {
         SELECT 2, serie, 96, '96-teste', '96 de teste', data_dia1, data_dia2, data_dia3 FROM retiros;
       UPDATE fotos SET retiro_id = 2, momento_id = NULL;
     `);
-    await expect(restam({ ids: [1], chaves })).resolves.toMatchObject({ corpo: { restam: [] } });
+    await expect(restam({ chaves: [CHAVE] })).resolves.toMatchObject({ corpo: { restam: [] } });
     await expect(apagar(chaves)).resolves.toMatchObject({ apagadas: 0 });
     expect(quantas()).toBe(1);
   });
@@ -129,26 +162,25 @@ describe("o apagar, e a pergunta de quem ficou sem a resposta dele", () => {
     await gravar(FOTO);
     const ids = Array.from({ length: 300 }, (_, i) => i + 1);
     const muitas = Object.fromEntries(ids.map((id) => [id, id === 1 ? CHAVE : `outra-${id}.jpg`]));
-    await expect(restam({ ids, chaves: muitas })).resolves.toEqual({
+    await expect(restam({ chaves: Object.values(muitas) })).resolves.toEqual({
       status: 200,
-      corpo: { restam: [1] },
+      corpo: { restam: [CHAVE] },
     });
     const apagando = await action(pedido({ intent: "apagar", ids, chaves: muitas }));
     expect(apagando.status).toBe(400);
     expect(quantas()).toBe(1);
   });
 
-  test.for([{}, { 0: CHAVE }, { "-1": CHAVE }, { 1.5: CHAVE }, { foto: CHAVE }])(
+  test.for([[], [""], [CHAVE, 1], [null], { 1: CHAVE }, CHAVE])(
     "dada a pergunta com as fotos %j, então ela é recusada: a resposta vazia diria que todas saíram",
     async (vistas) => {
       await gravar(FOTO);
-      await expect(restam({ ids: [1], chaves: vistas })).resolves.toMatchObject({ status: 400 });
+      await expect(restam({ chaves: vistas })).resolves.toMatchObject({ status: 400 });
     },
   );
 
   test("dado o pedido sem a lista ou sem as chaves, então ele é recusado", async () => {
     await expect(restam({})).resolves.toMatchObject({ status: 400 });
-    await expect(restam({ ids: [1] })).resolves.toMatchObject({ status: 400 });
     expect((await action(pedido({ intent: "apagar", chaves }))).status).toBe(400);
   });
 });

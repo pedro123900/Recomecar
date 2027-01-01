@@ -84,6 +84,8 @@ export interface Atraso {
   falta: Novidade | null;
   // o filtro, ou a página, não chegou a valer
   troca: boolean;
+  // não foi a internet: o login do admin venceu
+  login: boolean;
   vez: number;
 }
 
@@ -95,14 +97,17 @@ const semALista = (erro: unknown): boolean =>
 // As leituras do acervo: as que o envio e o apagar pediram e ainda não terminaram, porque o
 // shouldRevalidate não é avisado delas, e a última de cada edição, que fica na tela quando o
 // site não responde. Sem ela, a página de erro levaria junto o lote montado na outra aba.
-export function criarLeituraDoAcervo<L extends object = object>() {
+// `venceuOLogin` recebe o endereço das ações da edição.
+export function criarLeituraDoAcervo<L extends object = object>(
+  venceuOLogin: (acao: string) => Promise<boolean> = async () => false,
+) {
   // é uma conta, e não um sim ou não: duas podem estar no meio ao mesmo tempo
   let noMeio = 0;
   let falhas = 0;
   const lidas = new Map<string, { endereco: string; lida: L }>();
   // por edição, a novidade que nenhuma leitura trouxe ainda
   const faltam = new Map<string, Novidade>();
-  let voltandoPara: string | null = null;
+  let voltandoPara: { endereco: string; login: boolean } | null = null;
   return {
     async pedir(
       edicao: string,
@@ -120,7 +125,7 @@ export function criarLeituraDoAcervo<L extends object = object>() {
     // A volta do filtro que não veio também passa por aqui, e é nela que a tela fica sabendo.
     // Para o roteador o endereço quase não mudou, e ele não leria nada.
     precisa: (de: URL, para: URL): boolean =>
-      voltandoPara === semAba(para) || lerOAcervoDeNovo(de, para, noMeio > 0),
+      voltandoPara?.endereco === semAba(para) || lerOAcervoDeNovo(de, para, noMeio > 0),
     async ler(
       edicao: string,
       url: URL,
@@ -130,13 +135,15 @@ export function criarLeituraDoAcervo<L extends object = object>() {
     ): Promise<L & { atraso: Atraso | null }> {
       const endereco = semAba(url);
       const antes = lidas.get(edicao);
-      const voltou = voltandoPara === endereco;
+      const volta = voltandoPara;
       voltandoPara = null;
-      const deAntes = (lida: L, troca: boolean) => ({
+      const deAntes = (lida: L, troca: boolean, login: boolean) => ({
         ...lida,
-        atraso: { falta: faltam.get(edicao) ?? null, troca, vez: ++falhas },
+        atraso: { falta: faltam.get(edicao) ?? null, troca, login, vez: ++falhas },
       });
-      if (antes !== undefined && voltou) return deAntes(antes.lida, true);
+      if (antes !== undefined && volta?.endereco === endereco) {
+        return deAntes(antes.lida, true, volta.login);
+      }
       try {
         const lida = await comPrazo(pedir());
         // a largada não conta nem quando chega: a lista na tela já é a da seguinte
@@ -148,10 +155,14 @@ export function criarLeituraDoAcervo<L extends object = object>() {
       } catch (erro) {
         if (largada?.aborted || antes === undefined || !semALista(erro)) throw erro;
         // sem leitura pedida no meio, foi a pessoa que filtrou de novo com os mesmos campos
-        if (antes.endereco === endereco) return deAntes(antes.lida, noMeio === 0);
+        const pelaPessoa = noMeio === 0;
+        const login = await venceuOLogin(`${url.pathname}/acao`);
+        // a pessoa pode ter pedido outra enquanto isso
+        if (largada?.aborted) throw erro;
+        if (antes.endereco === endereco) return deAntes(antes.lida, pelaPessoa, login);
         // O filtro não chegou a valer. O endereço volta para o da lista que está na tela:
         // com ele no novo, "Próxima" e "Selecionar todas" falariam de outra lista.
-        voltandoPara = antes.endereco;
+        voltandoPara = { endereco: antes.endereco, login };
         const query = new URL(antes.endereco, url).searchParams;
         throw replace(url.pathname + enderecoDaAba(query, abaDoEndereco(url.searchParams)));
       }

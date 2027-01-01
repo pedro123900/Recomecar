@@ -14,6 +14,7 @@ import { CartaoDoLote, type Item } from "~/componentes/cartao-do-lote";
 import { ColunaDoLote } from "~/componentes/coluna-do-lote";
 import { acertarORitmo } from "~/componentes/grade-fotos";
 import { EmCimaDosCartoes, PeDoLugar, type ModoAMao } from "~/componentes/lugar-do-lote";
+import { useFicarNaPagina } from "~/componentes/ficar-na-pagina";
 import { ModalEnvio } from "~/componentes/modal-envio";
 import { enderecoDaAba } from "~/lib/abas-do-upload";
 import { lerExif, type MetadadosExif } from "~/lib/exif";
@@ -56,6 +57,7 @@ import {
   recusaPorTamanho,
   separarRepetidos,
   somarAoLote,
+  tentarSair,
   terminarArquivo,
   textoFimDoLote,
   textoResumo,
@@ -154,13 +156,12 @@ export function EnvioUpload({
   // ids que não se repetem, nem de um lote para o seguinte (upload.ts)
   const [numerar] = useState(criarNumerador);
 
-  // fechar a aba no meio do envio perde o resto do lote: o navegador pergunta
-  useEffect(() => {
-    if (fase !== "enviando") return;
-    const avisar = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", avisar);
-    return () => window.removeEventListener("beforeunload", avisar);
-  }, [fase]);
+  // o Voltar e o Esc no meio do envio: a página fica, e a janela responde
+  const responderAQuemSai = () => setEnvio((e) => (e === null ? e : tentarSair(e)));
+  useFicarNaPagina(fase === "enviando", responderAQuemSai);
+  // A tela que sai mesmo assim leva o envio junto: sem a janela, ninguém veria o que falta, e o
+  // navegador não perguntaria mais nada a quem fechasse a aba.
+  useEffect(() => () => fila.current?.parar(), []);
 
   // o efeito roda depois de o modal sair do DOM, quando o botão já pode receber
   // o foco; sem isso o teclado recomeçaria do topo da página
@@ -551,6 +552,7 @@ export function EnvioUpload({
           // depois de entrar, a pessoa vê as fotos que já foram, e não um lote vazio
           entrar={enderecoDaAba(new URLSearchParams(), "edicao")}
           aoParar={() => fila.current?.parar()}
+          aoTentarSair={responderAQuemSai}
           aoFechar={() => {
             voltarFoco.current = true;
             setEnvio(null);

@@ -167,10 +167,13 @@ export async function enviarArquivo(
   else preparando();
 
   // Parado no meio, o arquivo ficou no lote e trocou de lugar: o bilhete dele leva o
-  // antigo. Se o registro chegou ao banco, o arquivo já entrou, e é o que se diz.
+  // antigo. Se o registro chegou ao banco, o arquivo já entrou, e é o que se diz. Com um
+  // gravar sem resposta, a tela só pergunta, e nada é apagado, como no desistirDoArquivo.
   if (trocouDeLugar) {
+    const { bilhete } = antiga;
+    const soPerguntar = feito.gravarSemResposta;
     const descartado = await passo.pelaRede((sinal) =>
-      rede.pedir({ intent: "descartar", bilhete: antiga.bilhete }, sinal),
+      rede.pedir({ intent: "descartar", bilhete, soPerguntar }, sinal),
     );
     const desfecho = desfechoSemDestino(null, descartado, null);
     if (desfecho.ok) return desfecho;
