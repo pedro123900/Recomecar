@@ -14,7 +14,7 @@ import {
 } from "react-router";
 import { beforeEach, describe, expect, test } from "vitest";
 import * as rota from "../routes/retiro/linha-do-tempo";
-import { bancoDasMigrations, comoD1 } from "./banco-de-teste";
+import { bancoDasMigrations, comoD1, venceALista } from "./banco-de-teste";
 
 const SEXTA = "2099-05-08";
 const SABADO = "2099-05-09";
@@ -124,6 +124,7 @@ describe("a página da linha do tempo", () => {
     emSequencia(1, 3);
     const { consultas } = await abrir();
     emSequencia(39, 3);
+    venceALista(db);
     expect((await abrir()).consultas).toBe(consultas);
   });
 
@@ -180,6 +181,7 @@ describe("a página da linha do tempo", () => {
       SELECT 2, serie, 98, '98-teste', '98 de teste', data_dia1, data_dia2, data_dia3, 1 FROM retiros`);
     db.exec(`INSERT INTO momentos (retiro_id, nome, dia, inicio, fim)
       VALUES (2, 'Bingo', '${SABADO}', '${SABADO} 18:05:00', '${SABADO} 19:00:00')`);
+    venceALista(db);
     expect((await abrir()).html).toBe(html);
   });
 
@@ -208,6 +210,7 @@ describe("a página da linha do tempo", () => {
     momento("Ciranda", SEXTA, "19:00", "20:00", 1);
     expect((await abrir()).html).not.toContain('aria-label="Dias"');
     momento("Horta", SABADO, "10:00", "11:00", 1);
+    venceALista(db);
     const { html } = await abrir();
     expect(html).toMatch(/<nav aria-label="Dias" data-turno="noite"/);
     expect(html).toMatch(/<a href="#dia-1" aria-current="true"[^>]*>.*?Sexta/);
@@ -240,11 +243,13 @@ describe("a página da linha do tempo", () => {
     expect([...html.matchAll(/data-foto="(\d+)"/g)].map(([, id]) => Number(id) - primeira + 1)).toEqual([7, 14, 23]);
   });
 
-  test("dada outra leitura, então as fotos de cada momento são as mesmas", async () => {
+  test("dada outra leitura, com a mesma lista ou com outra, então as fotos de cada momento são as mesmas", async () => {
     momento("Horta", SABADO, "10:00", "11:00", 40);
     const fotos = async () => (await abrir()).html.match(/data-foto="\d+"/g);
     const primeira = await fotos();
     expect(primeira).toHaveLength(3);
+    expect(await fotos()).toEqual(primeira);
+    venceALista(db);
     expect(await fotos()).toEqual(primeira);
   });
 
@@ -257,6 +262,13 @@ describe("a página da linha do tempo", () => {
   });
 
   test("dado um retiro que não está publicado, então 404", async () => {
+    db.exec("UPDATE retiros SET publicado = 0");
+    await expect(abrir()).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("dada a edição que sai do ar depois de uma visita, então 404 também com a lista de antes", async () => {
+    momento("Horta", SABADO, "10:00", "11:00", 1);
+    await abrir();
     db.exec("UPDATE retiros SET publicado = 0");
     await expect(abrir()).rejects.toMatchObject({ status: 404 });
   });
@@ -274,6 +286,27 @@ describe("o que não sai do servidor", () => {
     expect(html).toContain("Pebolim");
     expect(html).not.toContain("Ao mesmo tempo");
     expect(`${dados}${html}`).not.toMatch(/Surpresa|Partilha/);
+  });
+
+  test("dada a única foto de um momento apagada, então nem com a lista de antes o nome dele sai", async () => {
+    const horta = momento("Horta", SABADO, "10:00", "11:00", 1);
+    momento("Peteca", SABADO, "11:00", "12:00", 1);
+    expect((await abrir()).html).toContain("Horta");
+    db.exec(`DELETE FROM fotos WHERE momento_id = ${horta}`);
+    const { dados, html } = await abrir();
+    expect(html).toContain("Peteca");
+    expect(`${dados}${html}`).not.toContain("Horta");
+  });
+
+  test("dada uma foto que entrou num álbum exclusivo, então nem com a lista de antes ela sai", async () => {
+    momento("Horta", SABADO, "10:00", "11:00", 3);
+    const reservada = proxima - 1;
+    expect((await abrir()).dados).toContain(`originais/${reservada}.jpg`);
+    db.exec("INSERT INTO albuns (id, retiro_id, nome, ordem, exclusivo) VALUES (7, 1, 'Partilha sintética', 0, 1)");
+    db.exec(`INSERT INTO album_fotos (album_id, foto_id, ordem) VALUES (7, ${reservada}, 0)`);
+    const { dados, html } = await abrir();
+    expect(html.match(/data-foto=/g)).toHaveLength(2);
+    expect(`${dados}${html}`).not.toContain(`originais/${reservada}.jpg`);
   });
 
   test("dado um momento com foto, então a hora dele não sai", async () => {

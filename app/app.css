@@ -1565,6 +1565,12 @@ body {
     flex: 1;
   }
 
+  /* vários toques seguidos na seta trocam de foto, em vez de dar zoom */
+  .aberta-anterior,
+  .aberta-proxima {
+    touch-action: manipulation;
+  }
+
   /* Sem as unidades de container (iOS 15), o quadro toma a área toda, e a foto se
      acomoda dentro dele. */
   @supports not (width: 1cqw) {

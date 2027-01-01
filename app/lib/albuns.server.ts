@@ -14,15 +14,16 @@ import {
   type LinhaFotoGaleria,
 } from "./galeria";
 import { sortearPar, type Par } from "./par-de-fotos";
-import { COLUNAS_GRADE, CONTAGEM_POR_TIPO } from "./retiro-publico.server";
+import { COLUNAS_GRADE } from "./retiro-publico.server";
 import type { Retiro } from "./tipos";
 
 // Álbum vazio some do público (mesma regra do evento de Preparação): o JOIN
-// estrito com album_fotos só devolve álbum com pelo menos um vínculo.
+// estrito com album_fotos só devolve álbum com pelo menos um vínculo. Vai dentro da lista
+// pronta do retiro (lista-do-acervo.server.ts), onde o ?1 é o id dele.
 export const SQL_ALBUNS_COM_FOTOS = `SELECT a.id, a.nome, a.grupo, a.cor, a.exclusivo,
     COUNT(af.foto_id) AS total
    FROM albuns a JOIN album_fotos af ON af.album_id = a.id
-  WHERE a.retiro_id = ?
+  WHERE a.retiro_id = ?1
   GROUP BY a.id
   ORDER BY a.ordem, a.id`;
 
@@ -33,17 +34,6 @@ export interface AlbumPublico {
   cor: string | null;
   exclusivo: number;
   total: number;
-}
-
-export async function albunsComFotos(
-  db: D1Database,
-  retiro: Retiro,
-): Promise<AlbumPublico[]> {
-  const { results } = await db
-    .prepare(SQL_ALBUNS_COM_FOTOS)
-    .bind(retiro.id)
-    .all<AlbumPublico>();
-  return results;
 }
 
 // A ordem é a manual da curadoria (af.ordem), nunca a cronológica: álbum é
@@ -72,7 +62,9 @@ export async function itensDoAlbum(
   return results.map((l) => itemGaleria(l, retiro.titulo, basePublica));
 }
 
-export const SQL_CONTAR_FOTOS_DO_ALBUM = `SELECT ${CONTAGEM_POR_TIPO}
+// O topo da grade conta por tipo ("12 fotos e 2 vídeos").
+export const SQL_CONTAR_FOTOS_DO_ALBUM = `SELECT COUNT(*) AS total,
+    COUNT(CASE WHEN f.tipo = 'video' THEN 1 END) AS videos
    FROM album_fotos af JOIN fotos f ON f.id = af.foto_id
   WHERE af.album_id = ? AND f.retiro_id = ?`;
 

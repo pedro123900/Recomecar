@@ -5,6 +5,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { MomentoGravado } from "./corrente";
+import { abrirLista, type Acervo } from "./lista-do-acervo";
+import { SQL_FAZER_LISTA, VALE_POR } from "./lista-do-acervo.server";
 import { DOMINGO, PRE, SABADO, SEXTA } from "./retiro-de-teste";
 
 export function bancoDasMigrations(): DatabaseSync {
@@ -36,6 +38,21 @@ export function bancoDoRetiro(momentos: MomentoGravado[]): DatabaseSync {
   return db;
 }
 
+// Como se os 5 minutos da lista pronta tivessem passado: a próxima página que abrir faz outra.
+export function venceALista(db: DatabaseSync): void {
+  db.exec(`UPDATE listas_do_acervo SET feita_em = feita_em - ${VALE_POR}`);
+}
+
+// O acervo público do retiro 1 como ele está agora, pela lista de verdade.
+export function acervoDeAgora(
+  db: DatabaseSync,
+  retiro: Parameters<typeof abrirLista>[1],
+): Acervo {
+  venceALista(db);
+  const { conteudo } = db.prepare(SQL_FAZER_LISTA).get(1) as { conteudo: string };
+  return abrirLista(conteudo, retiro);
+}
+
 // D1 de mentira sobre o node:sqlite, com o que as rotas usam. O batch grava tudo ou nada.
 // `antesDeLer` deixa o teste derrubar uma leitura.
 export function comoD1(db: DatabaseSync, antesDeLer?: (sql: string) => void): D1Database {
@@ -58,6 +75,9 @@ export function comoD1(db: DatabaseSync, antesDeLer?: (sql: string) => void): D1
       rodar() {
         const { lastInsertRowid } = db.prepare(sql).run(...binds);
         return { meta: { last_row_id: Number(lastInsertRowid) } };
+      },
+      async run() {
+        return preparada.rodar();
       },
     };
     return preparada;

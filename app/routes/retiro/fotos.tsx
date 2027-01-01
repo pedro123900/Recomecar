@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigation, useSearchParams } from "react-router";
 import type { Route } from "./+types/fotos";
 import { AbasDaGrade } from "~/componentes/abas-da-grade";
@@ -11,7 +11,6 @@ import { NumeroDaGrade } from "~/componentes/numero-da-grade";
 import { Paginas } from "~/componentes/paginas";
 import {
   albumExiste,
-  albunsComFotos,
   contarFotosDoAlbum,
   itemDoAlbumPorId,
   itensDoAlbum,
@@ -34,31 +33,26 @@ import {
   acaoDeFechar,
   alvoDoFocoAoFechar,
   analisarFiltros,
-  condicoesGrade,
-  diasDoRetiro,
-  itemGaleria,
   novaMarcaDeAba,
   paginar,
   urlDaGrade,
   type DiaDoRetiro,
   type FiltrosGrade,
   type ItemGaleria,
-  type LinhaFotoGaleria,
   type MomentoDoFiltro,
 } from "~/lib/galeria";
+import { fotosDoFiltro } from "~/lib/lista-do-acervo";
+import { carregarAcervo } from "~/lib/lista-do-acervo.server";
 import {
-  COLUNAS_GRADE,
-  CONTAGEM_POR_TIPO,
-  DE_FOTOS,
-  ORDEM_CRONOLOGICA,
-  carregarRetiroPublicado,
-  eventoExiste,
-  eventosComFotos,
-  faixasDoCronograma,
-  momentosComFotoPublica,
-  momentosDoRetiro,
-  temGeral,
-} from "~/lib/retiro-publico.server";
+  fotoACaminho,
+  fotoPedida,
+  fotoVizinha,
+  paginaComAFoto,
+  semAFoto,
+  temFoto,
+  type UltimaPagina,
+} from "~/lib/pagina-na-tela";
+import { eventoExiste, itensPorIds } from "~/lib/retiro-publico.server";
 import { semFoto, tituloDaPagina } from "~/lib/topo-da-grade";
 
 // Marca desta carga da página: vai no estado do histórico quando a foto é
@@ -106,22 +100,11 @@ const lerFiltros = (
 
 export async function loader({ context, params, request }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
-  const retiro = await carregarRetiroPublicado(env.DB, params.edicao);
-  const dias = diasDoRetiro(retiro);
+  const { retiro, acervo } = await carregarAcervo(env.DB, params.edicao);
   // O que as abas mostram, do retiro inteiro e de uma vez, para a aba mudar no
   // toque. Só o que tem foto pública: o ?momento= de um momento que não tem cai em
-  // silêncio, e o nome dele não sai na resposta. Os álbuns vêm do módulo curado,
-  // que não leva a exclusão do álbum exclusivo, de propósito. Já o cronograma
-  // inteiro serve só as faixas dos dias, e nada dele vai para o navegador.
-  // Todas juntas: cada ida ao banco é tempo de espera em cada troca de aba.
-  const [cronograma, momentos, albuns, eventos, geral] = await Promise.all([
-    momentosDoRetiro(env.DB, retiro),
-    momentosComFotoPublica(env.DB, retiro),
-    albunsComFotos(env.DB, retiro),
-    eventosComFotos(env.DB, retiro),
-    temGeral(env.DB, retiro),
-  ]);
-  const faixas = faixasDoCronograma(retiro, cronograma);
+  // silêncio, e o nome dele não sai na resposta. O resto do acervo fica no servidor.
+  const { dias, momentos, albuns, eventos, geral } = acervo;
 
   const url = new URL(request.url);
   // sem foto nenhuma não há o que filtrar, e a página não mostra nem as abas
@@ -160,30 +143,22 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
       pag.offset,
     );
   } else {
-    const cond = condicoesGrade(filtros, faixas, dias);
-    const onde = cond.sql ? ` AND ${cond.sql}` : "";
-    const contagem = await env.DB.prepare(
-      `SELECT ${CONTAGEM_POR_TIPO} ${DE_FOTOS}${onde}`,
-    )
-      .bind(retiro.id, ...cond.binds)
-      .first<{ total: number; videos: number }>();
-    total = contagem?.total ?? 0;
-    videos = contagem?.videos ?? 0;
+    const daGrade = fotosDoFiltro(acervo, filtros);
+    total = daGrade.length;
+    videos = daGrade.filter((f) => f.video).length;
     pag = paginar(total, paginaBruta);
-    const { results } = await env.DB.prepare(
-      `SELECT ${COLUNAS_GRADE} ${DE_FOTOS}${onde} ${ORDEM_CRONOLOGICA} LIMIT ? OFFSET ?`,
-    )
-      .bind(retiro.id, ...cond.binds, FOTOS_POR_PAGINA, pag.offset)
-      .all<LinhaFotoGaleria>();
-    itens = results.map((l) =>
-      itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
+    const daPagina = daGrade.slice(pag.offset, pag.offset + FOTOS_POR_PAGINA);
+    itens = await itensPorIds(
+      env.DB,
+      retiro,
+      daPagina.map((f) => f.id),
+      env.MIDIA_URL_PUBLICA,
     );
   }
 
   // A foto do endereço, só quando ela abre mesmo. Fora da página atual (URL manual)
   // ela é buscada sozinha, no contexto do álbum quando o filtro é de álbum.
-  const fotoBruta = url.searchParams.get("foto");
-  const idDaFoto = fotoBruta && /^\d+$/.test(fotoBruta) ? Number(fotoBruta) : null;
+  const idDaFoto = fotoPedida(url);
   let fotoAberta = itens.find((i) => i.id === idDaFoto) ?? null;
   if (idDaFoto !== null && !fotoAberta) {
     if (filtros.album) {
@@ -195,12 +170,8 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
         env.MIDIA_URL_PUBLICA,
       );
     } else {
-      const linha = await env.DB.prepare(
-        `SELECT ${COLUNAS_GRADE} ${DE_FOTOS} AND f.id = ?`,
-      )
-        .bind(retiro.id, idDaFoto)
-        .first<LinhaFotoGaleria>();
-      if (linha) fotoAberta = itemGaleria(linha, retiro.titulo, env.MIDIA_URL_PUBLICA);
+      const [achada] = await itensPorIds(env.DB, retiro, [idDaFoto], env.MIDIA_URL_PUBLICA);
+      fotoAberta = achada ?? null;
     }
   }
 
@@ -221,6 +192,18 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   };
 }
 
+// A última página pedida, para abrir, passar e fechar foto sem voltar ao servidor. A que veio do
+// servidor entra aqui quando aparece na tela, e cada foto pedida muda só a foto dela, na hora do
+// toque. Quem sai da página a solta: a volta traz as fotos de agora.
+let ultima: UltimaPagina<Awaited<ReturnType<typeof loader>>> | null = null;
+
+export async function clientLoader({ request, serverLoader }: Route.ClientLoaderArgs) {
+  const dados = paginaComAFoto(ultima, new URL(request.url));
+  if (!ultima || !dados) return await serverLoader();
+  ultima = { ...ultima, dados, naTela: false };
+  return dados;
+}
+
 export default function Fotos({ loaderData }: Route.ComponentProps) {
   const {
     retiro,
@@ -234,7 +217,8 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
     fotoAberta: aberta,
   } = loaderData;
   const [params] = useSearchParams();
-  const { state } = useLocation();
+  const local = useLocation();
+  const { state } = local;
   const caminho = `/retiros/${retiro.slug}/fotos`;
 
   // a base é o que a leitura normalizou, não a query crua: filtro descartado
@@ -247,6 +231,23 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
       { pagina: params.get("pagina"), foto: params.get("foto") },
       mudancas,
     );
+
+  // Antes de a tela aparecer: o primeiro toque nela já precisa da página certa. A que tem as
+  // mesmas fotos da última, com outra aberta, é uma que já ficou para trás: não troca nada.
+  useLayoutEffect(() => {
+    if (ultima?.dados === loaderData) {
+      ultima = { ...ultima, naTela: true };
+    } else if (ultima?.dados.itens !== itens) {
+      const nosLinks = new URL(url({ foto: null }), window.location.href);
+      ultima = { enderecos: [local, nosLinks].map(semAFoto), dados: loaderData, naTela: true };
+    }
+  }, [loaderData]);
+  useLayoutEffect(
+    () => () => {
+      ultima = null;
+    },
+    [],
+  );
 
   // As abas mudam no toque: enquanto as fotos novas não chegam, elas já mostram os
   // filtros do endereço para onde a página está indo. O número e as fotos continuam
@@ -327,7 +328,16 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
           e o leitor de tela não alcançam abas, paginação nem miniaturas, que
           trocariam a URL por baixo da foto. O menu do topo (root.tsx) ainda
           fica de fora: limite conhecido, registrado no PR #20. */}
-      <div inert={aberta ? true : undefined} className="pagina-dentro">
+      <div
+        inert={aberta ? true : undefined}
+        onClickCapture={(e) => {
+          // a foto pedida ainda não apareceu: o inert também vale para este toque
+          if (!fotoACaminho(ultima, window.location)) return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className="pagina-dentro"
+      >
         <header className="topo">
           <LinkDeVoltar para={`/retiros/${retiro.slug}`} destino={retiro.titulo} />
           {temAbas ? (
@@ -386,6 +396,11 @@ export default function Fotos({ loaderData }: Route.ComponentProps) {
         <Lightbox
           item={aberta}
           urlFechar={url({ foto: null })}
+          urlVizinha={(passo) => {
+            const foto = fotoVizinha(ultima, passo);
+            return foto && url({ foto: String(foto.id) });
+          }}
+          noEndereco={() => temFoto(ultima, window.location)}
           urlAnterior={anterior ? url({ foto: String(anterior.id) }) : null}
           urlProxima={proxima ? url({ foto: String(proxima.id) }) : null}
           acaoFechar={acaoDeFechar(state, MARCA_DA_ABA)}
