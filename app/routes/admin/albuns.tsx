@@ -4,8 +4,10 @@ import type { Route } from "./+types/albuns";
 import { Coracao } from "~/componentes/coracao";
 import { IconeCaretDown } from "~/componentes/icones";
 import { validarCor, validarNome } from "~/lib/albuns";
+import { leituraDosAlbuns } from "~/lib/albuns.server";
 import { contextoCloudflare } from "~/lib/contexto";
 import { PALETA, opcoesDeCor, type OpcaoDeCor } from "~/lib/coracoes";
+import { fraseDoErro, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { esquecerLista } from "~/lib/lista-do-acervo.server";
 import type { Retiro } from "~/lib/tipos";
 
@@ -80,41 +82,46 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     const exclusivo = form.get("exclusivo") ? 1 : 0;
     if (!nome) return data({ erro: "Preencha o nome." }, { status: 400 });
 
-    const id = intent === "editar" ? Number(form.get("id")) : 0;
-    const { results: outros } = await db
-      .prepare("SELECT nome FROM albuns WHERE retiro_id = ? AND id <> ?")
-      .bind(retiro.id, id)
-      .all<{ nome: string }>();
-    const erro =
-      validarNome(nome, outros.map((o) => o.nome)) ??
-      (grupo ? validarNome(grupo, []) : null) ??
-      validarCor(cor);
-    if (erro) return data({ erro }, { status: 400 });
-
-    if (intent === "adicionar") {
-      await db
-        .prepare(
-          `INSERT INTO albuns (retiro_id, nome, grupo, cor, ordem, exclusivo)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(retiro.id, nome, grupo, cor, ordem, exclusivo)
-        .run();
-    } else if (intent === "editar") {
-      await db.batch([
-        db
-          .prepare(
-            `UPDATE albuns SET nome = ?, grupo = ?, cor = ?, ordem = ?, exclusivo = ?
-              WHERE id = ? AND retiro_id = ?`,
-          )
-          .bind(nome, grupo, cor, ordem, exclusivo, id, retiro.id),
-        esquecerLista(db, retiro.id),
-      ]);
-    } else {
+    if (intent !== "adicionar" && intent !== "editar") {
       return data({ erro: "Ação desconhecida." }, { status: 400 });
     }
+
+    const id = intent === "editar" ? Number(form.get("id")) : 0;
+    const erro = await lerEGravar(
+      db,
+      leituraDosAlbuns(retiro.id),
+      async (albuns: { id: number; nome: string }[], gravar) => {
+        const outros = albuns.filter((a) => a.id !== id).map((a) => a.nome);
+        const recusa =
+          validarNome(nome, outros) ?? (grupo ? validarNome(grupo, []) : null) ?? validarCor(cor);
+        if (recusa) return recusa;
+        await gravar(
+          intent === "adicionar"
+            ? [
+                db
+                  .prepare(
+                    `INSERT INTO albuns (retiro_id, nome, grupo, cor, ordem, exclusivo)
+                     VALUES (?, ?, ?, ?, ?, ?)`,
+                  )
+                  .bind(retiro.id, nome, grupo, cor, ordem, exclusivo),
+              ]
+            : [
+                db
+                  .prepare(
+                    `UPDATE albuns SET nome = ?, grupo = ?, cor = ?, ordem = ?, exclusivo = ?
+                      WHERE id = ? AND retiro_id = ?`,
+                  )
+                  .bind(nome, grupo, cor, ordem, exclusivo, id, retiro.id),
+                esquecerLista(db, retiro.id),
+              ],
+        );
+        return null;
+      },
+    );
+    if (erro) return data({ erro }, { status: 400 });
     return { ok: true };
   } catch (e) {
-    return data({ erro: `Erro do banco: ${String(e)}` }, { status: 400 });
+    return data({ erro: fraseDoErro(e) }, { status: 400 });
   }
 }
 

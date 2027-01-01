@@ -1,5 +1,7 @@
 import type { Route } from "./+types/relogio-acao";
 import { contextoCloudflare } from "~/lib/contexto";
+import { leituraDoRetiro, type RetiroLido } from "~/lib/leitura-do-retiro.server";
+import { type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { aplicarRetag } from "~/lib/retag.server";
 import {
   agoraEmBrasilia,
@@ -55,26 +57,70 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const agora = new Date();
   // O servidor recalcula a prévia e só grava a que a pessoa viu: se alguém
   // apagou foto ou mexeu no cronograma em outra aba, os números mudam, a
-  // assinatura muda e nada é gravado.
-  const resultado = await montarPrevia(db, retiro.id, pedido, agora);
-  if (!resultado.ok) {
-    return Response.json({ erro: textoRecusaAjuste(resultado.recusa) });
-  }
+  // assinatura muda e nada é gravado. Devolve a resposta, quando a ação termina
+  // aqui, ou a prévia gravada, que ainda pede o re-tag.
+  const ajustar = async (lido: RetiroLido, gravar: Gravar) => {
+    const resultado = await montarPrevia(db, retiro.id, pedido, agora, lido);
+    if (!resultado.ok) {
+      return Response.json({ erro: textoRecusaAjuste(resultado.recusa) });
+    }
 
-  // Câmera que ficou sem foto: não há números a comparar, mas a marca da
-  // prévia é conferida do mesmo jeito, e ela carrega o ajuste que a prévia
-  // mostrou. Sem isso, a prévia que mostrou fotos voltando à hora do arquivo
-  // gravaria a remoção mesmo depois de outra aba apagar todas elas, e uma aba
-  // velha apagaria um ajuste trocado no meio (achado do Gemini, 19/12/2026).
-  if (resultado.semFoto) {
+    // A prévia nova chega pelo loader: a revalidação que segue o fetcher
+    // recalcula a tela com os fatos de agora, do mesmo endereço.
+    //
+    // A câmera que ficou sem foto não tem números a comparar, mas a marca dela
+    // também é conferida, e carrega o ajuste que a prévia mostrou. Sem isso, a
+    // prévia que mostrou fotos voltando à hora do arquivo gravaria a remoção
+    // mesmo depois de outra aba apagar todas elas, e uma aba velha apagaria um
+    // ajuste trocado no meio (achado do Gemini, 19/12/2026).
     if (texto("previa") !== resultado.assinatura) {
       return Response.json({ erro: textoRecusaAjuste({ motivo: "previa-velha" }) });
     }
-    try {
-      await apagarAjuste(db, retiro.id, camera);
-    } catch {
-      return Response.json({ erro: textoRecusaAjuste({ motivo: "banco" }) });
-    }
+
+    // UM UPDATE para a câmera inteira, com a conta de data no SQL: a hora nova
+    // sai sempre de capturada_em_arquivo, nunca da corrigida de agora. O SQL
+    // mora em relogio.ts, como o alcance, para o teste alcançar. Vai também sem
+    // foto na câmera: a que entrar neste instante já vem corrigida.
+    const novoAjuste = resultado.semFoto ? 0 : resultado.previa.novoAjuste;
+    const horas = atualizarHoras(retiro.id, camera, novoAjuste);
+    // ajuste zero é o mesmo que não ter ajuste: a linha sai (o CHECK do schema
+    // também não aceitaria minutos = 0)
+    const linha =
+      resultado.semFoto || novoAjuste === 0
+        ? apagarAjusteSql(retiro.id, camera)
+        : gravarAjuste(retiro.id, camera, {
+            minutos: novoAjuste,
+            origem: pedido.acao === "camera" ? "camera" : "foto",
+            referenciaLida: resultado.referenciaLida,
+            referenciaCerta: resultado.referenciaCerta,
+            criadoEm: agoraEmBrasilia(agora),
+          });
+    await gravar([
+      db.prepare(horas.sql).bind(...horas.binds),
+      db.prepare(linha.sql).bind(...linha.binds),
+    ]);
+    return resultado;
+  };
+
+  let feito: Awaited<ReturnType<typeof ajustar>>;
+  try {
+    feito = await lerEGravar(db, leituraDoRetiro(retiro.id), ajustar);
+  } catch {
+    return Response.json({ erro: textoRecusaAjuste({ motivo: "banco" }) });
+  }
+  if (feito instanceof Response) return feito;
+  // A hora mudou, então o lugar das fotos do motor muda junto, na mesma ação.
+  // Isto não cabe no batch de cima: o re-tag lê as horas novas para recalcular.
+  // Falhando aqui, a hora já está gravada e o lugar não: a tela diz o que ficou
+  // pendente, em vez de um "Pronto" com destinos que não aconteceram.
+  let recolocou = true;
+  try {
+    await aplicarRetag(db, retiro.id);
+  } catch {
+    recolocou = false;
+  }
+
+  if (feito.semFoto) {
     // `cameraFora` diz à tela que esta câmera some da lista: sem foto e agora
     // sem ajuste, ela não tem mais página (item 4 da conferência, 20/12/2026).
     return Response.json({
@@ -83,64 +129,16 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       linhas: [textoTirarSemFoto(nome, "depois")],
     });
   }
-
-  // A prévia nova chega pelo loader: a revalidação que segue o fetcher
-  // recalcula a tela com os fatos de agora, do mesmo endereço.
-  if (texto("previa") !== resultado.assinatura) {
-    return Response.json({ erro: textoRecusaAjuste({ motivo: "previa-velha" }) });
-  }
-
-  const { previa, nomes } = resultado;
-  try {
-    // UM UPDATE para a câmera inteira, com a conta de data no SQL: a hora nova
-    // sai sempre de capturada_em_arquivo, nunca da corrigida de agora. O SQL
-    // mora em relogio.ts, como o alcance, para o teste alcançar.
-    const horas = atualizarHoras(retiro.id, camera, previa.novoAjuste);
-    // ajuste zero é o mesmo que não ter ajuste: a linha sai (o CHECK do schema
-    // também não aceitaria minutos = 0)
-    const linha =
-      previa.novoAjuste === 0
-        ? apagarAjusteSql(retiro.id, camera)
-        : gravarAjuste(retiro.id, camera, {
-            minutos: previa.novoAjuste,
-            origem: pedido.acao === "camera" ? "camera" : "foto",
-            referenciaLida: resultado.referenciaLida,
-            referenciaCerta: resultado.referenciaCerta,
-            criadoEm: agoraEmBrasilia(agora),
-          });
-    await db.batch([
-      db.prepare(horas.sql).bind(...horas.binds),
-      db.prepare(linha.sql).bind(...linha.binds),
-    ]);
-  } catch {
-    return Response.json({ erro: textoRecusaAjuste({ motivo: "banco" }) });
-  }
-  // A hora mudou, então o lugar das fotos do motor muda junto, na mesma ação.
-  // Isto não cabe no batch de cima: o re-tag lê as horas novas para recalcular.
-  // Falhando aqui, a hora já está gravada e o lugar não: a tela diz o que ficou
-  // pendente, em vez de um "Pronto" com destinos que não aconteceram.
-  try {
-    await aplicarRetag(db, retiro.id);
-  } catch {
+  if (!recolocou) {
     // `horasGravadas` diz à tela que a ação terminou mesmo sem "Pronto": a
     // prévia sai do endereço e não volta recalculada contra este aviso.
     return Response.json({
-      erro: textoLugaresPendentes(nome, previa.novoAjuste === 0),
+      erro: textoLugaresPendentes(nome, feito.previa.novoAjuste === 0),
       horasGravadas: true,
     });
   }
-
   return Response.json({
     ok: true,
-    linhas: textoPrevia(previa, nome, "depois", tirando, nomes),
+    linhas: textoPrevia(feito.previa, nome, "depois", tirando, feito.nomes),
   });
-}
-
-function apagarAjuste(
-  db: D1Database,
-  retiroId: number,
-  camera: { marca: string; modelo: string; serial: string | null },
-) {
-  const f = apagarAjusteSql(retiroId, camera);
-  return db.prepare(f.sql).bind(...f.binds).run();
 }

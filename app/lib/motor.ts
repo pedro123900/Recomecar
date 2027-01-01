@@ -10,16 +10,10 @@ export interface JanelaMomento {
   // Dois ao mesmo tempo (migration 0009): 1 em ao_mesmo_tempo é quem está do lado da
   // fila, e recebe_fotos diz se quem está do lado leva as fotos do horário.
   // Opcionais só para quem monta a janela sem as colunas: do banco elas vêm sempre,
-  // por COLUNAS_DA_JANELA.
+  // por leitura-do-retiro.server.ts.
   ao_mesmo_tempo?: 0 | 1;
   recebe_fotos?: 0 | 1;
 }
-
-// As colunas de momentos que o motor lê, para as quatro consultas que o alimentam: o
-// re-tag, a prévia do relógio, o gravar do upload e a tela do upload. O tipo do D1 é só
-// uma promessa: consulta sem uma delas passaria no typecheck e mandaria a foto para o
-// lugar errado só naquele caminho.
-export const COLUNAS_DA_JANELA = "id, inicio, fim, ao_mesmo_tempo, recebe_fotos";
 
 export interface FotoParaRetag {
   id: number;

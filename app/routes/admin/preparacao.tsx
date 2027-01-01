@@ -8,6 +8,8 @@ import {
   validarHorarioNaData,
 } from "~/lib/eventos";
 import { dataPorExtensoPtBr } from "~/lib/galeria";
+import { leituraDoRetiro, type RetiroLido } from "~/lib/leitura-do-retiro.server";
+import { fraseDoErro, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { aplicarRetag } from "~/lib/retag.server";
 import type { Retiro } from "~/lib/tipos";
 
@@ -77,37 +79,41 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       return data({ erro: "Preencha nome e data." }, { status: 400 });
     }
 
-    const id = intent === "editar" ? Number(form.get("id")) : 0;
-    const { results: outrosNaData } = await db
-      .prepare(
-        "SELECT horario FROM eventos WHERE retiro_id = ? AND data = ? AND id <> ?",
-      )
-      .bind(retiro.id, dataEvento, id)
-      .all<{ horario: string | null }>();
-    const erro = validarHorarioNaData(horario, outrosNaData);
-    if (erro) return data({ erro }, { status: 400 });
-
-    if (intent === "adicionar") {
-      await db
-        .prepare(
-          "INSERT INTO eventos (retiro_id, nome, data, horario) VALUES (?, ?, ?, ?)",
-        )
-        .bind(retiro.id, nome, dataEvento, horario)
-        .run();
-    } else if (intent === "editar") {
-      await db
-        .prepare(
-          "UPDATE eventos SET nome = ?, data = ?, horario = ? WHERE id = ? AND retiro_id = ?",
-        )
-        .bind(nome, dataEvento, horario, id, retiro.id)
-        .run();
-    } else {
+    if (intent !== "adicionar" && intent !== "editar") {
       return data({ erro: "Ação desconhecida." }, { status: 400 });
     }
+
+    const id = intent === "editar" ? Number(form.get("id")) : 0;
+    const erro = await lerEGravar(
+      db,
+      leituraDoRetiro(retiro.id),
+      async ({ eventos }: RetiroLido, gravar) => {
+        const recusa = validarHorarioNaData(
+          horario,
+          eventos.filter((e) => e.data === dataEvento && e.id !== id),
+        );
+        if (recusa) return recusa;
+        await gravar([
+          intent === "adicionar"
+            ? db
+                .prepare(
+                  "INSERT INTO eventos (retiro_id, nome, data, horario) VALUES (?, ?, ?, ?)",
+                )
+                .bind(retiro.id, nome, dataEvento, horario)
+            : db
+                .prepare(
+                  "UPDATE eventos SET nome = ?, data = ?, horario = ? WHERE id = ? AND retiro_id = ?",
+                )
+                .bind(nome, dataEvento, horario, id, retiro.id),
+        ]);
+        return null;
+      },
+    );
+    if (erro) return data({ erro }, { status: 400 });
     await aplicarRetag(db, retiro.id);
     return { ok: true };
   } catch (e) {
-    return data({ erro: `Erro do banco: ${String(e)}` }, { status: 400 });
+    return data({ erro: fraseDoErro(e) }, { status: 400 });
   }
 }
 

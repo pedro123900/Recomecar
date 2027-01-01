@@ -2,7 +2,7 @@
 // relogio.ts; aqui só se lê e se monta a prévia, com as MESMAS funções que a
 // rota de recurso usa para gravar: a tela e o servidor nunca podem discordar.
 
-import { COLUNAS_DA_JANELA, type EventoDia, type JanelaMomento } from "./motor";
+import { lerRetiro, type RetiroLido } from "./leitura-do-retiro.server";
 import {
   CONSULTA_CAMERAS,
   agoraEmBrasilia,
@@ -98,25 +98,6 @@ export async function lerFotosDaCamera(
   return results;
 }
 
-// O nome de cada momento e de cada evento vem junto das janelas, porque a prévia
-// diz para onde as fotos vão: é a mesma leitura que alimenta o motor, sem
-// consulta à parte na rota (item 1 da conferência do Pedro, 20/12/2026).
-export async function lerCronograma(db: D1Database, retiroId: number) {
-  const { results: momentos } = await db
-    .prepare(`SELECT ${COLUNAS_DA_JANELA}, nome FROM momentos WHERE retiro_id = ?`)
-    .bind(retiroId)
-    .all<JanelaMomento & { nome: string }>();
-  const { results: eventos } = await db
-    .prepare("SELECT id, nome, data, horario FROM eventos WHERE retiro_id = ?")
-    .bind(retiroId)
-    .all<EventoDia & { nome: string }>();
-  const nomes: NomesDosDestinos = {
-    momentos: Object.fromEntries(momentos.map((m) => [m.id, m.nome])),
-    eventos: Object.fromEntries(eventos.map((e) => [e.id, e.nome])),
-  };
-  return { momentos, eventos, nomes };
-}
-
 export function acharAjuste(
   ajustes: AjusteDoBanco[],
   camera: CameraPedida,
@@ -169,14 +150,16 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // Monta a prévia a partir do pedido. É a função que o loader chama para mostrar
 // e que a ação chama para conferir antes de gravar: as duas passam pelas mesmas
-// recusas, na mesma ordem.
+// recusas, na mesma ordem. A ação entrega o que leu, que é o que ela confere ao
+// gravar.
 export async function montarPrevia(
   db: D1Database,
   retiroId: number,
   pedido: PedidoDePrevia,
   agora: Date,
+  lido?: RetiroLido,
 ): Promise<ResultadoPrevia> {
-  const ajustes = await lerAjustes(db, retiroId);
+  const { ajustes, momentos, eventos } = lido ?? (await lerRetiro(db, retiroId));
   const atual = acharAjuste(ajustes, pedido.camera);
   const ajusteAtual = atual?.minutos ?? 0;
   const nome = tituloDaCamera(pedido.camera);
@@ -257,7 +240,13 @@ export async function montarPrevia(
       assinatura: assinaturaSemFoto(atual),
     };
   }
-  const { momentos, eventos, nomes } = await lerCronograma(db, retiroId);
+  // O nome de cada momento e de cada evento vem junto das janelas, porque a prévia
+  // diz para onde as fotos vão: é a mesma leitura que alimenta o motor, sem
+  // consulta à parte na rota (item 1 da conferência do Pedro, 20/12/2026).
+  const nomes: NomesDosDestinos = {
+    momentos: Object.fromEntries(momentos.map((m) => [m.id, m.nome])),
+    eventos: Object.fromEntries(eventos.map((e) => [e.id, e.nome])),
+  };
   const previa = previaDoAjuste(fotos, novoAjuste, ajusteAtual, momentos, eventos);
   if (!previa.ok) {
     if (previa.motivo === "sem-foto") {

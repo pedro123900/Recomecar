@@ -705,7 +705,7 @@ describe("montarPrevia: nomes dos destinos", () => {
 // Achado do CodeRabbit no PR #17, terceiro ciclo: o re-tag lê as fotos de uma
 // edição e grava depois, por id. O SQLite reusa o id da última linha apagada,
 // então, entre a leitura e a escrita, o id lido pode ter passado a uma foto
-// nova, até de outra edição. A edição na condição limita o alcance.
+// nova, até de outra edição. A edição e a hora na condição limitam o alcance.
 describe("SQL_RETAG: até onde a escrita do re-tag alcança", () => {
   it("dada uma foto de outra edição com o id que o re-tag calculou, a escrita não a alcança", () => {
     const db = bancoDeTeste();
@@ -725,7 +725,7 @@ describe("SQL_RETAG: até onde a escrita do re-tag alcança", () => {
       fim: "2099-09-26 12:00:00",
     });
     // a escrita sai do re-tag da edição 1, com o id que agora é da edição 2
-    const fora = db.prepare(SQL_RETAG).run(momento, null, daOutra, 1);
+    const fora = db.prepare(SQL_RETAG).run(momento, null, daOutra, 1, "2099-09-26 10:00:00");
     expect(fora.changes).toBe(0);
     const linha = db
       .prepare("SELECT momento_id FROM fotos WHERE id = ?")
@@ -733,7 +733,7 @@ describe("SQL_RETAG: até onde a escrita do re-tag alcança", () => {
     expect(linha.momento_id).toBeNull();
   });
 
-  it("dada uma foto da própria edição, a escrita alcança", () => {
+  it("dada uma foto da própria edição, a escrita só alcança se a hora é a que o re-tag leu", () => {
     const db = bancoDeTeste();
     plantarRetiro(db, 1, "99-recomecar");
     const propria = plantarFoto(db, {
@@ -749,6 +749,9 @@ describe("SQL_RETAG: até onde a escrita do re-tag alcança", () => {
       inicio: "2099-09-26 09:00:00",
       fim: "2099-09-26 12:00:00",
     });
-    expect(db.prepare(SQL_RETAG).run(momento, null, propria, 1).changes).toBe(1);
+    const gravar = (hora: string) =>
+      db.prepare(SQL_RETAG).run(momento, null, propria, 1, hora).changes;
+    expect(gravar("2099-09-26 11:00:00")).toBe(0);
+    expect(gravar("2099-09-26 10:00:00")).toBe(1);
   });
 });

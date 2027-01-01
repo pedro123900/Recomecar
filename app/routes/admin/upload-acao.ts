@@ -13,8 +13,19 @@ import { abrirBilhete, selarBilhete } from "~/lib/bilhete";
 import { chaveOriginal } from "~/lib/chaves-r2";
 import { contextoCloudflare } from "~/lib/contexto";
 import { diasDoRetiro } from "~/lib/galeria";
-import { conferirEscolha, lugarDoRegistro, resolverLugar } from "~/lib/lugar";
-import { COLUNAS_DA_JANELA, type EventoDia, type JanelaMomento } from "~/lib/motor";
+import {
+  leituraDoRetiro,
+  lerRetiro,
+  type RetiroLido,
+} from "~/lib/leitura-do-retiro.server";
+import { type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
+import { esquecerLista } from "~/lib/lista-do-acervo.server";
+import {
+  conferirEscolha,
+  type LugarGravado,
+  lugarDoRegistro,
+  resolverLugar,
+} from "~/lib/lugar";
 import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
 import { ajusteDaFoto, tituloDaCamera } from "~/lib/relogio";
@@ -141,34 +152,20 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       });
     }
 
-    const lerCronograma = async () => {
-      const { results: momentos } = await env.DB.prepare(
-        `SELECT ${COLUNAS_DA_JANELA}, nome, dia FROM momentos WHERE retiro_id = ?`,
-      )
-        .bind(retiro.id)
-        .all<JanelaMomento & { nome: string; dia: string }>();
-      const { results: eventos } = await env.DB.prepare(
-        "SELECT id, nome, data, horario FROM eventos WHERE retiro_id = ?",
-      )
-        .bind(retiro.id)
-        .all<EventoDia & { nome: string }>();
-      return { momentos, eventos };
-    };
-    type Cronograma = Awaited<ReturnType<typeof lerCronograma>>;
-    // Para onde foi o arquivo, a partir do registro que está no banco: a
-    // mesma conta para o gravar e para o descartar que acha o registro.
-    const destinoDoRegistro = (
-      linha: Parameters<typeof lugarDoRegistro>[0],
+    // Para onde foi o arquivo, com os nomes que a tela diz: a mesma conta para o
+    // gravar e para o descartar que acha o registro.
+    const destinoDe = (
+      lugar: LugarGravado,
       capturadaEm: string | null,
-      { momentos, eventos }: Cronograma,
+      { datas, momentos, eventos }: RetiroLido,
     ) =>
       destinoGravado(
-        lugarDoRegistro(linha, bilhete.lugar),
+        lugar,
         bilhete.tipo,
         capturadaEm,
         momentos,
         eventos,
-        diasDoRetiro(retiro),
+        diasDoRetiro(datas ?? retiro),
       );
 
     // O arquivo que já está no banco: a resposta do gravar se perdeu no caminho, e
@@ -188,7 +185,11 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         }>();
       return (
         gravada &&
-        destinoDoRegistro(gravada, gravada.capturada_em, await lerCronograma())
+        destinoDe(
+          lugarDoRegistro(gravada, bilhete.lugar),
+          gravada.capturada_em,
+          await lerRetiro(env.DB, retiro.id),
+        )
       );
     };
 
@@ -208,14 +209,15 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     // pedido outra vez: a chave é única, e o segundo recebe o destino do primeiro.
     const dados = lerDadosDaFoto(corpo.foto, bilhete.tipo);
     if (!dados) return Response.json({ falha: "banco" });
-    try {
-      const cronograma = await lerCronograma();
+    // Se o cronograma, um evento ou o ajuste da câmera muda entre a leitura e o registro, a conta
+    // recomeça: a foto ficaria no lugar de antes até a próxima mudança.
+    const registrar = async (cronograma: RetiroLido, gravar: Gravar) => {
       // Foto de câmera já ajustada entra corrigida: capturada_em_arquivo guarda
       // o que veio do arquivo, capturada_em guarda a corrigida, e é dela que o
       // lugar pela data sai. O cartão na tela faz a mesma conta, com os mesmos
       // ajustes que o loader manda, para os dois dizerem o mesmo.
       const minutos = ajusteDaFoto(
-        await lerAjustes(env.DB, retiro.id),
+        cronograma.ajustes,
         dados.marca,
         dados.modelo,
         dados.serial,
@@ -253,27 +255,19 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         cronograma.momentos,
         cronograma.eventos,
       );
-      // O momento entra por subconsulta: se ele foi excluído entre a leitura
-      // acima e este INSERT, a coluna fica nula em vez de a FK derrubar o
-      // registro de um arquivo que já está no R2. A foto à mão fica então no
-      // dia_manual, como na exclusão pelo construtor.
-      const gravada = await env.DB.prepare(
-        `INSERT INTO fotos (retiro_id, arquivo_r2, tipo, capturada_em,
-           capturada_em_arquivo, momento_id, evento_id, largura, altura, duracao,
-           aparelho_marca, aparelho_modelo, aparelho_serial, manual, dia_manual)
-         VALUES (?, ?, ?, ?, ?,
-           (SELECT id FROM momentos WHERE id = ? AND retiro_id = ?),
-           ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         RETURNING momento_id, evento_id, manual, dia_manual`,
-      )
-        .bind(
+      await gravar([
+        env.DB.prepare(
+          `INSERT INTO fotos (retiro_id, arquivo_r2, tipo, capturada_em,
+             capturada_em_arquivo, momento_id, evento_id, largura, altura, duracao,
+             aparelho_marca, aparelho_modelo, aparelho_serial, manual, dia_manual)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
           retiro.id,
           bilhete.chave,
           bilhete.tipo,
           horas.corrigida,
           horas.arquivo,
           lugar.momentoId,
-          retiro.id,
           lugar.eventoId,
           dados.largura,
           dados.altura,
@@ -283,17 +277,12 @@ export async function action({ request, context, params }: Route.ActionArgs) {
           dados.serial,
           lugar.manual,
           lugar.diaManual,
-        )
-        .first<{
-          momento_id: number | null;
-          evento_id: number | null;
-          manual: number;
-          dia_manual: string | null;
-        }>();
-      if (!gravada) return Response.json({ falha: "banco" });
-      return Response.json({
-        destino: destinoDoRegistro(gravada, horas.corrigida, cronograma),
-      });
+        ),
+      ]);
+      return Response.json({ destino: destinoDe(lugar, horas.corrigida, cronograma) });
+    };
+    try {
+      return await lerEGravar(env.DB, leituraDoRetiro(retiro.id), registrar);
     } catch {
       const destino = await destinoDoQueJaEntrou().catch(() => null);
       return Response.json(destino ? { destino } : { falha: "banco" });
@@ -333,17 +322,19 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
     try {
       // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
-      // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto.
-      ({ results: fotos } = await env.DB.prepare(
-        `DELETE FROM fotos
-          WHERE retiro_id = ?
-            AND (id, arquivo_r2) IN (
-              SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
-                FROM json_each(?))
-          RETURNING id, arquivo_r2, tipo`,
-      )
-        .bind(retiro.id, pares)
-        .all());
+      // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto. A lista
+      // pronta sai junto: os números e as abas do site acompanham na hora.
+      [{ results: fotos }] = await env.DB.batch<(typeof fotos)[number]>([
+        env.DB.prepare(
+          `DELETE FROM fotos
+            WHERE retiro_id = ?
+              AND (id, arquivo_r2) IN (
+                SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+                  FROM json_each(?))
+            RETURNING id, arquivo_r2, tipo`,
+        ).bind(retiro.id, pares),
+        esquecerLista(env.DB, retiro.id),
+      ]);
     } catch {
       return Response.json(
         {
