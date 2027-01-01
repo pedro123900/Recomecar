@@ -60,6 +60,7 @@ export function comoD1(
   db: DatabaseSync,
   antesDeIr: (sql: string) => void | Promise<void> = () => {},
 ): D1Database {
+  const mudancas = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
   const prepare = (sql: string) => {
     let binds: never[] = [];
     const preparada = {
@@ -72,9 +73,11 @@ export function comoD1(
       },
       // o all() também grava, e devolve as linhas do SELECT e do RETURNING
       rodar() {
+        const antes = mudancas();
         const results = db.prepare(sql).all(...binds);
         const ultimo = db.prepare("SELECT last_insert_rowid() AS id").get();
-        return { results, meta: { last_row_id: Number(ultimo!.id) } };
+        // o changes conta como o do D1 local
+        return { results, meta: { last_row_id: Number(ultimo!.id), changes: mudancas() - antes } };
       },
       async all() {
         await antesDeIr(sql);

@@ -95,11 +95,12 @@ export async function action({ request, context, params }: Route.ActionArgs) {
             referenciaCerta: resultado.referenciaCerta,
             criadoEm: agoraEmBrasilia(agora),
           });
-    await gravar([
+    const [mudaram] = await gravar([
       db.prepare(horas.sql).bind(...horas.binds),
       db.prepare(linha.sql).bind(...linha.binds),
     ]);
-    return resultado;
+    // a câmera que a prévia viu sem foto pode ter recebido uma no meio
+    return { ...resultado, temFoto: !resultado.semFoto || mudaram.meta.changes > 0 };
   };
 
   let feito: Awaited<ReturnType<typeof ajustar>>;
@@ -120,6 +121,14 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     recolocou = false;
   }
 
+  if (!recolocou && feito.temFoto) {
+    // `horasGravadas` diz à tela que a ação terminou mesmo sem "Pronto": a
+    // prévia sai do endereço e não volta recalculada contra este aviso.
+    return Response.json({
+      erro: textoLugaresPendentes(nome, feito.semFoto || feito.previa.novoAjuste === 0),
+      horasGravadas: true,
+    });
+  }
   if (feito.semFoto) {
     // `cameraFora` diz à tela que esta câmera some da lista: sem foto e agora
     // sem ajuste, ela não tem mais página (item 4 da conferência, 20/12/2026).
@@ -127,14 +136,6 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       ok: true,
       cameraFora: true,
       linhas: [textoTirarSemFoto(nome, "depois")],
-    });
-  }
-  if (!recolocou) {
-    // `horasGravadas` diz à tela que a ação terminou mesmo sem "Pronto": a
-    // prévia sai do endereço e não volta recalculada contra este aviso.
-    return Response.json({
-      erro: textoLugaresPendentes(nome, feito.previa.novoAjuste === 0),
-      horasGravadas: true,
     });
   }
   return Response.json({

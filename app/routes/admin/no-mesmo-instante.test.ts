@@ -9,7 +9,7 @@ import { selarBilhete } from "~/lib/bilhete";
 import { assinaturaDaExclusao, assinaturaDaOrdem, type MomentoGravado } from "~/lib/corrente";
 import type { LugarManual } from "~/lib/lugar";
 import { exclusaoNoDia } from "~/lib/plano-do-dia";
-import { textoRecusaAjuste } from "~/lib/relogio";
+import { textoLugaresPendentes, textoRecusaAjuste, textoTirarSemFoto } from "~/lib/relogio";
 import { montarPrevia } from "~/lib/relogio.server";
 import { doLado, retiro, SABADO } from "~/lib/retiro-de-teste";
 import { aplicarRetag } from "~/lib/retag.server";
@@ -247,6 +247,15 @@ const noMeio = (outra: Acao, qual = 1) => {
     if (sql.startsWith("SELECT json(CASE") && ++vistas === qual) await outra(comoD1(banco));
   });
 };
+// O banco cai depois de gravar as horas, antes de as fotos irem para o lugar.
+const caiNoRetag = (outra: Acao = async () => {}) => {
+  let vistas = 0;
+  return comoD1(banco, async (sql) => {
+    if (!sql.startsWith("SELECT json(CASE")) return;
+    if (++vistas === 2) throw new Error("o banco caiu");
+    await outra(comoD1(banco));
+  });
+};
 const horas = (...nomes: string[]) =>
   nomes.map((nome) => {
     const m = banco.prepare("SELECT inicio, fim FROM momentos WHERE nome = ?").get(nome)!;
@@ -300,6 +309,21 @@ describe("o que cada uma encontra", () => {
     const leu = await RETIRO["tira o ajuste da Sony C, que não tem foto"](noMeio(trocar));
     expect(leu).toEqual({ erro: textoRecusaAjuste({ motivo: "previa-velha" }) });
     expect(banco.prepare("SELECT minutos FROM ajustes_relogio").get()?.minutos).toBe(-45);
+  });
+
+  test("dada a câmera sem foto que recebeu uma no meio, quando o banco cai antes de ela mudar de lugar, então tirar o ajuste avisa", async () => {
+    const leu = await RETIRO["tira o ajuste da Sony C, que não tem foto"](
+      caiNoRetag(RETIRO["envia foto da Sony C"]),
+    );
+    expect(leu).toEqual({ erro: textoLugaresPendentes("Sony C", true), horasGravadas: true });
+    expect(momentoDaFoto("nova4.jpg")).toBe("Origami");
+  });
+
+  test("dada a câmera que continua sem foto, quando o banco cai depois de o ajuste sair, então a tela diz que ele saiu", async () => {
+    const leu = await RETIRO["tira o ajuste da Sony C, que não tem foto"](caiNoRetag());
+    expect(leu).toEqual({
+      ok: true, cameraFora: true, linhas: [textoTirarSemFoto("Sony C", "depois")],
+    });
   });
 
   test("dado o momento excluído enquanto as fotos iam para ele, então a mudança vale, com o Desfazer, e a foto fica sem momento", async () => {
