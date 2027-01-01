@@ -250,6 +250,59 @@ describe("a última leitura da edição", () => {
     }
   });
 
+  describe("a causa é o login do admin", () => {
+    const comLogin = async (endereco: string, venceu: (acao: string) => Promise<boolean>) => {
+      const leitura = criarLeituraDoAcervo<typeof LIDA>(venceu);
+      await leitura.ler("99", url(endereco), async () => LIDA);
+      return leitura;
+    };
+    const ACAO = "/admin/retiros/99-teste/upload/acao";
+
+    test("dado que a lista veio, então ninguém pergunta pelo login; dado que não veio, o atraso traz a resposta", async () => {
+      const venceu = vi.fn(async () => true);
+      const leitura = await comLogin("?aba=edicao", venceu);
+      expect(venceu).not.toHaveBeenCalled();
+      const { atraso } = await deNovo(leitura, "envio", semRede);
+      expect(atraso).toMatchObject({ falta: "envio", troca: false, login: true });
+      expect(venceu).toHaveBeenCalledExactlyOnceWith(ACAO);
+      venceu.mockResolvedValue(false);
+      expect((await deNovo(leitura, null, semRede)).atraso?.login).toBe(false);
+    });
+
+    test("dado o filtro que não veio, então a volta do endereço também sabe, sem perguntar outra vez", async () => {
+      const venceu = vi.fn(async () => true);
+      const leitura = await comLogin("?aba=edicao", venceu);
+      await paraOnde(leitura.ler("99", url("?aba=edicao&dia=dia-2"), semRede));
+      const volta = await leitura.ler("99", url("?aba=edicao"), semRede);
+      expect(volta.atraso).toMatchObject({ troca: true, login: true });
+      expect(venceu).toHaveBeenCalledTimes(1);
+    });
+
+    test("dada a leitura que o envio pediu, quando ela termina no meio da pergunta, então a troca não é da pessoa", async () => {
+      let responder!: (venceu: boolean) => void;
+      const leitura = await comLogin("?aba=edicao", () => new Promise((r) => (responder = r)));
+      let lida!: ReturnType<typeof leitura.ler>;
+      await leitura.pedir("99", "envio", async () => {
+        lida = leitura.ler("99", url("?aba=edicao"), semRede);
+        await vi.waitFor(() => expect(responder).toBeTypeOf("function"));
+      });
+      responder(false);
+      expect((await lida).atraso).toMatchObject({ falta: "envio", troca: false });
+    });
+
+    test("dada a pessoa que pede outra lista no meio da pergunta, então a que falhou não mexe no endereço", async () => {
+      const corte = new AbortController();
+      const leitura = await comLogin("?aba=edicao", async () => {
+        corte.abort();
+        return true;
+      });
+      await expect(
+        leitura.ler("99", url("?aba=edicao&dia=dia-2"), semRede, corte.signal),
+      ).rejects.toThrow("Failed to fetch");
+      expect(leitura.precisa(url("?aba=enviar"), url("?aba=edicao"))).toBe(false);
+    });
+  });
+
   test("dado o site mudo, então em 20 segundos a leitura desiste, e fica a mesma lista", async () => {
     const leitura = await lida("?aba=edicao");
     vi.useFakeTimers();

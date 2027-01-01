@@ -12,6 +12,7 @@ import {
   continuarEnvio,
   largarArquivo,
   pausarEnvio,
+  tentarSair,
   terminarArquivo,
   tirarDoLote,
   type EstadoDoEnvio,
@@ -1241,11 +1242,20 @@ describe("textos do modal de envio", () => {
 
   test("dado o envio que a pessoa parou, então a janela diz até quando o resto continua no lote", () => {
     expect(textoDosQueFicaram(1)).toBe(
-      "Ele continua no lote até esta aba ser fechada ou recarregada.",
+      "Ele continua no lote até você sair desta página ou recarregar.",
     );
     expect(textoDosQueFicaram(1200)).toBe(
-      "Os 1.200 continuam no lote até esta aba ser fechada ou recarregada.",
+      "Os 1.200 continuam no lote até você sair desta página ou recarregar.",
     );
+  });
+
+  test("dado quem tenta sair no meio do envio, então cada tentativa conta; terminado ele, nenhuma; o envio seguinte começa sem", () => {
+    const envio = comecarEnvio([{ size: 1 }]);
+    expect(envio.tentativasDeSair).toBe(0);
+    const tentou = tentarSair(tentarSair(envio));
+    expect(tentou.tentativasDeSair).toBe(2);
+    const parado = acabarEnvio(envio, "1 arquivo não enviado.", 1);
+    expect(tentarSair(parado)).toBe(parado);
   });
 
   test("dado o envio parado com falhas no meio, então a lista conta só as falhas; no fim comum, ela é a dos não enviados", () => {

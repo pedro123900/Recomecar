@@ -18,21 +18,28 @@ import { IconeTrash } from "~/componentes/icones";
 import { Paginas } from "~/componentes/paginas";
 import { Problema } from "~/componentes/problema";
 import { SeloDeVideo } from "~/componentes/selo-de-video";
-import { enderecoDaPagina, type Atraso } from "~/lib/abas-do-upload";
+import { enderecoDaAba, enderecoDaPagina, type Atraso } from "~/lib/abas-do-upload";
 import { textoConfirmacaoApagar, tituloApagar } from "~/lib/apagar";
-import { pedirAoSite, perguntarAteResponder } from "~/lib/conexao.client";
+import {
+  esperarAsFotos,
+  esperarOSite,
+  LoginVencido,
+  pedirAoSite,
+  perguntarAteResponder,
+} from "~/lib/conexao.client";
+import type { Causa } from "~/lib/fila-do-envio";
 import type { DiaDoRetiro, ItemGaleria } from "~/lib/galeria";
 import { juntar } from "~/lib/na-tela";
+import { criarPreviasPerdidas } from "~/lib/previas-perdidas";
 import { marcarNoLote } from "~/lib/tela-do-lote";
 import {
   barraDaEdicao,
   continuaMarcado,
   fraseDaFaixa,
-  marcadasNaListaNova,
+  guardaAsMarcas,
   problemaDaEdicao,
   telaDaEdicao,
   type Acontecimento,
-  type Pedida,
   type RespostaDoApagar,
   type ResultadoDoApagar,
 } from "~/lib/tela-da-edicao";
@@ -49,48 +56,72 @@ export interface ItemDoAcervo extends ItemGaleria {
   chave: string;
 }
 
-// o pedido do apagar, e o da pergunta de quais ainda existem
-const pedidoDe = (intent: "apagar" | "restam", fotos: Pedida[]) => ({
-  intent,
-  ids: fotos.map((f) => f.id),
-  chaves: Object.fromEntries(fotos.map((f) => [f.id, f.chave])),
-});
+// pedida de novo, ela recomeça do zero: quem usa troca a key
+function Previa({
+  item,
+  deNovo,
+  aoPerder,
+}: {
+  item: ItemDoAcervo;
+  // não é a primeira vez que ela é pedida
+  deNovo: boolean;
+  aoPerder: (chave: string, url: string) => void;
+}) {
+  const { chegada, eventos } = useChegada();
+  const lugar = useRef<HTMLDivElement>(null);
+  // Ela respira junto com as outras. O ritmo é acertado só aqui: na lista inteira, ele cortaria
+  // a espera de um filtro que estivesse no meio, e as fotos clareariam antes da hora.
+  useEffect(() => {
+    if (deNovo && chegada === "esperando" && lugar.current) acertarORitmo(lugar.current);
+  }, [deNovo, chegada]);
+  const { chave, urlExibicao } = item;
+  useEffect(() => {
+    if (chegada === "falhou") aoPerder(chave, urlExibicao);
+  }, [chegada, chave, urlExibicao, aoPerder]);
+  return (
+    <div ref={lugar} data-chegada={chegada ?? undefined} className="previa">
+      <img
+        {...eventos}
+        src={item.urlExibicao}
+        alt={item.alt}
+        width={item.largura}
+        height={item.altura}
+        loading="lazy"
+        decoding="async"
+        style={{ "--r": item.largura / item.altura } as CSSProperties}
+      />
+      {chegada === "falhou" && (
+        <span aria-hidden="true" className="previa-texto">
+          Sem prévia
+        </span>
+      )}
+      {item.tipo === "video" && <SeloDeVideo duracao={item.duracao} />}
+    </div>
+  );
+}
 
 const CartaoDaEdicao = memo(function CartaoDaEdicao({
   item,
   marcado,
+  pedidaDeNovo,
   aoAlternar,
+  aoPerder,
 }: {
   item: ItemDoAcervo;
   marcado: boolean;
-  aoAlternar: (id: number) => void;
+  // quantas vezes a prévia já foi pedida de novo
+  pedidaDeNovo: number;
+  aoAlternar: (chave: string) => void;
+  aoPerder: (chave: string, url: string) => void;
 }) {
-  const { chegada, eventos } = useChegada();
   return (
     <li className="cartao">
       <Caixa
         aria-label={`Selecionar ${item.alt}`}
         checked={marcado}
-        onChange={() => aoAlternar(item.id)}
+        onChange={() => aoAlternar(item.chave)}
       />
-      <div data-chegada={chegada ?? undefined} className="previa">
-        <img
-          {...eventos}
-          src={item.urlExibicao}
-          alt={item.alt}
-          width={item.largura}
-          height={item.altura}
-          loading="lazy"
-          decoding="async"
-          style={{ "--r": item.largura / item.altura } as CSSProperties}
-        />
-        {chegada === "falhou" && (
-          <span aria-hidden="true" className="previa-texto">
-            Sem prévia
-          </span>
-        )}
-        {item.tipo === "video" && <SeloDeVideo duracao={item.duracao} />}
-      </div>
+      <Previa key={pedidaDeNovo} item={item} deNovo={pedidaDeNovo > 0} aoPerder={aoPerder} />
       <p className="cartao-legenda">{juntar(item.legenda)}</p>
     </li>
   );
@@ -107,6 +138,8 @@ export function GradeApagar({
   momentos,
   filtros,
   atraso,
+  venceu,
+  aoSaber,
   esperando,
   escondida,
   resultado,
@@ -126,6 +159,9 @@ export function GradeApagar({
   filtros: { dia: string; momento: string };
   // a lista é a de antes, porque o site não respondeu
   atraso: Atraso | null;
+  // o login do admin venceu, pela última resposta; sem nenhuma, vale o que o atraso diz
+  venceu: boolean | undefined;
+  aoSaber: (venceuOLogin: boolean) => void;
   // a pessoa pediu outra lista, e ela ainda não veio
   esperando: boolean;
   // a outra aba está à vista: esta continua montada, com o que está marcado
@@ -135,7 +171,8 @@ export function GradeApagar({
   // alguma foto saiu, que se saiba
   aoApagar: (saiu: boolean) => void;
 }) {
-  const [selecao, setSelecao] = useState<Set<number>>(new Set());
+  // as chaves do que está marcado (tela-da-edicao.ts, Pedida)
+  const [selecao, setSelecao] = useState<Set<string>>(new Set());
   const [confirmando, setConfirmando] = useState(false);
   const [apagando, setApagando] = useState(false);
   // trava síncrona: dois cliques seguidos no "Apagar" do diálogo mandam um
@@ -148,9 +185,9 @@ export function GradeApagar({
   // Página, filtro ou acervo mudou: a seleção antiga não vale mais. O resultado do
   // apagar não sai aqui: o próprio apagar muda o acervo (tela-da-edicao.ts). A janela
   // aberta fecha junto: sem nada marcado, ela não teria o que apagar. Vale antes de pintar:
-  // senão a foto nova, com o número da que saiu, apareceria marcada por um ou dois quadros.
+  // senão a foto que está nas duas listas apareceria marcada na nova por um quadro.
   const desmarcar = useEffectEvent(() => {
-    setSelecao((atual) => marcadasNaListaNova(atual, resultado, itens));
+    if (!guardaAsMarcas(resultado)) setSelecao(new Set());
   });
   useLayoutEffect(() => {
     desmarcar();
@@ -160,18 +197,51 @@ export function GradeApagar({
   // Com uma lista mais nova que a do pedido, o site diz quais das fotos ainda existem. Olhar
   // a página não basta: um envio no meio tempo empurra fotos para a seguinte.
   const listaDoPedido = useRef<ItemDoAcervo[]>(null);
+  const soubeDaCausa = useEffectEvent((causa: Causa) => aoSaber(causa === "login"));
   useEffect(() => {
     if (emDuvida === null || listaDoPedido.current === itens) return;
     return perguntarAteResponder(
       enderecoDaAcao,
-      pedidoDe("restam", emDuvida),
+      { intent: "restam", chaves: emDuvida.map((p) => p.chave) },
       ({ restam }) => {
         if (!Array.isArray(restam)) return;
         setSelecao((atual) => continuaMarcado(atual, emDuvida, restam));
         aoAcontecer({ tipo: "conferiu", restam });
       },
+      (causa) => soubeDaCausa(causa),
     );
   }, [emDuvida, itens, enderecoDaAcao, aoAcontecer]);
+
+  // O login venceu no "Apagar": a frase sai sozinha quando a pessoa entra de novo, e o que
+  // estava marcado continua.
+  const venceuNoApagar = resultado?.tipo === "problema" && resultado.login === true;
+  useEffect(() => {
+    if (!venceuNoApagar) return;
+    return esperarOSite(enderecoDaAcao, () => aoAcontecer({ tipo: "entrou" }));
+  }, [venceuNoApagar, enderecoDaAcao, aoAcontecer]);
+
+  // Por foto, quantas vezes a prévia foi pedida de novo. O endereço das fotos é um só.
+  const [pedidasDeNovo, setPedidasDeNovo] = useState<Record<string, number>>({});
+  const perdidas = useRef<ReturnType<typeof criarPreviasPerdidas>>(null);
+  const aoPerder = useCallback((chave: string, url: string) => {
+    perdidas.current ??= criarPreviasPerdidas(
+      (respondeu) => esperarAsFotos(new URL(url, location.href).origin, respondeu),
+      (chaves) =>
+        setPedidasDeNovo((atuais) => ({
+          ...atuais,
+          ...Object.fromEntries(chaves.map((c) => [c, (atuais[c] ?? 0) + 1])),
+        })),
+    );
+    perdidas.current.perdeu(chave);
+  }, []);
+  useEffect(() => {
+    const caiu = () => perdidas.current?.caiuAInternet();
+    window.addEventListener("offline", caiu);
+    return () => {
+      window.removeEventListener("offline", caiu);
+      perdidas.current?.largar();
+    };
+  }, []);
 
   const grade = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -190,7 +260,7 @@ export function GradeApagar({
     }
   }, [atraso, dia, momento]);
 
-  const selecionados = itens.filter((i) => selecao.has(i.id));
+  const selecionados = itens.filter((i) => selecao.has(i.chave));
   const videos = selecionados.filter((i) => i.tipo === "video").length;
   const fotos = selecionados.length - videos;
   const emAlbuns = selecionados.filter((i) => i.emAlbum).length;
@@ -198,7 +268,11 @@ export function GradeApagar({
     dias.find((d) => d.data === data)?.rotulo ?? data;
   const temFiltro = filtros.dia !== "" || filtros.momento !== "";
   const mostra = telaDaEdicao(naEdicao, total, temFiltro, Boolean(atraso?.falta));
-  const oProblema = problemaDaEdicao(resultado, atraso, esperando);
+  const oProblema = problemaDaEdicao(resultado, atraso, esperando, venceu);
+  const nenhuma = selecionados.length === 0;
+  useEffect(() => {
+    if (nenhuma) aoAcontecer({ tipo: "desmarcou-todas" });
+  }, [nenhuma, aoAcontecer]);
   const frase = fraseDaFaixa(fotos, videos, resultado);
   const barra = barraDaEdicao(
     mostra.grade,
@@ -207,8 +281,8 @@ export function GradeApagar({
   );
 
   const alternar = useCallback(
-    (id: number) => {
-      setSelecao((atual) => marcarNoLote(atual, [], null, id, false));
+    (chave: string) => {
+      setSelecao((atual) => marcarNoLote(atual, [], null, chave, false));
       aoAcontecer({ tipo: "marcou" });
     },
     [aoAcontecer],
@@ -223,13 +297,20 @@ export function GradeApagar({
     // nulo quando o site não respondeu, ou quando a resposta não é a dele
     const resposta: RespostaDoApagar | null = await pedirAoSite(
       enderecoDaAcao,
-      pedidoDe("apagar", selecionados),
-    ).catch(() => null);
+      {
+        intent: "apagar",
+        ids: selecionados.map((f) => f.id),
+        chaves: Object.fromEntries(selecionados.map((f) => [f.id, f.chave])),
+      },
+    ).catch((erro) => (erro instanceof LoginVencido ? { login: true } : null));
+    aoSaber(resposta?.login === true);
     aoAcontecer({ tipo: "apagou", resposta, pedidas: selecionados });
-    // o que estava marcado já saiu, ou a grade vai ser lida de novo de qualquer jeito
-    if (resposta !== null) setSelecao(new Set());
     emPedido.current = false;
     setApagando(false);
+    // nada mudou: nem o que está marcado, nem a lista
+    if (resposta?.login) return;
+    // o que estava marcado já saiu, ou a grade vai ser lida de novo de qualquer jeito
+    if (resposta !== null) setSelecao(new Set());
     aoApagar(Boolean(resposta?.apagadas));
   }
 
@@ -238,7 +319,7 @@ export function GradeApagar({
       type="button"
       disabled={esperando}
       onClick={() => {
-        setSelecao(new Set(itens.map((i) => i.id)));
+        setSelecao(new Set(itens.map((i) => i.chave)));
         aoAcontecer({ tipo: "marcou" });
       }}
       className="leve"
@@ -249,7 +330,7 @@ export function GradeApagar({
   const limpar = (
     <button
       type="button"
-      disabled={selecionados.length === 0}
+      disabled={nenhuma}
       onClick={() => {
         setSelecao(new Set());
         aoAcontecer({ tipo: "marcou" });
@@ -262,7 +343,7 @@ export function GradeApagar({
   const botaoApagar = (
     <button
       type="button"
-      disabled={selecionados.length === 0 || apagando || esperando}
+      disabled={nenhuma || apagando || esperando}
       onClick={() => setConfirmando(true)}
       className="botao"
     >
@@ -272,7 +353,12 @@ export function GradeApagar({
   );
   const problema = oProblema && (
     <div role="status" className="problema-da-edicao">
-      <Problema titulo={oProblema.texto} arquivos={oProblema.sobraram} />
+      <Problema
+        titulo={oProblema.texto}
+        arquivos={oProblema.sobraram}
+        // esta mesma lista, com o filtro e a página
+        entrar={oProblema.login ? enderecoDaAba(params, "edicao") : null}
+      />
     </div>
   );
 
@@ -363,10 +449,12 @@ export function GradeApagar({
           >
             {itens.map((item) => (
               <CartaoDaEdicao
-                key={item.id}
+                key={item.chave}
                 item={item}
-                marcado={selecao.has(item.id)}
+                marcado={selecao.has(item.chave)}
+                pedidaDeNovo={pedidasDeNovo[item.chave] ?? 0}
                 aoAlternar={alternar}
+                aoPerder={aoPerder}
               />
             ))}
           </ul>

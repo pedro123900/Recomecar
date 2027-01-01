@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { clientLoader, shouldRevalidate } from "./upload";
 
 // A rota só repassa os endereços à conta de app/lib/abas-do-upload.ts: aqui se prova a
@@ -34,4 +34,17 @@ test("sem resposta do site, a tela fica com a última lista, também com a que v
   await expect(lerNaTela(semRede)).resolves.toMatchObject({ ...LIDA, atraso: { falta: null } });
   // a que a pessoa largou no meio, para pedir outra, não é o site que ficou sem responder
   await expect(lerNaTela(semRede, AbortSignal.abort())).rejects.toThrow("Failed to fetch");
+});
+
+test("sem resposta do site, a tela pergunta se foi o login, no endereço das ações desta edição", async () => {
+  const buscar = vi.fn(async () => new Response(null, { status: 401 }));
+  vi.stubGlobal("fetch", buscar);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  await lerNaTela(async () => ({ acervo: [] }));
+  const semRede = () => Promise.reject(new TypeError("Failed to fetch"));
+  await expect(lerNaTela(semRede)).resolves.toMatchObject({ atraso: { login: true } });
+  expect(buscar).toHaveBeenCalledExactlyOnceWith(
+    "/admin/retiros/99-teste/upload/acao",
+    expect.anything(),
+  );
 });
