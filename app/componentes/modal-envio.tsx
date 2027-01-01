@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Dialogo } from "~/componentes/dialogo";
 import { IconeCaretRight, IconeWarningCircle } from "~/componentes/icones";
+import { LinkDoLogin } from "~/componentes/link-do-login";
 import { Mascote } from "~/componentes/mascote";
 import { levarOFoco } from "~/lib/foco";
 import { cortarNome, juntar } from "~/lib/na-tela";
@@ -12,6 +13,7 @@ import {
   linhasDaJanela,
   motivoNaLista,
   nomeDaAba,
+  SO_NO_FIM,
   textoDaPausa,
   textoDosQueFicaram,
   TITULO_DA_PAUSA,
@@ -50,9 +52,9 @@ function LinhaDaVez({ emCurso }: { emCurso: ArquivoEmCurso[] }) {
   );
 }
 
-// Os botões saem da tela com a pausa. Quem estava num deles pelo teclado recomeçaria do alto
-// da página, e por isso quem usa é avisado antes de eles saírem.
-function BotoesDaPausa({
+// Na pausa, ou para quem já tentou sair. Eles saem da tela no meio do envio, e quem estava num
+// deles pelo teclado recomeçaria do alto da página: quem usa é avisado antes.
+function BotoesDoMeio({
   entrar,
   aoParar,
   aoSairComOFoco,
@@ -75,9 +77,11 @@ function BotoesDaPausa({
         Parar o envio
       </button>
       {entrar !== null && (
-        <a href={entrar} target="_blank" className="botao botao-cheio">
-          Abrir o login
-        </a>
+        <LinkDoLogin
+          para={entrar}
+          className="botao botao-cheio"
+          aoSairComOFoco={aoSairComOFoco}
+        />
       )}
     </div>
   );
@@ -88,6 +92,7 @@ export function ModalEnvio({
   linhas,
   entrar,
   aoParar,
+  aoTentarSair,
   aoFechar,
 }: {
   envio: EstadoDoEnvio;
@@ -96,9 +101,11 @@ export function ModalEnvio({
   // o endereço que pede o login do admin
   entrar: string;
   aoParar: () => void;
+  // com o Esc; o Voltar quem ouve é a página
+  aoTentarSair: () => void;
   aoFechar: () => void;
 }) {
-  const { pausa } = envio;
+  const { pausa, tentativasDeSair } = envio;
   const terminou = envio.fim !== null;
   const parou = envio.ficaram > 0;
   const titulo =
@@ -115,6 +122,13 @@ export function ModalEnvio({
   useEffect(() => {
     if (terminou && fechar.current) levarOFoco(fechar.current);
   }, [terminou]);
+
+  // Em tela baixa a janela rola por dentro, e a resposta ficaria fora da vista.
+  useEffect(() => {
+    if (tentativasDeSair === 0) return;
+    const janela = barra.current?.closest("dialog");
+    janela?.scrollTo(0, janela.scrollHeight);
+  }, [tentativasDeSair]);
 
   const levarAoTitulo = useCallback(() => {
     const alvo = barra.current?.closest("dialog")?.querySelector("h2");
@@ -141,6 +155,7 @@ export function ModalEnvio({
     <Dialogo
       aberto
       travado={!terminou}
+      aoTentarFechar={aoTentarSair}
       aoFechar={aoFechar}
       titulo={juntar(titulo)}
       // o mascote precisa de barra para andar: sem largura, o <progress> fica
@@ -220,10 +235,13 @@ export function ModalEnvio({
         </div>
       ) : (
         <>
+          <div role="status">
+            {tentativasDeSair > 0 && <p className="janela-saida">{SO_NO_FIM}</p>}
+          </div>
           <p className="janela-aviso">{AVISO_FECHAR_ABA}</p>
-          {pausa !== null && (
-            <BotoesDaPausa
-              entrar={pausa.causa === "login" ? entrar : null}
+          {(pausa !== null || tentativasDeSair > 0) && (
+            <BotoesDoMeio
+              entrar={pausa?.causa === "login" ? entrar : null}
               aoParar={aoParar}
               aoSairComOFoco={levarAoTitulo}
             />

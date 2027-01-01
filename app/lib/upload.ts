@@ -808,11 +808,12 @@ export function textoDaPausa({ causa, desde }: Pausa): { causa: string; depois: 
       };
 }
 
-// No lugar da contagem, quando a pessoa parou o envio. O recarregar está na frase porque é
-// a reação comum à internet que cai, e ele esvazia o lote sem o navegador perguntar nada.
+// No lugar da contagem, quando a pessoa parou o envio. Sair da página, pelo Voltar, pelo link
+// "Retiros" ou fechando a aba, e recarregar, que é a reação comum à internet que cai,
+// esvaziam o lote sem o navegador perguntar nada.
 export function textoDosQueFicaram(n: number): string {
   const quem = n === 1 ? "Ele continua" : `Os ${milhar(n)} continuam`;
-  return `${quem} no lote até esta aba ser fechada ou recarregada.`;
+  return `${quem} no lote até você sair desta página ou recarregar.`;
 }
 
 // Num envio parado, "Não enviados" valeria também para os que nem tentaram.
@@ -838,6 +839,10 @@ export function motivoNaLista(texto: string): string {
 // Fechar a aba no meio do envio perde o resto do lote: o navegador já pergunta
 // (beforeunload), e o modal diz o fato antes de a pessoa tentar.
 export const AVISO_FECHAR_ABA = "Fechar esta aba interrompe o envio.";
+
+// A resposta a quem usa o Voltar ou o Esc no meio do envio. Sem ela, o gesto pareceria
+// quebrado, e a pessoa fecharia a aba, que é o que interrompe o envio.
+export const SO_NO_FIM = "Só dá para sair quando o envio terminar.";
 
 // O estado do lote enquanto o modal está aberto. Mora aqui, e não no
 // componente, porque as transições são conta pura: a tela só guarda e mostra.
@@ -877,6 +882,8 @@ export interface EstadoDoEnvio {
   parada: { valor: number; terminados: number } | null;
   // A pessoa parou o envio: quantos não foram, com os que já tinham falhado.
   ficaram: number;
+  // quantas vezes a pessoa tentou sair da página com o envio no meio
+  tentativasDeSair: number;
   // a frase de fim do lote; enquanto é nula, o envio anda e o modal não fecha
   fim: string | null;
 }
@@ -892,8 +899,15 @@ export function comecarEnvio(arquivos: { size: number }[]): EstadoDoEnvio {
     pausa: null,
     parada: null,
     ficaram: 0,
+    tentativasDeSair: 0,
     fim: null,
   };
+}
+
+// Com o envio terminado, ou parado, sair é livre, e não há o que responder.
+export function tentarSair(estado: EstadoDoEnvio): EstadoDoEnvio {
+  if (estado.fim !== null) return estado;
+  return { ...estado, tentativasDeSair: estado.tentativasDeSair + 1 };
 }
 
 export function andarArquivo(

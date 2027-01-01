@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   Link,
   useLocation,
@@ -21,6 +29,7 @@ import {
   esperandoALista,
   queryDaTela,
   type AbaDoUpload,
+  type Atraso,
   type Novidade,
 } from "~/lib/abas-do-upload";
 import {
@@ -29,7 +38,7 @@ import {
   legendaAcervo,
   type LinhaAcervo,
 } from "~/lib/acervo-admin.server";
-import { esperarOSite } from "~/lib/conexao.client";
+import { esperarOSite, venceuOLogin } from "~/lib/conexao.client";
 import { contextoCloudflare } from "~/lib/contexto";
 import { faixasDosDias } from "~/lib/faixas";
 import { milhar } from "~/lib/formato";
@@ -144,7 +153,9 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 
 // Mora aqui fora porque o clientLoader e o shouldRevalidate também moram.
 const leituraDoAcervo =
-  criarLeituraDoAcervo<Awaited<ReturnType<Route.ClientLoaderArgs["serverLoader"]>>>();
+  criarLeituraDoAcervo<Awaited<ReturnType<Route.ClientLoaderArgs["serverLoader"]>>>(
+    venceuOLogin,
+  );
 
 // Sem resposta do site, a tela fica com a última lista. O hydrate guarda também a que veio
 // com a página.
@@ -186,9 +197,18 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
   // a lista de antes se atualiza sozinha quando o site volta
   const atraso = "atraso" in loaderData ? loaderData.atraso : null;
   const lerDeNovo = useEffectEvent(() => recarregar(null));
+  // A causa vem com o atraso e pode mudar na espera: a internet volta com o login já vencido.
+  // Na dúvida do "Apagar", com a lista em dia, quem sabe dela é a grade. Vale a última resposta.
+  const [soube, setSoube] = useState<{ atraso: Atraso | null; login: boolean } | null>(null);
+  const aoSaber = useCallback((login: boolean) => setSoube({ atraso, login }), [atraso]);
   useEffect(() => {
-    if (atraso) return esperarOSite(acao, () => lerDeNovo());
-  }, [atraso, acao]);
+    if (!atraso) return;
+    return esperarOSite(
+      acao,
+      () => lerDeNovo(),
+      (causa) => aoSaber(causa === "login"),
+    );
+  }, [atraso, acao, aoSaber]);
 
   // Trocar de aba leva ao alto na hora. O roteador só rola quando a navegação termina,
   // e com uma leitura no meio a pessoa já estaria descendo pelos cartões.
@@ -237,6 +257,8 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
           momentos={momentos}
           filtros={filtros}
           atraso={atraso}
+          venceu={soube?.atraso === atraso ? soube.login : undefined}
+          aoSaber={aoSaber}
           esperando={esperandoALista(agora, indoPara)}
           escondida={aba !== "edicao"}
           resultado={resultado}

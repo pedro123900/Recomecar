@@ -464,6 +464,31 @@ describe("continuar de onde parou", () => {
     expect(chamadas).toEqual(["descartar bilhete-1"]);
   });
 
+  test("dado o lugar trocado depois de um gravar sem resposta, então a tela só pergunta se ele entrou: o que subiu fica, porque o registro pode chegar atrasado", async () => {
+    const { responde, sobe, enviar, falhar, rede } = montar();
+    const pedir = vi.spyOn(rede, "pedir");
+    const perguntas = () =>
+      pedir.mock.calls.map(([corpo]) => corpo).filter((c) => (c as { intent: string }).intent === "descartar");
+    const semRegistro = arquivo("IMG_1.JPG", { escolha: { dia: "dia-1" } });
+    responde.set("gravar", semResposta);
+    await falhar(semRegistro);
+    responde.delete("gravar");
+    await enviar({ ...semRegistro, escolha: { momentoId: 14 } });
+    expect(perguntas()).toEqual([
+      { intent: "descartar", bilhete: "bilhete-1", soPerguntar: true },
+    ]);
+    // o que nem chegou a pedir o registro sai do bucket, como antes
+    pedir.mockClear();
+    const semGravar = arquivo("IMG_2.JPG", { escolha: { dia: "dia-1" } });
+    sobe.set("original", null);
+    await falhar(semGravar);
+    sobe.clear();
+    await enviar({ ...semGravar, escolha: { momentoId: 14 } });
+    expect(perguntas()).toEqual([
+      { intent: "descartar", bilhete: "bilhete-3", soPerguntar: false },
+    ]);
+  });
+
   test("dado o lugar trocado depois de um gravar sem resposta, então a dúvida era do bilhete antigo: se o novo desiste, o que subiu é apagado", async () => {
     const { chamadas, responde, sobe, falhar, desistir } = montar();
     const item = arquivo("IMG_1.JPG", { escolha: { dia: "dia-1" } });

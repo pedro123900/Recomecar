@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { tirarOAnelDoMouse } from "~/lib/foco";
+import { levarOFoco, tirarOAnelDoMouse } from "~/lib/foco";
 
 // Modal sobre o <dialog> nativo: showModal() prende o foco dentro dele, e o
 // Esc fecha (o navegador dispara "close", que cai em aoFechar). O foco inicial
@@ -9,6 +9,7 @@ export function Dialogo({
   aoFechar,
   titulo,
   travado = false,
+  aoTentarFechar,
   largura,
   children,
 }: {
@@ -23,9 +24,14 @@ export function Dialogo({
   // O modal que não pode ser fechado enquanto algo acontece (o envio de um
   // lote). O Esc não fecha, e clique fora o <dialog> já ignora por padrão.
   travado?: boolean;
+  // A pessoa tentou fechar o que está travado, com o Esc ou, no Chrome do Android, com o gesto
+  // de voltar, que chega aqui como um Esc.
+  aoTentarFechar?: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // onde a pessoa está, para devolver ao modal que volta
+  const comOFoco = useRef<HTMLElement>(null);
   const idTitulo = useId();
 
   useEffect(() => {
@@ -41,8 +47,13 @@ export function Dialogo({
   return (
     <dialog
       ref={ref}
+      onFocus={(e) => {
+        comOFoco.current = e.target;
+      }}
       onCancel={(e) => {
-        if (travado) e.preventDefault();
+        if (!travado) return;
+        e.preventDefault();
+        aoTentarFechar?.();
       }}
       onClose={() => {
         // Travado, o fechar nunca chega a quem usa: o modal volta. O
@@ -54,7 +65,13 @@ export function Dialogo({
           // "aberto" falso quem fecha é o efeito acima, e reabrir aqui faria
           // os dois brigarem; fora do documento, showModal() lança.
           const d = ref.current;
-          if (aberto && d?.isConnected && !d.open) d.showModal();
+          if (aberto && d?.isConnected && !d.open) {
+            // o showModal() leva o foco para o primeiro controle
+            const onde = comOFoco.current;
+            d.showModal();
+            if (onde?.isConnected) levarOFoco(onde, { preventScroll: true });
+            aoTentarFechar?.();
+          }
           return;
         }
         aoFechar();

@@ -15,6 +15,17 @@ const AO_SITE = {
 
 const PRAZO_DA_CONFERENCIA_MS = 15_000;
 
+// O login do admin venceu: quem respondeu foi a Cloudflare, e o pedido nem chegou ao site.
+// Para a fila é uma falta de resposta como as outras, e quem diz a causa é a conferência.
+export class LoginVencido extends SemResposta {
+  constructor() {
+    super({ tipo: "servidor" });
+  }
+}
+
+const pedeLogin = (resposta: Response) =>
+  resposta.type === "opaqueredirect" || resposta.status === 401;
+
 // Um pedido às ações do upload, uma vez só: quem repete é a fila. Resposta é o JSON do site, e
 // a recusa dele diz sempre o `erro`. A página de erro do servidor, a da Cloudflare e a do login
 // contam como nenhuma, também quando vêm em JSON.
@@ -31,14 +42,15 @@ export async function pedirAoSite(
       body: JSON.stringify(corpo),
       signal: sinal,
     });
+    if (pedeLogin(resposta)) throw new LoginVencido();
     const dados = await resposta.json<Record<string, unknown>>();
     if (!resposta.ok && typeof dados.erro !== "string") throw new Error("não é do site");
     return dados;
   }
   try {
     return await comPrazo(pedir());
-  } catch {
-    throw new SemResposta({ tipo: "servidor" });
+  } catch (erro) {
+    throw erro instanceof LoginVencido ? erro : new SemResposta({ tipo: "servidor" });
   }
 }
 
@@ -97,49 +109,129 @@ export async function conferirConexao(
   });
 }
 
+// Quem tem uma frase para mostrar não espera mais que isto para saber se foi o login.
+const PRAZO_DO_LOGIN_MS = 3_000;
+
+// A leitura da lista é do roteador, e nela o login vencido falha igual a uma internet que
+// caiu. Só perguntando se sabe.
+export async function venceuOLogin(site: string): Promise<boolean> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const cansou = new Promise<false>((dizer) => {
+    relogio = setTimeout(() => dizer(false), PRAZO_DO_LOGIN_MS);
+  });
+  const venceu = conferirConexao(site, null).then((causa) => causa === "login");
+  return Promise.race([venceu, cansou]).finally(() => clearTimeout(relogio));
+}
+
 const ENTRE_PERGUNTAS_MS = 5_000;
 
-// Avisa uma vez, quando o site responder. Devolve o jeito de parar de esperar.
-export function esperarOSite(site: string, voltou: () => void): () => void {
-  let esperando = true;
-  let perguntando = false;
+// Pergunta de 5 em 5 segundos, e na hora em que o navegador avisa que a internet voltou ou a
+// pessoa volta para esta aba: ela pode ter acabado de entrar de novo na outra. Essa sai também
+// com outra ainda no ar, e só a última vale: a de antes pode responder pelo login que já não
+// está vencido. Para quando `basta` diz que sim. Devolve o jeito de parar antes, e o de
+// perguntar já.
+function insistir<R>(pergunta: () => Promise<R>, basta: (resposta: R) => boolean) {
+  let ultima = 0;
+  let noAr = false;
   const perguntar = async () => {
-    if (perguntando) return;
-    perguntando = true;
-    const causa = await conferirConexao(site, null);
-    perguntando = false;
-    if (!esperando || causa !== null) return;
-    parar();
-    voltou();
+    const esta = ++ultima;
+    noAr = true;
+    const resposta = await pergunta();
+    if (esta !== ultima) return;
+    noAr = false;
+    if (basta(resposta)) parar();
   };
-  const relogio = setInterval(perguntar, ENTRE_PERGUNTAS_MS);
+  const seVoltou = () => {
+    if (!document.hidden) void perguntar();
+  };
+  const relogio = setInterval(() => {
+    if (!noAr) void perguntar();
+  }, ENTRE_PERGUNTAS_MS);
   addEventListener("online", perguntar);
+  addEventListener("visibilitychange", seVoltou);
   function parar() {
-    esperando = false;
+    // a que ainda está no ar não conta mais
+    ultima++;
     clearInterval(relogio);
     removeEventListener("online", perguntar);
+    removeEventListener("visibilitychange", seVoltou);
   }
+  return { parar, perguntar };
+}
+
+// Avisa uma vez, quando o site responder. A cada pergunta sem sucesso, `aindaNao` ouve a causa:
+// a internet pode voltar com o login já vencido. Devolve o jeito de parar de esperar.
+export function esperarOSite(
+  site: string,
+  voltou: () => void,
+  aindaNao?: (causa: Causa) => void,
+): () => void {
+  return insistir(
+    () => conferirConexao(site, null),
+    (causa) => {
+      if (causa === null) voltou();
+      else aindaNao?.(causa);
+      return causa === null;
+    },
+  ).parar;
+}
+
+// Avisa uma vez, quando o endereço das fotos responder, e diz se houve queda: alguma pergunta
+// ficou sem resposta, ou a de antes ainda não voltou quando a seguinte já respondeu. A primeira
+// é já. Qualquer resposta serve, também a recusa.
+export function esperarAsFotos(
+  origem: string,
+  respondeu: (houveQueda: boolean) => void,
+): () => void {
+  let semResposta = 0;
+  const { parar, perguntar } = insistir(
+    async () => {
+      semResposta++;
+      const resposta = await alcancar(origem, {
+        method: "HEAD",
+        mode: "no-cors",
+        cache: "no-store",
+      });
+      if (resposta !== null) semResposta--;
+      return resposta;
+    },
+    (resposta) => {
+      if (resposta !== null) respondeu(semResposta > 0);
+      return resposta !== null;
+    },
+  );
+  void perguntar();
   return parar;
 }
 
-// Uma pergunta às ações do upload que não pode ficar sem resposta: a cada falha, espera o
-// site voltar e pergunta de novo. Devolve o jeito de desistir.
+// Uma pergunta às ações do upload que não pode ficar sem resposta: depois de uma falha, confere
+// se o site voltou e pergunta de novo. `aindaNao` ouve a causa de cada uma. Devolve o jeito de
+// desistir.
 export function perguntarAteResponder(
   endereco: string,
   corpo: unknown,
   respondeu: (resposta: Record<string, unknown>) => void,
+  aindaNao?: (causa: Causa) => void,
 ): () => void {
-  let desistiu = false;
-  let pararDeEsperar = () => {};
-  const perguntar = async () => {
-    const resposta = await pedirAoSite(endereco, corpo).catch(() => null);
-    if (desistiu) return;
-    if (resposta !== null) respondeu(resposta);
-    else pararDeEsperar = esperarOSite(endereco, perguntar);
-  };
+  let falhou = false;
+  const { parar, perguntar } = insistir(
+    async (): Promise<Record<string, unknown> | Causa> => {
+      const causa = falhou ? await conferirConexao(endereco, null) : null;
+      if (causa !== null) return causa;
+      return pedirAoSite(endereco, corpo).catch((erro): Causa => {
+        falhou = true;
+        return erro instanceof LoginVencido ? "login" : "site";
+      });
+    },
+    (resposta) => {
+      if (typeof resposta === "string") {
+        aindaNao?.(resposta);
+        return false;
+      }
+      respondeu(resposta);
+      return true;
+    },
+  );
   void perguntar();
-  return () => {
-    desistiu = true;
-    pararDeEsperar();
-  };
+  return parar;
 }
