@@ -949,6 +949,196 @@ body {
     line-height: 26px;
   }
 
+  /* ---------- página Retiros ----------
+     O título e um card para cada edição no ar, sobre o azul. O card tem sempre a proporção da
+     arte, que o cobre inteiro, e o nome é texto por cima dela.
+     --card é a largura do card contada pela janela, e a letra do nome sai dela: as unidades
+     de container não existem no iOS 15. */
+  .retiros-titulo {
+    padding: 34px 24px 26px;
+    font-size: 54px;
+    font-weight: 800;
+    line-height: 58px;
+    text-align: center;
+  }
+
+  .retiros-nenhum {
+    padding: 0 24px 40px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 26px;
+    text-align: center;
+  }
+
+  /* No celular, uma fileira só, que se passa com o dedo: cada card para no meio da tela, com um
+     pedaço dos vizinhos à vista. Deitado, quem limita o card é a altura, para ele caber inteiro,
+     e a fileira começa perto da borda. Os 6px de cima são do anel do teclado, que a caixa
+     cortaria. Sem o scroll-padding, o Chrome acha que o pedaço à vista já basta, e o card que
+     recebe o foco do teclado não vem para a tela.
+     O respiro do fim é o ::after: o Safari 15 ignora o padding da direita de uma fileira que
+     passa para o lado, e o último card não chegaria ao meio. Ele já vem depois da folga de 16px. E
+     o 100% dele é o espaço de dentro da fileira, sem o --lado da esquerda. */
+  .cards {
+    --card: min(78vw, 342px, 62vh);
+    --lado: min((100% - var(--card)) / 2, 48px);
+    display: flex;
+    gap: 16px;
+    margin: -6px 0 28px;
+    padding: 6px 0 12px var(--lado);
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--lado);
+    scroll-snap-type: x mandatory;
+    scrollbar-color: var(--letra) transparent;
+    scrollbar-width: thin; /* numa janela estreita, o mouse precisa dela */
+  }
+
+  .cards::after {
+    content: "";
+    flex: none;
+    width: calc(min(100% - var(--card), 48px) - 16px);
+  }
+
+  .cards > li {
+    flex: none;
+    width: var(--card);
+    scroll-snap-align: center;
+  }
+
+  @media (hover: none) {
+    .cards {
+      scrollbar-width: none;
+    }
+
+    .cards::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  /* --cor e --altura vêm de cada edição; sem cor, o card é o azul da página */
+  .card {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    aspect-ratio: 1080 / 1412;
+    border-radius: 16px;
+    background: var(--cor, var(--fundo));
+    text-decoration: none;
+  }
+
+  /* a arte de outra proporção entra inteira, encostada no pé do card */
+  .card img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom;
+  }
+
+  /* a arte entra de uma vez, no instante em que o nome fica branco: enquanto ele é azul, ela
+     espera, mesmo que já tenha vindo do cache. A que falhou some, senão o navegador desenharia o
+     ícone de imagem quebrada */
+  .card[data-letra="azul"] img,
+  .card[data-chegada="esperando"] img,
+  .card[data-chegada="falhou"] img {
+    opacity: 0;
+  }
+
+  .card-sem-cor::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1.5px solid var(--letra);
+    border-radius: inherit;
+  }
+
+  /* perto de 0 e de 100, para onde o nome ainda cabe inteiro, com o sublinhado do mouse */
+  .card-nome {
+    position: absolute;
+    inset-inline: 0;
+    top: clamp(0.5em, var(--altura), 100% - 0.6em);
+    font-size: calc(var(--card) * 0.132);
+    font-weight: 800;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+
+  .card[data-letra="azul"] {
+    color: var(--azul);
+  }
+
+  /* 2px, e afastado: o de 1px a 4 cortaria a cedilha */
+  @media (hover: hover) {
+    .card:hover .card-nome {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 0.22em;
+    }
+  }
+
+  /* Do tablet em diante, todos à vista: nada passa para o lado, e quem não cabe vai para a
+     fileira de baixo. */
+  @media (min-width: 600px) and (min-height: 500px), (min-width: 1024px) {
+    .cards {
+      flex-wrap: wrap;
+      justify-content: center;
+      margin: 0;
+      overflow: visible;
+    }
+
+    .cards::after {
+      content: none;
+    }
+  }
+
+  /* Dois por linha. A largura sai do espaço que a página tem, e não da janela: onde a barra de
+     rolagem ocupa lugar, 100vw é mais que isso, e o segundo card não caberia. */
+  @media (min-width: 600px) and (min-height: 500px) {
+    .cards {
+      --card: min(342px, (100vw - 68px) / 2);
+      gap: 20px;
+      padding: 0 24px 40px;
+    }
+
+    .cards > li {
+      width: min(342px, (100% - 20px) / 2);
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .retiros-titulo {
+      padding-block: 44px;
+      font-size: 76px;
+      line-height: 76px;
+    }
+
+    .cards {
+      --card: min(390px, 20.3vw);
+      --folga: min(49px, 2.56vw);
+      --por-fileira: 4;
+      max-width: calc(var(--por-fileira) * (var(--card) + var(--folga)));
+      margin-inline: auto;
+      gap: var(--folga);
+      padding: 0 0 64px;
+    }
+
+    .cards > li {
+      width: var(--card);
+    }
+
+    /* com 5, 9 ou 13, a última fileira teria um card sozinho */
+    .cards:has(> li:nth-child(4n + 5):last-child) {
+      --por-fileira: 3;
+    }
+
+    .card {
+      border-radius: min(17px, 0.88vw);
+    }
+  }
+
   /* ---------- linha do tempo ----------
      Cada turno é uma faixa de borda a borda na cor da hora (--cor). As abas dos dias ficam
      presas no alto, e a ligada tem a cor da faixa que está logo embaixo dela. No celular, o
