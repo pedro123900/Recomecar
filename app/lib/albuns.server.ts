@@ -149,17 +149,35 @@ export async function carregarAlbumAdmin(
   return { retiro, album };
 }
 
-// O que o admin confere antes de gravar (lerEGravar): os álbuns da edição, porque o nome não se
-// repete, e a ordem das fotos de um álbum, porque mover uma regrava a posição de todas.
+// O que o admin confere antes de gravar (lerEGravar): os álbuns da edição, com quantas fotos cada um
+// tem, e, na curadoria, o álbum com a ordem das fotos dele.
+export interface AlbumLido extends AlbumAdmin {
+  // foto e vídeo
+  total: number;
+  videos: number;
+}
 export const leituraDosAlbuns = (retiroId: number): Leitura => ({
-  sql: `SELECT json_group_array(json_object('id', id, 'nome', nome))
-          FROM (SELECT id, nome FROM albuns WHERE retiro_id = ?1 ORDER BY id)`,
+  sql: `SELECT json_group_array(json_object('id', id, 'nome', nome, 'grupo', grupo, 'cor', cor,
+      'ordem', ordem, 'exclusivo', exclusivo,
+      'total', (SELECT COUNT(*) FROM album_fotos WHERE album_id = a.id),
+      'videos', (SELECT COUNT(*) FROM album_fotos JOIN fotos f ON f.id = foto_id
+                  WHERE album_id = a.id AND f.tipo = 'video')))
+     FROM (SELECT * FROM albuns WHERE retiro_id = ?1 ORDER BY id) a`,
   valores: [retiroId],
 });
-export const leituraDaOrdem = (albumId: number): Leitura => ({
-  sql: `SELECT json_group_array(foto_id)
-          FROM (SELECT foto_id FROM album_fotos WHERE album_id = ?1 ORDER BY ordem, foto_id)`,
-  valores: [albumId],
+
+export interface AlbumNaCuradoria extends Pick<AlbumAdmin, "nome" | "exclusivo"> {
+  // o número e a chave do arquivo de cada foto
+  ordem: [id: number, chave: string][];
+}
+// nula quando o álbum não existe
+export const leituraDoAlbum = (albumId: number, retiroId: number): Leitura => ({
+  sql: `SELECT COALESCE((SELECT json_object('nome', nome, 'exclusivo', exclusivo, 'ordem',
+      json((SELECT json_group_array(json_array(foto_id, arquivo_r2))
+         FROM (SELECT foto_id, arquivo_r2 FROM album_fotos JOIN fotos f ON f.id = foto_id
+                WHERE album_id = ?1 ORDER BY album_fotos.ordem, foto_id))))
+     FROM albuns WHERE id = ?1 AND retiro_id = ?2), 'null')`,
+  valores: [albumId, retiroId],
 });
 
 // O álbum "Instagramáveis" para o sorteio da página do retiro, na ordem da curadoria: só o que

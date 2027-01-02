@@ -4,13 +4,18 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { marcaDoAlbum } from "~/lib/albuns";
 import { bancoDoRetiro, comoD1 } from "~/lib/banco-de-teste";
+import type { Valores } from "~/lib/campos";
 import { assinaturaDaExclusao, assinaturaDaOrdem, type MomentoGravado } from "~/lib/corrente";
+import { camposDaEdicao, marcaDaEdicao } from "~/lib/edicoes";
+import { lerEdicoes } from "~/lib/edicoes.server";
+import { marcaDoEvento } from "~/lib/eventos";
 import { fotosDoFiltro } from "~/lib/lista-do-acervo";
 import { SQL_FAZER_LISTA, carregarAcervo } from "~/lib/lista-do-acervo.server";
 import { exclusaoNoDia } from "~/lib/plano-do-dia";
 import { montarPrevia } from "~/lib/relogio.server";
-import { DOMINGO, PRE, SABADO, SEXTA, momento } from "~/lib/retiro-de-teste";
+import { DOMINGO, SABADO, momento } from "~/lib/retiro-de-teste";
 import { aplicarRetag } from "~/lib/retag.server";
 import * as albuns from "./albuns";
 import * as acao from "./albuns-acao";
@@ -70,8 +75,21 @@ const enviar = (rota: { action: (args: never) => unknown }, campos: [string, str
   for (const [campo, valor] of campos) body.append(campo, valor);
   return chamar(rota, body);
 };
-const naCuradoria = (intent: string, ids: number[]) =>
-  enviar(acao, [["intent", intent], ...ids.map((id): [string, string] => ["foto", String(id)])]);
+// a tela manda de cada foto o número e a chave, e do álbum, o que ela mostra dele
+const naCuradoria = (intent: string, ids: number[], mais: [string, string][] = []) => {
+  const { nome, exclusivo } = db.prepare("SELECT nome, exclusivo FROM albuns WHERE id = 1").get()!;
+  const fotos = ids.map((id) => JSON.stringify([id, `_teste/97-teste/originais/${id}.jpg`]));
+  return enviar(acao, [
+    ["intent", intent], ["era_nome", String(nome)], ["era_exclusivo", String(exclusivo)],
+    ...fotos.map((foto): [string, string] => ["foto", foto]), ...mais,
+  ]);
+};
+// um formulário de editar que a pessoa abriu agora: o que está no banco e, por cima, o que ela digitou
+const editar = <C extends string>(id: number, mostrava: Valores<C>, digitou: Partial<Valores<C>>) =>
+  Object.entries({
+    intent: "editar", id: String(id), ...mostrava, ...digitou,
+    ...Object.fromEntries(Object.entries(mostrava).map(([campo, valor]) => [`era_${campo}`, valor])),
+  }) as [string, string][];
 const noVinculo = () =>
   db.prepare("SELECT foto_id FROM album_fotos ORDER BY foto_id").all().map((l) => l.foto_id);
 
@@ -87,16 +105,18 @@ describe("o que a curadoria muda aparece no site na hora", () => {
   test("dado um álbum que deixa de ser exclusivo, que muda de nome ou que é excluído, então o site acompanha", async () => {
     await naCuradoria("vincular", [4]);
     expect(await noSite()).toEqual({ momentos: ["Horta 3"], albuns: ["Reservado 1"] });
-    await enviar(albuns, [["intent", "editar"], ["id", "1"], ["nome", "Reservado novo"], ["ordem", "0"]]);
+    const mostrava = { nome: "Reservado", grupo: "", cor: "", ordem: "0", exclusivo: "1" };
+    await enviar(albuns, editar(1, mostrava, { nome: "Reservado novo", exclusivo: "0" }));
     expect(await noSite()).toEqual({ momentos: ["Horta 3", "Peteca 1"], albuns: ["Reservado novo 1"] });
-    await enviar(albuns, [["intent", "excluir"], ["id", "1"]]);
+    const previa = marcaDoAlbum({ nome: "Reservado novo", exclusivo: 0, total: 1, videos: 0 });
+    await enviar(albuns, [["intent", "excluir"], ["id", "1"], ["previa", previa]]);
     expect(await noSite()).toEqual({ momentos: ["Horta 3", "Peteca 1"], albuns: [] });
   });
 
   test("dada a troca de ordem dentro do álbum, então a lista fica: ela não diz a ordem", async () => {
     await naCuradoria("vincular", [1, 2]);
     await noSite();
-    await enviar(acao, [["intent", "mover"], ["foto", "1"], ["direcao", "descer"]]);
+    await naCuradoria("mover", [1], [["direcao", "descer"]]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM listas_do_acervo").get()).toEqual({ n: 1 });
   });
 
@@ -183,27 +203,30 @@ describe("cada tela do admin que mexe no tempo do retiro", () => {
     await aplicarRetag(comoD1(db), 1);
     const eventos = async () => (await acervo()).eventos.map((e) => `${e.nome} ${e.total}`);
     expect(await eventos()).toEqual([]);
-    const enviado = (campos: [string, string][]) => expect(enviar(preparacao, campos)).resolves.toEqual({ ok: true });
-    await enviado([["intent", "adicionar"], ["nome", "Mutirão"], ["data", "2099-04-10"]]);
-    expect(await eventos()).toEqual(["Mutirão 1"]);
-    await enviado([["intent", "editar"], ["id", "1"], ["nome", "Mutirão novo"], ["data", "2099-04-10"]]);
-    expect(await eventos()).toEqual(["Mutirão novo 1"]);
-    await enviado([["intent", "excluir"], ["id", "1"]]);
+    const enviado = (campos: [string, string][]) =>
+      expect(enviar(preparacao, campos)).resolves.toMatchObject({ ok: true });
+    const mostrava = { nome: "Evento Alfa", data: "2099-04-10", horario: "" };
+    await enviado([["intent", "adicionar"], ...Object.entries(mostrava)]);
+    expect(await eventos()).toEqual(["Evento Alfa 1"]);
+    await enviado(editar(1, mostrava, { nome: "Evento Beta" }));
+    expect(await eventos()).toEqual(["Evento Beta 1"]);
+    const previa = marcaDoEvento({ nome: "Evento Beta", data: "2099-04-10" });
+    await enviado([["intent", "excluir"], ["id", "1"], ["previa", previa]]);
     expect(await eventos()).toEqual([]);
   });
 
   test("a do relógio: dada a câmera acertada em duas horas, então as fotos dela saem do momento", async () => {
     db.exec("UPDATE fotos SET aparelho_marca = 'Marca', aparelho_modelo = 'Modelo' WHERE momento_id = 1");
     expect((await noSite()).momentos).toEqual(["Horta 3", "Peteca 1"]);
-    const pedido = { data: SABADO, hora: "12:10" };
+    const pedido = { foto: "_teste/97-teste/originais/1.jpg", data: SABADO, hora: "12:10" };
     const camera = { marca: "Marca", modelo: "Modelo", serial: null };
     const previa = await montarPrevia(
-      comoD1(db), 1, { camera, acao: "foto", fotoId: 1, ...pedido, referenciaCerta: null }, new Date(),
+      comoD1(db), 1, { camera, acao: "foto", ...pedido }, new Date(),
     );
     if (!previa.ok) throw new Error(JSON.stringify(previa.recusa));
     const resposta = (await enviar(relogio, [
-      ["marca", "Marca"], ["modelo", "Modelo"], ["acao", "foto"], ["foto", "1"], ...Object.entries(pedido),
-      ["previa", previa.assinatura],
+      ["marca", "Marca"], ["modelo", "Modelo"], ["acao", "foto"], ...Object.entries(pedido),
+      ["previa", previa.assinatura], ["ate_foto", String(previa.ateFoto)],
     ])) as Response;
     expect(await resposta.json()).toMatchObject({ ok: true });
     expect((await noSite()).momentos).toEqual(["Peteca 1"]);
@@ -224,14 +247,13 @@ describe("cada tela do admin que mexe no tempo do retiro", () => {
       return [agora.dias[3].data, fotosDoFiltro(agora, { dia: "dia-3" }).length];
     };
     expect(await domingo()).toEqual([DOMINGO, 1]);
-    const edicao: [string, string][] = [
-      ["id", "1"], ["serie", "Recomeçar"], ["numero", "97"], ["titulo", "97 de teste"], ["slug", "97-teste"],
-      ["data_pre", PRE], ["data_dia1", SEXTA], ["data_dia2", SABADO], ["data_dia3", "2099-05-11"], ["publicado", "on"],
-    ];
-    await expect(enviar(retiros, [["intent", "editar"], ...edicao])).resolves.toMatchObject({ ok: true });
+    const naTela = async () => (await lerEdicoes(comoD1(db)))[0];
+    const mudada = editar(1, camposDaEdicao(await naTela()), { data_dia3: "2099-05-11" });
+    await expect(enviar(retiros, mudada)).resolves.toMatchObject({ ok: true });
     expect(await domingo()).toEqual(["2099-05-11", 0]);
     db.exec("DELETE FROM fotos");
-    await expect(enviar(retiros, [["intent", "excluir"], ["id", "1"]])).resolves.toEqual({ ok: true });
+    const previa = marcaDaEdicao(await naTela());
+    await expect(enviar(retiros, [["intent", "excluir"], ["id", "1"], ["previa", previa]])).resolves.toMatchObject({ ok: true });
     expect(db.prepare("SELECT COUNT(*) AS n FROM listas_do_acervo").get()).toEqual({ n: 0 });
   });
 });

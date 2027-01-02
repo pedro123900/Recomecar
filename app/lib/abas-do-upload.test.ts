@@ -250,6 +250,17 @@ describe("a última leitura da edição", () => {
     }
   });
 
+  test("dada a edição que sumiu do endereço, quando o envio pede a lista, então fica a mesma; pela pessoa, vai para a página de erro", async () => {
+    const leitura = await lida("?aba=edicao");
+    await expect(deNovo(leitura, "envio", comErro(404))).resolves.toMatchObject({
+      ...LIDA,
+      atraso: { falta: "envio", sumiu: true },
+    });
+    await expect(leitura.ler("99", url("?aba=edicao"), comErro(404))).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
   describe("a causa é o login do admin", () => {
     const comLogin = async (endereco: string, venceu: (acao: string) => Promise<boolean>) => {
       const leitura = criarLeituraDoAcervo<typeof LIDA>(venceu);

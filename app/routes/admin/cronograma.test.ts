@@ -15,6 +15,7 @@ import {
   type FotosAMao,
   type MomentoGravado,
 } from "~/lib/corrente";
+import { edicaoSumiu } from "~/lib/outra-pessoa";
 import { exclusaoNoDia } from "~/lib/plano-do-dia";
 import {
   DIAS,
@@ -243,6 +244,75 @@ describe("editar", () => {
       const { resposta } = await enviar({ intent: "editar", id: "26", [campo]: valor });
       expect(resposta).toMatchObject({ tipo: "recusa", erro: ERRO_MOMENTO_SUMIU });
     }
+  });
+});
+
+describe("editar com a tela aberta desde antes", () => {
+  // outra pessoa pôs Origami até 11:35, e o dia andou 10 min; a tela ainda mostrava Caça ao tesouro
+  // das 11:25 às 12:25
+  const naTelaVelha = (campos: Record<string, string>) =>
+    enviar({ intent: "editar", id: String(CACA), ...campos });
+  beforeEach(async () => {
+    await enviar(ORIGAMI_ATE_1135);
+  });
+
+  test("dada a hora que já é outra, então nada é gravado, a tela pergunta, e salvar de novo confirma", async () => {
+    const antes = noBanco();
+    const { resposta, status } = await naTelaVelha({ era_hora_fim: "12:25", hora_fim: "12:30" });
+    expect(status).toBe(400);
+    expect(resposta).toMatchObject({
+      tipo: "recusa",
+      erro: "Nada foi salvo. Caça ao tesouro agora vai das 11:35 às 12:35. Para terminar às 12:30, salve de novo.",
+      disseOQueMudou: true,
+    });
+    expect(noBanco()).toEqual(antes);
+    if (resposta.tipo !== "recusa") throw new Error("não recusou");
+    expect(semRetiro(resposta.momentos)).toEqual(antes);
+
+    const denovo = await naTelaVelha({ era_hora_fim: "12:35", hora_fim: "12:30" });
+    expect(denovo.resposta).toMatchObject({ tipo: "gravou" });
+    expect(doBanco(CACA)).toMatchObject({
+      inicio: `${SABADO} 11:35:00`,
+      fim: `${SABADO} 12:30:00`,
+    });
+  });
+
+  test("dado outro campo, então a mudança entra, e a hora nova fica", async () => {
+    const { resposta } = await naTelaVelha({ era_nome: "Caça ao tesouro", nome: "Caça" });
+    expect(resposta).toMatchObject({ tipo: "gravou" });
+    expect(doBanco(CACA)).toMatchObject({ nome: "Caça", inicio: `${SABADO} 11:35:00` });
+  });
+
+  // o site apara o espaço, e o campo fica igual ao que a tela mostrava
+  test("dado o campo que só ganhou um espaço, então ele não foi mexido, e fica o que a outra pôs", async () => {
+    await enviar({ intent: "editar", id: String(CACA), nome: "Caça às pistas" });
+    await naTelaVelha({
+      era_nome: "Caça ao tesouro", nome: "Caça ao tesouro ", era_musica: "", musica: "Canção nova",
+    });
+    expect(doBanco(CACA)).toMatchObject({ nome: "Caça às pistas", musica: "Canção nova" });
+  });
+
+  test("dado o mesmo valor nas duas, então não há o que perguntar", async () => {
+    const { resposta } = await naTelaVelha({ era_hora_inicio: "11:25", hora_inicio: "11:35" });
+    expect(resposta).toMatchObject({ tipo: "gravou" });
+  });
+
+  test("dada a edição que sumiu do endereço, então a tela diz isso, e não lê de novo", async () => {
+    db.exec("UPDATE retiros SET slug = '97-novo'");
+    const { resposta, status } = await naTelaVelha({ era_nome: "Caça ao tesouro", nome: "Caça" });
+    expect(status).toBe(400);
+    expect(resposta).toEqual({
+      tipo: "recusa",
+      erro: edicaoSumiu("Nada foi salvo."),
+      edicaoSumiu: true,
+      momentos: null,
+      aMao: null,
+    });
+    const pagina = new URL(ENDERECO);
+    const leDeNovo = (actionResult: unknown) =>
+      rota.shouldRevalidate({ currentUrl: pagina, nextUrl: pagina, actionResult } as never);
+    expect(leDeNovo(resposta)).toBe(false);
+    expect(leDeNovo({ tipo: "recusa", erro: "x", momentos: null, aMao: null })).toBe(true);
   });
 });
 

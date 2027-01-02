@@ -4,8 +4,10 @@ import {
   MAX_FOTOS_POR_PEDIDO,
   chavesParaApagar,
   chavesQueSobraram,
+  contouTodas,
   corpoDeleteObjects,
   dividirEmLotes,
+  emAlbumNaPergunta,
   lerChavesVistas,
   lerIdsParaApagar,
   separarPorPrefixo,
@@ -338,6 +340,25 @@ describe("textos do apagar", () => {
     expect(textoConfirmacaoApagar(0)).toBe(
       "O original e as miniaturas saem do armazenamento e do site. Para voltar, só enviando de novo.",
     );
+  });
+
+  test("as que a pergunta conta: as que a lista mostrou em álbum", () => {
+    const marcadas = [{ chave: "a", emAlbum: true }, { chave: "b", emAlbum: false }];
+    expect(emAlbumNaPergunta(marcadas, null)).toEqual(["a"]);
+  });
+
+  test("dada a pergunta que voltou, então ela conta só as de agora, sem a que já saiu do álbum", () => {
+    const marcadas = [{ chave: "a", emAlbum: true }, { chave: "b", emAlbum: false }];
+    expect(emAlbumNaPergunta(marcadas, ["b"])).toEqual(["b"]);
+  });
+
+  test("a pergunta vale enquanto toda foto em álbum estava na conta dela", () => {
+    expect(contouTodas([], [])).toBe(true);
+    expect(contouTodas(["a"], ["a", "b"])).toBe(true);
+    expect(contouTodas(["a", "c"], ["a", "b"])).toBe(false);
+    // de uma tela de antes
+    expect(contouTodas(["a"], 1)).toBe(false);
+    expect(contouTodas([], undefined)).toBe(true);
   });
 
   test("resultado sem sobra, com a concordância de cada caso", () => {

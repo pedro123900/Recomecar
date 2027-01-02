@@ -18,7 +18,7 @@ export interface Pedida {
 // ficou no armazenamento são problema, com a lista do que ficou. Sem resposta, fica a dúvida
 // até o site dizer quais das pedidas ainda existem.
 export type ResultadoDoApagar =
-  | { tipo: "frase" | "problema"; texto: string; sobraram: string[]; login?: true }
+  | { tipo: "frase" | "problema"; texto: string; sobraram: string[]; login?: true; edicaoSumiu?: true }
   | { tipo: "duvida"; pedidas: Pedida[] }
   // O login tinha vencido no "Apagar", e a pessoa já entrou de novo. Não há mais o que dizer, e
   // o que ela marcou espera por ela.
@@ -29,9 +29,13 @@ export interface RespostaDoApagar {
   // o login do admin venceu, e o pedido nem chegou ao site
   login?: true;
   erro?: string;
+  // outra pessoa excluiu a edição
+  edicaoSumiu?: true;
   texto?: string;
   apagadas?: number;
   sobraram?: string[];
+  // as que estão em álbum, quando a pergunta não contou todas: nada foi apagado
+  emAlbum?: string[];
 }
 
 // O que muda o resultado na tela. A leitura do acervo não está aqui de propósito: o
@@ -82,13 +86,15 @@ export function resultadoDoApagar(
   }
   if (acontecimento.tipo !== "apagou") return null;
   const { resposta, pedidas } = acontecimento;
-  const { login, erro, texto, apagadas = 0, sobraram = [] } = resposta ?? {};
+  const { login, erro, edicaoSumiu, texto, apagadas = 0, sobraram = [] } = resposta ?? {};
   // Desta vez nada saiu. Da que ficou sem resposta antes, continua sem se saber.
   if (login) {
     if (emDuvida.length > 0) return antes;
     return { tipo: "problema", texto: NAO_FORAM_PELO_LOGIN, sobraram: [], login };
   }
-  if (erro !== undefined) return { tipo: "problema", texto: erro, sobraram };
+  if (erro !== undefined) {
+    return { tipo: "problema", texto: erro, sobraram, ...(edicaoSumiu && { edicaoSumiu }) };
+  }
   if (texto === undefined) {
     const novas = pedidas.filter((p) => !emDuvida.some((d) => d.chave === p.chave));
     return { tipo: "duvida", pedidas: [...emDuvida, ...novas] };
@@ -121,6 +127,8 @@ const FALTA: Record<Novidade, string> = {
   envio: `O último envio ainda não aparece aqui: o site não respondeu. ${SOZINHA}`,
   apagar: `As fotos apagadas ainda aparecem aqui: o site não respondeu. ${SOZINHA}`,
 };
+const SUMIU =
+  "A lista não se atualiza mais: outra pessoa excluiu esta edição ou trocou o endereço dela.";
 // As mesmas, quando a causa é o login: conferir a internet não adiantaria.
 const LOGIN = {
   duvida: `Seu login venceu, e não dá para saber se as fotos foram apagadas. ${ENTRE}, e a lista se atualiza sozinha.`,
@@ -138,12 +146,18 @@ export function problemaDaEdicao(
   atraso: Atraso | null,
   esperando: boolean,
   login = atraso?.login ?? false,
-): { texto: string; sobraram: string[]; login: boolean } | null {
+): { texto: string; sobraram: string[]; acao: "login" | "retiros" | null } | null {
   if (resultado?.tipo === "problema") {
-    const { texto, sobraram } = resultado;
-    return { texto, sobraram, login: resultado.login === true };
+    const { texto, sobraram, edicaoSumiu } = resultado;
+    return { texto, sobraram, acao: resultado.login ? "login" : edicaoSumiu ? "retiros" : null };
   }
-  const linha = (texto: string) => ({ texto, sobraram: [], login });
+  const linha = (texto: string) => ({
+    texto,
+    sobraram: [],
+    acao: login ? ("login" as const) : null,
+  });
+  // antes da dúvida, que promete uma lista que não vem mais
+  if (atraso?.sumiu) return { ...linha(SUMIU), acao: "retiros" };
   if (resultado?.tipo === "duvida") return linha(login ? LOGIN.duvida : DUVIDA);
   if (atraso?.troca && !esperando) return linha(login ? LOGIN.troca : TROCA);
   if (atraso?.falta) return linha(login ? LOGIN[atraso.falta] : FALTA[atraso.falta]);

@@ -2,9 +2,9 @@ import { useState } from "react";
 import { levarOFoco } from "~/lib/foco";
 import { juntar, listaDoProblema } from "~/lib/na-tela";
 import { IconeWarningCircle } from "./icones";
-import { LinkDoLogin } from "./link-do-login";
+import { LinkEmOutraAba } from "./link-em-outra-aba";
 
-function levarAoTituloDaPagina() {
+export function levarAoTituloDaPagina() {
   const titulo = document.querySelector("h1");
   if (!titulo) return;
   titulo.tabIndex = -1;
@@ -15,13 +15,13 @@ function levarAoTituloDaPagina() {
 // lista fica à vista; de 4 em diante, "Ver quais" abre ali mesmo.
 export function Problema({
   titulo,
-  arquivos,
-  entrar = null,
+  arquivos = [],
+  acao = null,
 }: {
   titulo: string;
-  arquivos: string[];
-  // o endereço que pede o login do admin, quando foi ele que venceu
-  entrar?: string | null;
+  arquivos?: string[];
+  // o que a pessoa faz agora: entrar de novo, quando o login venceu, ou ver a lista
+  acao?: { para: string; rotulo: string } | null;
 }) {
   const [abertaPelaPessoa, setAberta] = useState(false);
   const { aberta, botao } = listaDoProblema(arquivos.length, abertaPelaPessoa);
@@ -31,11 +31,11 @@ export function Problema({
       <div>
         <p>
           {juntar(titulo)}
-          {entrar !== null && (
+          {acao !== null && (
             <>
               {" "}
-              <LinkDoLogin
-                para={entrar}
+              <LinkEmOutraAba
+                {...acao}
                 className="leve"
                 aoSairComOFoco={levarAoTituloDaPagina}
               />

@@ -1,7 +1,9 @@
 import type { Route } from "./+types/relogio-acao";
 import { contextoCloudflare } from "~/lib/contexto";
+import { acharEdicao } from "~/lib/edicoes.server";
 import { leituraDoRetiro, type RetiroLido } from "~/lib/leitura-do-retiro.server";
 import { type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
+import { edicaoSumiu } from "~/lib/outra-pessoa";
 import { aplicarRetag } from "~/lib/retag.server";
 import {
   agoraEmBrasilia,
@@ -15,7 +17,6 @@ import {
   tituloDaCamera,
 } from "~/lib/relogio";
 import { montarPrevia, type PedidoDePrevia } from "~/lib/relogio.server";
-import type { Retiro } from "~/lib/tipos";
 
 // Resource route (sem componente): rota com componente devolve o HTML do
 // documento num POST puro, então o JSON da ação vive aqui. As contas estão em
@@ -23,11 +24,14 @@ import type { Retiro } from "~/lib/tipos";
 // confere, grava e roda o re-tag.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const db = context.get(contextoCloudflare).env.DB;
-  const retiro = await db
-    .prepare("SELECT id FROM retiros WHERE slug = ?")
-    .bind(params.edicao)
-    .first<Pick<Retiro, "id">>();
-  if (!retiro) throw new Response("Retiro não encontrado", { status: 404 });
+  const retiro = await acharEdicao(db, params.edicao);
+  // com o 400, a tela não lê a página de novo, que já não existe
+  if (retiro === null) {
+    return Response.json(
+      { erro: edicaoSumiu("Nada foi ajustado."), edicaoSumiu: true },
+      { status: 400 },
+    );
+  }
 
   const form = await request.formData();
   const texto = (campo: string) => String(form.get(campo) ?? "");
@@ -43,12 +47,13 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const pedido: PedidoDePrevia = {
     camera,
     acao: tirando ? "tirar" : acaoBruta === "camera" ? "camera" : "foto",
-    fotoId: Number(form.get("foto")) || null,
+    foto: texto("foto") || null,
     data: texto("data"),
     hora: texto("hora"),
     // A hora de agora que a prévia usou, só no modo câmera: a conta tem que
     // sair do mesmo par que a pessoa viu, e não de um instante novo.
     referenciaCerta: texto("referencia") || null,
+    ateFoto: Number(texto("ate_foto")),
   };
   if (camera.marca === "" || camera.modelo === "") {
     return Response.json({ erro: textoRecusaAjuste({ motivo: "formulario" }) });
@@ -57,7 +62,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   const agora = new Date();
   // O servidor recalcula a prévia e só grava a que a pessoa viu: se alguém
   // apagou foto ou mexeu no cronograma em outra aba, os números mudam, a
-  // assinatura muda e nada é gravado. Devolve a resposta, quando a ação termina
+  // assinatura muda e nada é gravado. A foto que chegou depois entra no ajuste, e
+  // o "Pronto" conta com ela. Devolve a resposta, quando a ação termina
   // aqui, ou a prévia gravada, que ainda pede o re-tag.
   const ajustar = async (lido: RetiroLido, gravar: Gravar) => {
     const resultado = await montarPrevia(db, retiro.id, pedido, agora, lido);

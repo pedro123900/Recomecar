@@ -40,6 +40,7 @@ import {
 } from "~/lib/acervo-admin.server";
 import { esperarOSite, venceuOLogin } from "~/lib/conexao.client";
 import { contextoCloudflare } from "~/lib/contexto";
+import { acoesDoUpload } from "~/lib/edicoes";
 import { faixasDosDias } from "~/lib/faixas";
 import { milhar } from "~/lib/formato";
 import {
@@ -176,7 +177,7 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
   const revalidador = useRevalidator();
   // mora aqui porque o envio, que é da outra aba, também tira o resultado da tela
   const [resultado, acontecer] = useReducer(resultadoDoApagar, null);
-  const acao = `/admin/retiros/${retiro.slug}/upload/acao`;
+  const acao = acoesDoUpload(retiro);
   // envio ou apagar mudam o acervo: a grade busca de novo
   const recarregar = (novidade: Novidade | null) =>
     void leituraDoAcervo.pedir(retiro.slug, novidade, () => revalidador.revalidate());
@@ -189,7 +190,7 @@ function TelaDeUpload({ loaderData }: Pick<Route.ComponentProps, "loaderData">) 
   const [soube, setSoube] = useState<{ atraso: Atraso | null; login: boolean } | null>(null);
   const aoSaber = useCallback((login: boolean) => setSoube({ atraso, login }), [atraso]);
   useEffect(() => {
-    if (!atraso) return;
+    if (!atraso || atraso.sumiu) return;
     return esperarOSite(
       acao,
       () => lerDeNovo(),

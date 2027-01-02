@@ -12,6 +12,7 @@ import {
   ordenarDoDia,
   planejarDesfazer,
   registrarDesfazer,
+  type RetratoMomento,
   assinaturaDaExclusao,
   assinaturaDaInsercao,
   assinaturaDaOrdem,
@@ -3148,6 +3149,46 @@ describe("o aviso conta quem está do lado", () => {
     const dePebolim = "As fotos tiradas entre 18:50 e 19:30 vão para Pebolim.";
     expect(mudarPebolim(pebolim(0), pebolim(1))).toEqual([dePebolim, daFila]);
     expect(mudarPebolim(pebolim(1), pebolim(0))).toEqual([daFila, dePebolim]);
+  });
+
+  // Truco cabe dentro de Pebolim, e os dois recebem: no horário dele, as fotos são dele
+  test("só a escolha mudou, com outro do lado no mesmo horário: uma frase por pedaço", () => {
+    const comTruco = (recebe: 0 | 1, doTruco: 0 | 1) => {
+      const truco = (r: 0 | 1) => doLado(61, "Truco", SABADO, "18:55", "19:05", r);
+      const antes = [...retiro(), pebolim(recebe), truco(doTruco)];
+      const fica = { ...truco(doTruco), recebe_fotos: doTruco === 1 ? 0 : 1 } as const;
+      return avisos(antes, registrarDesfazer(antes, { tipo: "edicao", ...fica }, []));
+    };
+    const para = (quem: string) => `As fotos tiradas entre 18:55 e 19:05 vão para ${quem}.`;
+    expect(comTruco(1, 1)).toEqual([para("Pebolim"), para("Truco")]);
+    expect(comTruco(0, 1)).toEqual([para("Karaokê"), para("Truco")]);
+    const antes = [...retiro(), pebolim(0), doLado(61, "Truco", SABADO, "18:55", "19:05", 1)];
+    const fica = registrarDesfazer(antes, { tipo: "edicao", ...pebolim(1) }, []);
+    expect(avisos(antes, fica)[0]).toBe(
+      "As fotos tiradas entre 18:50 e 18:55 vão para Pebolim. As fotos tiradas entre 18:55 e 19:05 vão para Truco. As fotos tiradas entre 19:05 e 19:30 vão para Pebolim.",
+    );
+  });
+
+  // Truco leva tudo o que Pebolim divide com a fila: a escolha decide só o que sobra fora dela
+  test("só a escolha mudou, e ela decide o que sobra fora da fila: conta também esse pedaço", () => {
+    const mudar = (inicio: string, recebe: 0 | 1) => {
+      const gincana = { ...doLado(1, "Gincana", SABADO, "09:00", "10:00"), ...NA_FILA };
+      const truco = doLado(61, "Truco", SABADO, "09:00", "10:00", 1);
+      const antes = [gincana, doLado(60, "Pebolim", SABADO, inicio, "11:00", recebe), truco];
+      const fica = { ...antes[1], recebe_fotos: recebe === 1 ? 0 : 1 } as const;
+      return avisos(antes, registrarDesfazer(antes, { tipo: "edicao", ...fica }, []));
+    };
+    const para = (de: string, ate: string, quem: string) =>
+      `As fotos tiradas entre ${de} e ${ate} vão para ${quem}.`;
+    const deTruco = para("09:00", "10:00", "Truco");
+    const comPebolim = `${deTruco} ${para("10:00", "11:00", "Pebolim")}`;
+    const semPebolim = `${deTruco} ${para("10:00", "11:00", "Geral")}`;
+    expect(mudar("09:00", 0)).toEqual([comPebolim, semPebolim]);
+    expect(mudar("09:00", 1)).toEqual([semPebolim, comPebolim]);
+    expect(mudar("08:00", 0)).toEqual([
+      `${para("08:00", "09:00", "Pebolim")} ${comPebolim}`,
+      `${para("08:00", "09:00", "Geral")} ${semPebolim}`,
+    ]);
   });
 
   test("só a escolha mudou, sem cruzar com ninguém: Geral e Pebolim", () => {

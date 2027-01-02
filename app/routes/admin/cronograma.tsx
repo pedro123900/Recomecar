@@ -33,6 +33,7 @@ import { contextoCloudflare } from "~/lib/contexto";
 import {
   assinaturaDaInsercao,
   assinaturaDaOrdem,
+  camposDoMomento,
   decidirExclusao,
   decidirInsercao,
   type Desfazer,
@@ -58,11 +59,13 @@ import {
   type Quem,
   turnoDaOrdem,
 } from "~/lib/dia-do-cronograma";
+import { acharEdicao } from "~/lib/edicoes.server";
 import { levarOFoco } from "~/lib/foco";
 import { diasDoRetiro, nomePublicoDoDia } from "~/lib/galeria";
 import { leituraDoRetiro, type RetiroLido } from "~/lib/leitura-do-retiro.server";
 import { fraseDoErro, type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { agruparFotosAMao } from "~/lib/lugar";
+import { edicaoSumiu, recusaDoCampoMudado } from "~/lib/outra-pessoa";
 import {
   edicaoNoDia,
   exclusaoNoDia,
@@ -155,9 +158,14 @@ clientLoader.hydrate = true as const;
 
 // Por padrão, uma ação recusada (resposta 400) não recarrega a lista. Aqui precisa
 // recarregar: quando a recusa é porque o cronograma mudou em outra aba, a tela tem que
-// passar a mostrar o cronograma de agora. Só a troca de dia não lê nada.
-export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFunctionArgs) {
-  return leituras.precisa(currentUrl, nextUrl);
+// passar a mostrar o cronograma de agora. Só a troca de dia não lê nada, e a edição que
+// sumiu do endereço, que trocaria a tela pela página de erro.
+export function shouldRevalidate({
+  currentUrl,
+  nextUrl,
+  actionResult,
+}: ShouldRevalidateFunctionArgs) {
+  return actionResult?.edicaoSumiu !== true && leituras.precisa(currentUrl, nextUrl);
 }
 
 // Horários novos dos momentos que a corrente moveu e dos que andam junto do lado, para o
@@ -206,7 +214,11 @@ function inserirMomento(
 // depois pode falhar, e a lista não pode ficar com a hora velha.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const db = context.get(contextoCloudflare).env.DB;
-  const retiro = await carregarRetiro(db, params.edicao);
+  // quando nem o cronograma deu para ler
+  const semCronograma = (erro: string, mais: { edicaoSumiu?: true } = {}) =>
+    data<Resposta>({ tipo: "recusa", erro, ...mais, momentos: null, aMao: null }, { status: 400 });
+  const retiro = await acharEdicao(db, params.edicao);
+  if (retiro === null) return semCronograma(edicaoSumiu("Nada foi salvo."), { edicaoSumiu: true });
 
   const form = await request.formData();
   const texto = (campo: string): string | null => {
@@ -352,14 +364,33 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
 
     // Na edição, o campo que não veio é o que a pessoa não mexeu, e vale o que está no
-    // banco: hora velha nunca é regravada.
+    // banco: hora velha nunca é regravada. O que veio traz junto o que a tela mostrava.
     const era = intent === "editar" ? momentos.find((m) => m.id === id) : undefined;
     if (intent === "editar" && era === undefined) return recusada(ERRO_MOMENTO_SUMIU);
-    const nome = (texto("nome") ?? era?.nome ?? "").trim();
-    const horaInicio = texto("hora_inicio") ?? (era ? horaDe(era.inicio) : "");
-    const horaFim = texto("hora_fim") ?? (era ? horaDe(era.fim) : "");
-    const musica = (texto("musica") ?? era?.musica ?? "").trim() || null;
-    const lida = texto("recebe_fotos");
+    // só com um espaço a mais, o campo também não foi mexido
+    const veio = (campo: string): string | null =>
+      texto(campo)?.trim() === texto(`era_${campo}`)?.trim() ? null : texto(campo);
+    if (era !== undefined) {
+      const vieram = Object.keys(camposDoMomento(era)).filter(
+        (campo) => veio(campo) !== null && texto(`era_${campo}`) !== null,
+      );
+      const ler = (prefixo: string) =>
+        Object.fromEntries(vieram.map((campo) => [campo, texto(prefixo + campo)!.trim()]));
+      const erro = recusaDoCampoMudado(ler(""), ler("era_"), era);
+      if (erro !== null) {
+        // com o cronograma que a frase conta, e não um mais novo
+        const aMao = await carregarFotosAMao(db, retiro.id);
+        return data<Resposta>(
+          { tipo: "recusa", erro, disseOQueMudou: true, momentos, aMao },
+          { status: 400 },
+        );
+      }
+    }
+    const nome = (veio("nome") ?? era?.nome ?? "").trim();
+    const horaInicio = veio("hora_inicio") ?? (era ? horaDe(era.inicio) : "");
+    const horaFim = veio("hora_fim") ?? (era ? horaDe(era.fim) : "");
+    const musica = (veio("musica") ?? era?.musica ?? "").trim() || null;
+    const lida = veio("recebe_fotos");
     const escolha = lida === "0" ? 0 : lida === "1" ? 1 : null;
     if (!nome || !ehHora(horaInicio) || !ehHora(horaFim)) {
       return recusada(
@@ -404,7 +435,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const pergunta: Resposta = {
         tipo: "choque",
         choque: {
-          textos: textosDoChoque(plano.previa, plano.junto),
+          textos: textosDoChoque(plano.previa, plano.junto, momentos, dia),
           previa: assinaturaDaInsercao(plano),
         },
         ...(await cronogramaDeAgora()),
@@ -442,13 +473,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     // gravar passaria por fora do catch
     return await lerEGravar(db, leituraDoRetiro(retiro.id), responder);
   } catch (e) {
-    const recusa: Resposta = {
-      tipo: "recusa",
-      erro: fraseDoErro(e),
-      momentos: null,
-      aMao: null,
-    };
-    return data(recusa, { status: 400 });
+    return semCronograma(fraseDoErro(e));
   }
 }
 

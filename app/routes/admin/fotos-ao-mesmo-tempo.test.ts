@@ -103,7 +103,7 @@ const previa = async (modelo: string) => {
     {
       camera: { marca: "MarcaX", modelo, serial: null },
       acao: "camera",
-      fotoId: null,
+      foto: null,
       data: SABADO,
       hora: "10:00",
       referenciaCerta: `${SABADO} 11:00:00`,

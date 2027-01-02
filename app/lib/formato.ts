@@ -41,3 +41,6 @@ export function dataHoraBr(datetime: string): string {
   const [ano, mes, dia] = data.split("-");
   return `${dia}/${mes}/${ano} ${hora.slice(0, 5)}`;
 }
+
+// 'YYYY-MM-DD' -> '25/09/2099'
+export const diaMesAno = (data: string) => data.split("-").reverse().join("/");

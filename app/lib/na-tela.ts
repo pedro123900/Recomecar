@@ -1,14 +1,14 @@
 // O que muda no texto só na hora de mostrar. As funções que montam as frases
 // continuam com o espaço comum, e os testes delas comparam o texto puro.
 
-// "Dia 2", "30 h", "23 momentos", "3 de 12" e "3 não enviados" não se separam no fim da
-// linha.
+// "Dia 2", "30 h", "23 momentos", "7 vídeos", "3 de 12" e "3 não enviados" não se separam no
+// fim da linha.
 export function juntar(texto: string): string {
   return texto
     .replace(/(Dia) (\d)/g, "$1\u00a0$2")
     .replace(/(\d) (não) (enviado)/g, "$1\u00a0$2\u00a0$3")
     .replace(/(\d) (de) (\d)/g, "$1\u00a0$2\u00a0$3")
-    .replace(/(\d) (h|min|momentos?)\b/g, "$1\u00a0$2");
+    .replace(/(\d) (h|min|momentos?|eventos?|fotos?|vídeos?|álbum|álbuns)\b/g, "$1\u00a0$2");
 }
 
 const FIM_DO_NOME = 12;

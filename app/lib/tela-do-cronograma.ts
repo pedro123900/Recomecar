@@ -3,9 +3,11 @@
 // ela devolve: mandar o pedido, trocar de dia, rolar a página, levar o foco. Sem React.
 
 import { filaDe } from "./ao-mesmo-tempo";
+import { relerCampos } from "./campos";
 import {
   assinaturaDaExclusao,
   assinaturaDaOrdem,
+  type CampoDoMomento,
   ehHora,
   type FotosAMao,
   horaDe,
@@ -48,10 +50,13 @@ export interface Recado {
   daMudanca?: boolean;
   // a ordem que ficou sem resposta, e que pode ter sido gravada
   ordem?: Ordem;
+  // a frase termina no caminho para a lista de retiros
+  edicaoSumiu?: true;
 }
 
 export interface Tela {
-  // `eram` é o que estava nos campos quando abriram: mudança é a diferença entre os dois
+  // `eram` é o que a tela mostrava quando a pessoa começou a mexer em cada campo: mudança é a
+  // diferença entre os dois
   aberto: { quem: Quem; campos: Campos; eram: Campos } | null;
   recado: Recado | null;
   // o que a pessoa clicou com mudança sem salvar: abre com Descartar, ou depois de salvar
@@ -152,6 +157,10 @@ export type Resposta =
   | {
       tipo: "recusa";
       erro: string;
+      // a frase disse o que mudou nos campos em que a pessoa mexeu: salvar de novo confirma
+      disseOQueMudou?: true;
+      // ela não está mais neste endereço, e não há o que ler de novo
+      edicaoSumiu?: true;
       // null quando nem o cronograma deu para ler
       momentos: MomentoGravado[] | null;
       aMao: Record<number, FotosAMao> | null;
@@ -238,7 +247,7 @@ export interface Botao {
 }
 
 export interface Pe {
-  recado: { tipo: Recado["tipo"] | "efeito"; texto: string } | null;
+  recado: { tipo: Recado["tipo"] | "efeito"; texto: string; edicaoSumiu?: true } | null;
   // ao lado da frase
   desfazer: Botao | null;
   botoes: Botao[];
@@ -429,7 +438,7 @@ function segurar(tela: Tela, destino: Destino, cena: Cena): Passo {
   return { tela: { ...tela, recado, preso: destino } };
 }
 
-const NO_FORMULARIO: Record<keyof Campos, string> = {
+const NO_FORMULARIO: Record<keyof Campos, CampoDoMomento> = {
   nome: "nome",
   inicio: "hora_inicio",
   fim: "hora_fim",
@@ -438,22 +447,26 @@ const NO_FORMULARIO: Record<keyof Campos, string> = {
 };
 
 // Na edição, só o campo em que a pessoa mexeu: no que falta, o site usa o que está no
-// banco, e hora velha nunca é regravada. No momento novo, quem recebe as fotos se escolhe
-// na janela, e só se ele fica do lado.
+// banco, e hora velha nunca é regravada. Vai junto o que a tela mostrava nele, porque outra
+// pessoa pode ter mexido também. No momento novo, quem recebe as fotos se escolhe na janela,
+// e só se ele fica do lado.
 function pedidoDe({ quem, campos, eram }: NonNullable<Tela["aberto"]>, cena: Cena): Pedido {
   const novo = quem === "novo";
   const vao = CAMPOS.filter((k) => (novo ? k !== "recebe" : campos[k] !== eram[k]));
+  const noFormulario = (valores: Campos, prefixo = "") =>
+    Object.fromEntries(vao.map((k) => [prefixo + NO_FORMULARIO[k], valores[k]]));
   return {
     ...(novo
       ? { intent: "adicionar", dia: cena.dia.data }
-      : { intent: "editar", id: String(quem) }),
-    ...Object.fromEntries(vao.map((k) => [NO_FORMULARIO[k], campos[k]])),
+      : { intent: "editar", id: String(quem), ...noFormulario(eram, "era_") }),
+    ...noFormulario(campos),
   };
 }
 
 // O cronograma mudou sem ser pelos campos: por outra aba, pelo Desfazer, por uma resposta
 // que se perdeu. O campo em que a pessoa não mexeu mostra o de agora, e o digitado fica.
-function reler(tela: Tela, { momentos }: Pick<Cena, "momentos">): Tela {
+// `disse`: a frase acabou de contar o que mudou nos campos mexidos.
+function reler(tela: Tela, { momentos }: Pick<Cena, "momentos">, disse = false): Tela {
   const { aberto, recado, espera } = tela;
   if (aberto === null || aberto.quem === "novo") return tela;
   const momento = momentosNaTela(tela, momentos).find((m) => m.id === aberto.quem);
@@ -464,14 +477,18 @@ function reler(tela: Tela, { momentos }: Pick<Cena, "momentos">): Tela {
     const passou = recado?.daMudanca || semResposta;
     return { ...FECHADA, espera, recado: passou ? null : recado };
   }
-  const eram = camposDe(momento);
-  // quem passou para a fila recebe sempre: não há mais o que escolher
-  const mexidos = CAMPOS.filter(
-    (k) =>
-      aberto.campos[k] !== aberto.eram[k] && (k !== "recebe" || momento.ao_mesmo_tempo === 1),
+  const agora = camposDe(momento);
+  const { valem, eram } = relerCampos(
+    { valem: aberto.campos, eram: aberto.eram },
+    agora,
+    disse ? "recusa" : "leitura",
   );
-  const digitado = Object.fromEntries(mexidos.map((k) => [k, aberto.campos[k]]));
-  const relida = { ...tela, aberto: { ...aberto, campos: { ...eram, ...digitado }, eram } };
+  // quem passou para a fila recebe sempre: não há mais o que escolher
+  const naFila = momento.ao_mesmo_tempo === 1 ? {} : { recebe: agora.recebe };
+  const relida: Tela = {
+    ...tela,
+    aberto: { ...aberto, campos: { ...valem, ...naFila }, eram: { ...eram, ...naFila } },
+  };
   // com um pedido no ar, a frase e o clique guardado esperam a resposta
   if (temMudanca(relida) || espera !== null) return relida;
   // A mudança já está no cronograma, ou não havia nenhuma: não há o que salvar nem o que
@@ -515,9 +532,18 @@ function responder(tela: Tela, resposta: Resposta, cena: Cena): Passo {
     return preso === null ? { tela: comJanela } : segurar(comJanela, preso, cena);
   }
   if (resposta.tipo === "recusa") {
-    const recado: Recado = { tipo: "problema", texto: resposta.erro, desfazer: null };
+    const recado: Recado = {
+      tipo: "problema",
+      texto: resposta.erro,
+      desfazer: null,
+      ...(resposta.edicaoSumiu && { edicaoSumiu: true }),
+    };
     const agora = { ...cena, momentos: resposta.momentos ?? cena.momentos };
-    const relida = reler({ ...FECHADA, aberto: tela.aberto, recado }, agora);
+    const relida = reler(
+      { ...FECHADA, aberto: tela.aberto, recado },
+      agora,
+      resposta.disseOQueMudou,
+    );
     const fechou = tela.aberto !== null && relida.aberto === null;
     const semBotao = acao === "desfazer" || fechou;
     const foco = semBotao ? { foco: focoNoQueFicou(relida, cena) } : {};

@@ -361,7 +361,7 @@ describe("textoRecusaAjuste", () => {
 
   it("dada uma foto de outra edição, a recusa diz isso", () => {
     expect(textoRecusaAjuste({ motivo: "foto-de-outra-edicao" })).toBe(
-      "Nada foi ajustado. A foto escolhida não é desta edição.",
+      "Nada foi ajustado. A foto escolhida não está mais nesta edição. Escolha outra.",
     );
   });
 
@@ -415,7 +415,7 @@ describe("textoRecusaAjuste", () => {
 
   it("dada uma prévia velha, a recusa avisa que a de agora está na tela", () => {
     expect(textoRecusaAjuste({ motivo: "previa-velha" })).toBe(
-      "Nada foi ajustado. O acervo não está mais como a prévia mostrou. A prévia abaixo é a de agora.",
+      "Nada foi ajustado. O acervo não está mais como a prévia mostrou. A prévia acima é a de agora.",
     );
   });
 

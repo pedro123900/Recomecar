@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  assinaturaDaInsercao,
   type MomentoGravado,
   planejarEdicao,
   planejarExclusao,
@@ -37,6 +38,14 @@ function valido<T extends { ok: boolean }>(plano: T): Extract<T, { ok: true }> {
   if (!plano.ok) throw new Error(JSON.stringify(plano));
   return plano as Extract<T, { ok: true }>;
 }
+
+// A segunda tela da janela diz quem recebe as fotos, e quem já está do lado pode ser um deles.
+test("a marca do momento novo muda se outra pessoa troca quem recebe as fotos", () => {
+  const novo = { nome: "Truco", dia: SABADO, horaInicio: "18:55", horaFim: "19:05" };
+  const marca = (recebe_fotos: 0 | 1) =>
+    assinaturaDaInsercao(valido(insercaoNoDia(com({ ...pebolim(), recebe_fotos }), DATAS, novo)));
+  expect(marca(1)).not.toBe(marca(0));
+});
 
 describe("edicaoNoDia", () => {
   const atrasar = { id: TRILHA, nome: "Trilha curta", horaInicio: "17:50", horaFim: "18:45" };
@@ -276,9 +285,10 @@ describe("textosDoChoque: a janela do momento novo no horário de outro (decisã
     [horaInicio, horaFim]: [string, string],
     nome = "Pebolim",
   ) => {
+    const momentos = com(...lado);
     const novo = { dia: SABADO, nome, horaInicio, horaFim };
-    const { previa, junto } = valido(insercaoNoDia(com(...lado), DATAS, novo));
-    return textosDoChoque(previa!, junto);
+    const { previa, junto } = valido(insercaoNoDia(momentos, DATAS, novo));
+    return textosDoChoque(previa!, junto, momentos, SABADO);
   };
 
   test("no horário de dois: as duas respostas, e a tela de quem recebe as fotos", () => {
@@ -320,6 +330,52 @@ describe("textosDoChoque: a janela do momento novo no horário de outro (decisã
     expect(aoMesmoTempo).toMatch(/as fotos tiradas entre 15:50 e 16:05\.$/);
     expect(fotos.pergunta).toBe("Quem recebe as fotos tiradas entre 15:50 e 16:05?");
     expect(fotos.novo.horas).toBe("15:50 a 16:20");
+  });
+
+  test("com Pebolim já recebendo ali: o cartão da esquerda é o dele, e não o de Karaokê", () => {
+    const { aoMesmoTempo, fotos } = pergunta([pebolim(1)], ["18:55", "19:05"], "Truco");
+    expect(aoMesmoTempo).toBe(
+      "Karaokê continua de 18:35 a 19:15. Na próxima tela você escolhe quem recebe as fotos tiradas entre 18:55 e 19:05.",
+    );
+    expect(fotos).toMatchObject({
+      titulo: "Truco ao mesmo tempo que Karaokê",
+      fila: [{ nome: "Pebolim", horas: "18:50 a 19:30" }],
+      seNovo: "Nesse horário, Pebolim só recebe foto pelo Organizar manualmente.",
+    });
+    // Pebolim não recebe: volta a ser a fila
+    expect(pergunta([pebolim(0)], ["18:55", "19:05"], "Truco").fotos.fila).toEqual([
+      { nome: "Karaokê", horas: "18:35 a 19:15" },
+    ]);
+  });
+
+  test("o pedaço que outro leva de qualquer jeito: as duas respostas dizem", () => {
+    const truco = doLado(61, "Truco", SABADO, "18:55", "19:05", 1);
+    const frase = "As fotos tiradas entre 18:55 e 19:05 vão para Truco.";
+    const { fotos } = pergunta([truco], ["18:50", "19:30"]);
+    expect(fotos.fila.map((m) => m.nome)).toEqual(["Karaokê", "Fantoches"]);
+    expect(fotos.seFila).toBe(`Pebolim só recebe foto pelo Organizar manualmente. ${frase}`);
+    expect(fotos.seNovo).toBe(
+      `Nesse horário, Karaokê e Fantoches só recebem foto pelo Organizar manualmente. ${frase}`,
+    );
+  });
+
+  test("se outro leva o horário inteiro, o novo não recebe nem escolhido", () => {
+    const { fotos } = pergunta([pebolim(1)], ["18:50", "19:30"], "Truco");
+    expect(fotos.fila.map((m) => m.nome)).toEqual(["Pebolim"]);
+    expect(fotos.seNovo).toBe("As fotos tiradas entre 18:50 e 19:30 vão para Pebolim.");
+  });
+
+  // Cabo de guerra vai até 16:05, e o novo, até 16:20. O pedaço que sobra não entra nesta conta: o
+  // cartão da esquerda ficaria sem ninguém
+  test("se outro leva tudo o que o novo divide com a fila, a janela fala só desse horário", () => {
+    const truco = doLado(61, "Truco", SABADO, "15:45", "16:05", 1);
+    const { fotos } = pergunta([truco], ["15:45", "16:20"]);
+    expect(fotos).toMatchObject({
+      pergunta: "Quem recebe as fotos tiradas entre 15:45 e 16:05?",
+      fila: [{ nome: "Truco", horas: "15:45 a 16:05" }],
+      novo: { nome: "Pebolim", horas: "15:45 a 16:20" },
+      seNovo: "As fotos tiradas entre 15:45 e 16:05 vão para Truco.",
+    });
   });
 
   test("um depois do outro, com Pebolim do lado: quem anda junto, depois das frases de hoje", () => {

@@ -1,8 +1,12 @@
 import { Form, Link, useFetcher, useSearchParams } from "react-router";
 import type { Route } from "./+types/albuns-album";
+import type { action } from "./albuns-acao";
+import { Eram } from "~/componentes/campos-da-tela";
 import { Coracao } from "~/componentes/coracao";
-import { carregarAlbumAdmin, itensDoAlbum } from "~/lib/albuns.server";
+import { FraseDoFormulario } from "~/componentes/frase-do-formulario";
+import { carregarAlbumAdmin, SQL_FOTOS_DO_ALBUM } from "~/lib/albuns.server";
 import { contextoCloudflare } from "~/lib/contexto";
+import { fotoMarcada } from "~/lib/curadoria";
 import {
   FOTOS_POR_PAGINA,
   diasDoRetiro,
@@ -10,7 +14,10 @@ import {
   paginar,
   type LinhaFotoGaleria,
 } from "~/lib/galeria";
+import { VER_OS_RETIROS } from "~/lib/outra-pessoa";
 import { COLUNAS_GRADE, ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
+
+export { relerSeMudou as shouldRevalidate } from "~/lib/resposta-do-formulario";
 
 // Curadoria (Bloco C): a única tela que enxerga o acervo INTEIRO do retiro —
 // inclusive fotos já em álbuns exclusivos (por isso a consulta é local, sem
@@ -21,9 +28,6 @@ export function meta() {
   return [{ title: "Curadoria de álbum | Grupo Recomeçar" }];
 }
 
-// teto prático para a lista de reordenação; álbum real tem dezenas de fotos
-const TODAS_DO_ALBUM = 10000;
-
 export async function loader({ context, params, request }: Route.LoaderArgs) {
   const { env } = context.get(contextoCloudflare);
   const { retiro, album } = await carregarAlbumAdmin(
@@ -33,13 +37,14 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   );
 
   // fotos já no álbum, na ordem manual (mesma consulta curada do público)
-  const noAlbum = await itensDoAlbum(
-    env.DB,
-    retiro,
-    album.id,
-    env.MIDIA_URL_PUBLICA,
-    TODAS_DO_ALBUM,
-  );
+  const comChave = (l: LinhaFotoGaleria) => ({
+    ...itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
+    chave: l.arquivo_r2,
+  });
+  const { results: doAlbum } = await env.DB.prepare(SQL_FOTOS_DO_ALBUM)
+    .bind(album.id, retiro.id)
+    .all<LinhaFotoGaleria>();
+  const noAlbum = doAlbum.map(comChave);
 
   // acervo inteiro, com filtros simples de dia/momento para achar as fotos
   // (sem herança de faixa — isto é ferramenta de admin, não a grade pública)
@@ -78,9 +83,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   )
     .bind(retiro.id, ...binds, FOTOS_POR_PAGINA, pag.offset)
     .all<LinhaFotoGaleria>();
-  const acervo = results.map((l) =>
-    itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
-  );
+  const acervo = results.map(comChave);
 
   const { results: momentos } = await env.DB.prepare(
     "SELECT id, nome, dia FROM momentos WHERE retiro_id = ? ORDER BY inicio",
@@ -104,10 +107,24 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
 export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
   const { retiro, album, noAlbum, acervo, total, pag, dias, momentos, filtros } =
     loaderData;
-  const fetcher = useFetcher();
+  // um para pôr e outro para mover e tirar: a frase de cada um aparece onde a pessoa mexeu
+  const por = useFetcher<typeof action>();
+  const fetcher = useFetcher<typeof action>();
   const [params] = useSearchParams();
   const acao = `/admin/retiros/${retiro.slug}/albuns/${album.id}/acao`;
-  const vinculadas = new Set(noAlbum.map((i) => i.id));
+  const vinculadas = new Set(noAlbum.map((i) => i.chave));
+  const frase = ({ data: resposta }: typeof por) => {
+    const recusa = resposta && "erro" in resposta ? resposta : null;
+    const acao =
+      recusa?.sumiu === "edicao"
+        ? VER_OS_RETIROS
+        : recusa?.sumiu === "album"
+          ? { para: `/admin/retiros/${retiro.slug}/albuns`, rotulo: "Ver os álbuns" }
+          : null;
+    return <FraseDoFormulario resposta={resposta} erro={recusa?.erro} acao={acao} />;
+  };
+  // o que a página mostra do álbum: se outra pessoa mudou, nada entra antes de a tela dizer
+  const mostra = <Eram campos={{ nome: album.nome, exclusivo: String(album.exclusivo) }} />;
 
   const urlPagina = (pagina: number) => {
     const q = new URLSearchParams(params);
@@ -131,19 +148,19 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
           </small>
         </p>
       )}
-      {fetcher.data?.erro && <p role="alert">{fetcher.data.erro}</p>}
 
       <section aria-label="Fotos no álbum">
         <h2>
           No álbum ({noAlbum.length}
           {noAlbum.length === 1 ? " foto" : " fotos"})
         </h2>
+        {frase(fetcher)}
         {noAlbum.length === 0 ? (
           <p>Nenhuma foto ainda — marque fotos do acervo abaixo.</p>
         ) : (
           <ol style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", listStyle: "none", padding: 0 }}>
             {noAlbum.map((item, i) => (
-              <li key={item.id} style={{ width: "9rem" }}>
+              <li key={item.chave} style={{ width: "9rem" }}>
                 <img
                   src={item.urlExibicao}
                   alt={item.alt}
@@ -159,7 +176,8 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
                 <br />
                 <fetcher.Form method="post" action={acao} style={{ display: "inline" }}>
                   <input type="hidden" name="intent" value="mover" />
-                  <input type="hidden" name="foto" value={item.id} />
+                  {mostra}
+                  <input type="hidden" name="foto" value={fotoMarcada(item)} />
                   <button name="direcao" value="subir" disabled={i === 0}>
                     ↑
                   </button>{" "}
@@ -173,7 +191,8 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
                 </fetcher.Form>{" "}
                 <fetcher.Form method="post" action={acao} style={{ display: "inline" }}>
                   <input type="hidden" name="intent" value="desvincular" />
-                  <input type="hidden" name="foto" value={item.id} />
+                  {mostra}
+                  <input type="hidden" name="foto" value={fotoMarcada(item)} />
                   <button type="submit">Remover</button>
                 </fetcher.Form>
               </li>
@@ -211,19 +230,23 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
           <button type="submit">Filtrar</button>
         </Form>
 
-        <fetcher.Form method="post" action={acao}>
+        <por.Form method="post" action={acao}>
           <input type="hidden" name="intent" value="vincular" />
+          {mostra}
           <p>
             <button type="submit">Adicionar selecionadas ao álbum</button>
           </p>
+          {frase(por)}
           <ul style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", listStyle: "none", padding: 0 }}>
+            {/* pela chave do arquivo: a caixa marcada não pode passar para a foto nova que ficou com
+                o número da apagada */}
             {acervo.map((item) => (
-              <li key={item.id} style={{ width: "9rem" }}>
+              <li key={item.chave} style={{ width: "9rem" }}>
                 <label>
-                  {vinculadas.has(item.id) ? (
+                  {vinculadas.has(item.chave) ? (
                     <small>já no álbum</small>
                   ) : (
-                    <input type="checkbox" name="foto" value={item.id} />
+                    <input type="checkbox" name="foto" value={fotoMarcada(item)} />
                   )}
                   <img
                     src={item.urlExibicao}
@@ -239,7 +262,7 @@ export default function CuradoriaAlbum({ loaderData }: Route.ComponentProps) {
               </li>
             ))}
           </ul>
-        </fetcher.Form>
+        </por.Form>
 
         {pag.paginas > 1 && (
           <nav aria-label="Páginas">
