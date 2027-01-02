@@ -79,6 +79,7 @@ describe("salvar com a página aberta desde antes", () => {
       ficou: { ordem: "7" },
       sumiu: null,
     });
+    expect(album()?.ordem).toBe(7);
     await salvar(naTela(), { ordem: "3" });
     expect(album()?.ordem).toBe(3);
   });

@@ -13,6 +13,8 @@ import {
   resumoDoDia,
   type TurnoDaLista,
 } from "./dia-do-cronograma";
+import { sorteioEstavel } from "./galeria";
+import { atribuirMomento } from "./motor";
 import {
   DIA_DOMINGO,
   DIA_PRE,
@@ -882,4 +884,119 @@ describe("fotosNosCampos: quem recebe as fotos do horário dividido", () => {
     expect(fotosNosCampos(cena({ momentos, aberto: novo("18:40", "18:50") }))).toBeNull();
     expect(fotosNosCampos(cena({ momentos }))).toBeNull();
   });
+
+  // Truco leva tudo o que Pebolim divide com a fila: a escolha decide só o que sobra fora dela
+  describe("quando outro leva todo o horário dividido com a fila", () => {
+    const FILA = momento(1, "Gincana", SABADO, "09:00", "10:00");
+    const truco = (inicio = "09:00", fim = "10:00") => doLado(61, "Truco", SABADO, inicio, fim, 1);
+    const noDia = (pebolim: MomentoGravado, ...outros: MomentoGravado[]) => {
+      const momentos = [FILA, pebolim, ...outros];
+      return fotosNosCampos(cena({ momentos, aberto: aberto(60, {}, momentos) }));
+    };
+    const deTruco = "As fotos tiradas entre 09:00 e 10:00 vão para Truco.";
+
+    test("o que sobra depois da fila: a pergunta é sobre esse pedaço, com Geral ou Pebolim", () => {
+      expect(noDia(das("09:00", "11:00"), truco())).toEqual({
+        tipo: "escolha",
+        pergunta: "Fotos tiradas entre 10:00 e 11:00",
+        fila: "Geral",
+        lado: "Pebolim",
+        frases: [deTruco],
+      });
+    });
+
+    test("o que sobra antes e depois da fila: a pergunta diz os dois pedaços", () => {
+      expect(noDia(das("08:00", "11:00"), truco())).toEqual({
+        tipo: "escolha",
+        pergunta: "Fotos tiradas entre 08:00 e 09:00 e entre 10:00 e 11:00",
+        fila: "Geral",
+        lado: "Pebolim",
+        frases: [deTruco],
+      });
+    });
+
+    test("no lugar de Geral, quem recebe o pedaço sem Pebolim", () => {
+      const dama = (inicio: string) => doLado(62, "Dama", SABADO, inicio, "14:00", 1);
+      expect(noDia(das("09:00", "11:00"), truco(), dama("10:00"))).toMatchObject({
+        pergunta: "Fotos tiradas entre 10:00 e 11:00",
+        fila: "Dama",
+      });
+      // Dama só pega uma parte: o resto continua em Geral, e a escolha diz os dois
+      expect(noDia(das("08:00", "11:00"), truco(), dama("10:00"))).toMatchObject({
+        pergunta: "Fotos tiradas entre 08:00 e 09:00 e entre 10:00 e 11:00",
+        fila: "Geral e Dama",
+      });
+    });
+
+    test("se o resto também é de outros, não há o que escolher, e cada pedaço tem a sua frase", () => {
+      const dama = doLado(62, "Dama", SABADO, "10:00", "11:00", 1);
+      expect(noDia(das("09:00", "11:00"), truco(), dama)).toEqual({
+        tipo: "frases",
+        frases: [deTruco, "As fotos tiradas entre 10:00 e 11:00 vão para Dama."],
+      });
+    });
+  });
+
+  // Dias sorteados, minuto a minuto, contra o motor: a fila com horário vago e, às vezes, com dois
+  // que se cruzam, e de um a quatro do lado, quase sempre recebendo.
+  test("em qualquer dia, a escolha aparece se, e só se, ela muda quem recebe alguma foto", () => {
+    const sorteio = sorteioEstavel("fotos-nos-campos");
+    const entre = (de: number, ate: number) => de + Math.floor(sorteio() * (ate - de + 1));
+    const as = (minuto: number) =>
+      `${String(Math.floor(minuto / 60)).padStart(2, "0")}:${String(minuto % 60).padStart(2, "0")}`;
+    const emMinutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+    // os pedaços que um texto da tela cita, com a janela semiaberta do motor
+    const cita = (texto: string, minuto: number) =>
+      [...texto.matchAll(/entre (\d\d:\d\d) e (\d\d:\d\d)/g)].some(
+        ([, de, ate]) => emMinutos(de) <= minuto && minuto < emMinutos(ate),
+      );
+    let comEscolha = 0;
+    let semEscolha = 0;
+    for (let dia = 0; dia < 3000; dia++) {
+      const momentos: MomentoGravado[] = [];
+      let comeca = 480 + entre(0, 6) * 5;
+      for (let i = entre(1, 3); i > 0; i--) {
+        const fim = comeca + entre(1, 12) * 5;
+        momentos.push(momento(i, `Fila ${i}`, SABADO, as(comeca), as(fim)));
+        comeca = Math.max(comeca + 5, fim + [0, 0, 0, 15, -5][entre(0, 4)]);
+      }
+      for (let i = entre(1, 4); i > 0; i--) {
+        const inicio = 465 + entre(0, 16) * 5;
+        const recebe = entre(0, 3) === 0 ? 0 : 1;
+        momentos.push(
+          doLado(10 + i, `Lado ${i}`, SABADO, as(inicio), as(inicio + entre(1, 24) * 5), recebe),
+        );
+      }
+      for (const m of momentos.filter((x) => x.ao_mesmo_tempo === 1)) {
+        const nosCampos = fotosNosCampos(cena({ momentos, aberto: aberto(m.id, {}, momentos) }))!;
+        const quemSe = (minuto: number, recebe_fotos: 0 | 1) =>
+          atribuirMomento(`${SABADO} ${as(minuto)}:00`, mudado(m.id, { recebe_fotos }, momentos));
+        const minutos = Array.from(
+          { length: emMinutos(hora(m.fim)) - emMinutos(hora(m.inicio)) },
+          (_, i) => emMinutos(hora(m.inicio)) + i,
+        );
+        const decididos = minutos.filter((x) => quemSe(x, 0) !== quemSe(x, 1));
+        const caso = JSON.stringify({ momentos, aberto: m.id, nosCampos });
+        expect(nosCampos.tipo === "escolha", caso).toBe(decididos.length > 0);
+        // a frase nunca fala de um minuto que a escolha decide
+        for (const frase of nosCampos.frases) {
+          expect(decididos.some((x) => cita(frase, x)), caso).toBe(false);
+        }
+        if (nosCampos.tipo === "frases") {
+          semEscolha++;
+          continue;
+        }
+        comEscolha++;
+        // e a pergunta cita só o que ela decide, tirando o pedaço que já tem frase
+        const daPergunta = minutos.filter(
+          (x) => cita(nosCampos.pergunta, x) && !nosCampos.frases.some((f) => cita(f, x)),
+        );
+        expect(daPergunta.length, caso).toBeGreaterThan(0);
+        expect(daPergunta.every((x) => decididos.includes(x)), caso).toBe(true);
+      }
+    }
+    // o sorteio passou pelos dois lados da regra
+    expect(comEscolha).toBeGreaterThan(1000);
+    expect(semEscolha).toBeGreaterThan(100);
+  }, 60_000);
 });

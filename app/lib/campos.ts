@@ -42,7 +42,8 @@ export function juntarCampos<C extends string>(
 export interface Campos<C extends string> {
   valem: Valores<C>;
   eram: Valores<C>;
-  // o que estava nos campos quando ela clicou em Salvar, até a resposta chegar
+  // O que estava nos campos quando ela clicou em Salvar, até a resposta chegar. O campo que passa a
+  // mostrar o que veio do banco muda aqui também: só difere de `valem` o que ela mudou na espera.
   mandou?: Valores<C>;
 }
 
@@ -74,7 +75,10 @@ export function relerCampos<C extends string>(
   // foi ela que pôs, e a resposta se perdeu
   const ehDela = (c: C) => mandou?.[c].trim() === agora[c];
   const guardado = (c: C) => valem[c] === mandou?.[c] && (veio === "salvo" || ehDela(c));
-  const digitado = (c: C) => valem[c] !== eram[c] && valem[c] !== agora[c] && !guardado(c);
+  // também o que voltou, na espera, ao que a tela mostrava antes de ela salvar
+  const naEspera = (c: C) => mandou !== undefined && valem[c] !== mandou[c];
+  const digitado = (c: C) =>
+    (valem[c] !== eram[c] || naEspera(c)) && valem[c] !== agora[c] && !guardado(c);
   // O nome mudou, e pode ser outra coisa com o mesmo número: o que ela digitou era para a de antes.
   // O nome antigo fica no campo, e o salvar pergunta (juntarCampos).
   const temDigitado = todos.some(digitado);
@@ -82,12 +86,15 @@ export function relerCampos<C extends string>(
     veio === "leitura" && temDigitado && nomeiam.includes(c) && !digitado(c) && !guardado(c) && !ehDela(c);
   const de = (valor: (c: C) => string) =>
     Object.fromEntries(todos.map((c) => [c, valor(c)])) as Valores<C>;
+  const fica = (c: C) => digitado(c) || deOutra(c);
+  const semDizer = (c: C) => deOutra(c) || (digitado(c) && veio === "leitura" && !ehDela(c));
+  // no que voltou ao de antes, a mudança é sobre o que ela mandou, e é isso que faz o salvar perguntar
+  const mostrava = (c: C) => (digitado(c) && valem[c] === eram[c] ? mandou![c] : eram[c]);
   return {
-    valem: de((c) => (digitado(c) || deOutra(c) ? valem[c] : agora[c])),
-    eram: de((c) =>
-      deOutra(c) || (digitado(c) && veio === "leitura" && !ehDela(c)) ? eram[c] : agora[c],
-    ),
-    ...(veio === "leitura" && mandou && { mandou }),
+    valem: de((c) => (fica(c) ? valem[c] : agora[c])),
+    eram: de((c) => (semDizer(c) ? mostrava(c) : agora[c])),
+    ...(veio === "leitura" &&
+      mandou && { mandou: de((c) => (fica(c) || naEspera(c) ? mandou[c] : agora[c])) }),
   };
 }
 

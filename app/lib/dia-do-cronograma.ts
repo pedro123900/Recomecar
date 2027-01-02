@@ -2,19 +2,19 @@
 // do que vai mudar. As horas saem dos mesmos planos que gravam (corrente.ts); aqui só
 // se arruma o que já está decidido. Sem React.
 
-import { doLadoEm, filaDe, horarioDividido, presoA } from "./ao-mesmo-tempo";
+import { doLadoEm, filaDe, presoA } from "./ao-mesmo-tempo";
 import {
   asHoras,
   avisosEntreDias,
   dasHoras,
   ehHora,
-  escolhaDasFotos,
+  escolhaDoMomento,
   formatarDuracao,
   fraseDoTrecho,
   horaDe,
+  listarNomes,
   type MomentoGravado,
   type Ordem,
-  nomesDosOutros,
   ordenarDoDia,
   previaDaEdicao,
   previaDoNovo,
@@ -358,12 +358,11 @@ export function fotosNosCampos(cena: CenaDoDia): FotosNosCampos | null {
   const momento = doDia.find((m) => m.id === cena.aberto?.quem);
   if (momento === undefined) return null;
   if (momento.ao_mesmo_tempo === 1) {
-    const { de, ate } = horarioDividido(momento, filaDe(doDia));
-    const pergunta = `Fotos tiradas entre ${horaDe(de)} e ${horaDe(ate)}`;
-    const escolha = escolhaDasFotos(momento, doDia);
-    const { decide, frases } = escolha;
-    if (!decide) return { tipo: "frases", frases };
-    return { tipo: "escolha", pergunta, fila: nomesDosOutros(escolha), lado: momento.nome, frases };
+    const { horarios, outros, frases } = escolhaDoMomento(momento, doDia);
+    if (horarios.length === 0) return { tipo: "frases", frases };
+    const entre = horarios.map(({ de, ate }) => `entre ${horaDe(de)} e ${horaDe(ate)}`);
+    const pergunta = `Fotos tiradas ${listarNomes(entre)}`;
+    return { tipo: "escolha", pergunta, fila: outros, lado: momento.nome, frases };
   }
   const frases = trechosDasFotos({ de: momento.inicio, ate: momento.fim }, doDia)
     .filter((t) => t.doLado !== null)

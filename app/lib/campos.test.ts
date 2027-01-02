@@ -139,6 +139,106 @@ describe("relerCampos: a tela aberta quando chega o que está no banco", () => {
     });
   });
 
+  describe("o campo que volta ao valor de antes enquanto o site não responde", () => {
+    const edicao = { titulo: "97", data: "2099-05-08", publicado: "0" };
+    type Edicao = typeof edicao;
+    const poe = (campos: Campos<keyof Edicao>, mudou: Partial<Edicao>) => ({
+      ...campos,
+      valem: { ...campos.valem, ...mudou },
+    });
+    // mandou uma coisa, e na espera pôs de volta a que estava
+    const voltou = (mandou: Partial<Edicao>) => {
+      const antes = Object.fromEntries(
+        Object.keys(mandou).map((k) => [k, edicao[k as keyof Edicao]]),
+      );
+      return poe(mandarCampos(poe(abrirCampos(edicao), mandou)), antes);
+    };
+
+    test("dado que o site salvou, então fica o que ela pôs, e salvar de novo grava", () => {
+      const ficou = { ...edicao, data: "2099-05-09" };
+      const salva = responderCampos(voltou({ data: "2099-05-09" }), { ok: true, ficou });
+      expect(salva).toEqual({ valem: edicao, eram: ficou });
+      // e a leitura que vem junto com a resposta não desfaz
+      const relida = relerCampos(salva, ficou);
+      expect(relida.valem).toEqual(edicao);
+      expect(juntarCampos(relida.valem, relida.eram, ficou)).toMatchObject({
+        ficam: edicao,
+        choques: [],
+      });
+    });
+
+    test("dada a recusa, então fica o que ela pôs, e salvar de novo confirma", () => {
+      const recusada = responderCampos(voltou({ data: "2099-05-09" }), {
+        erro: "Nada foi salvo. Outra pessoa mudou a data do dia 1.",
+        ficou: { data: "2099-05-10" },
+      });
+      expect(recusada.valem).toEqual(edicao);
+      const agora = { ...edicao, data: "2099-05-10" };
+      expect(juntarCampos(recusada.valem, recusada.eram, agora)).toMatchObject({
+        ficam: edicao,
+        choques: [],
+      });
+    });
+
+    test("dada a caixa Publicado marcada, salva e desmarcada, então continua desmarcada", () => {
+      const ficou = { ...edicao, publicado: "1" };
+      const salva = relerCampos(
+        responderCampos(voltou({ publicado: "1" }), { ok: true, ficou }),
+        ficou,
+      );
+      expect(salva.valem.publicado).toBe("0");
+      expect(juntarCampos(salva.valem, salva.eram, ficou).ficam.publicado).toBe("0");
+      // recusada por causa de outro campo, também
+      const recusada = responderCampos(voltou({ publicado: "1", titulo: "97 meu" }), {
+        erro: "Nada foi salvo. Outra pessoa mudou o título para 97 da outra.",
+        ficou: { titulo: "97 da outra" },
+      });
+      expect(recusada.valem).toEqual(edicao);
+    });
+
+    test("dada a resposta que se perdeu, então a leitura também não desfaz", () => {
+      const agora = { ...edicao, data: "2099-05-09" };
+      const relida = relerCampos(voltou({ data: "2099-05-09" }), agora);
+      expect(relida.valem).toEqual(edicao);
+      expect(juntarCampos(relida.valem, relida.eram, agora).choques).toEqual([]);
+    });
+
+    test("dada a resposta que se perdeu, e a outra com um terceiro valor, então salvar pergunta", () => {
+      const agora = { ...edicao, data: "2099-05-10" };
+      const relida = relerCampos(voltou({ data: "2099-05-09" }), agora);
+      expect(relida.valem).toEqual(edicao);
+      expect(juntarCampos(relida.valem, relida.eram, agora).choques).toEqual(["data"]);
+    });
+
+    // outra linha da mesma tela foi salva no meio, e a lista foi relida
+    test("dada uma leitura antes de o site gravar, então o que ela pôs continua dela", () => {
+      const ficou = { ...edicao, publicado: "1" };
+      const relida = relerCampos(voltou({ publicado: "1" }), edicao);
+      expect(responderCampos(relida, { ok: true, ficou }).valem.publicado).toBe("0");
+      // e também se, em vez da resposta, vier outra leitura
+      expect(relerCampos(relida, ficou).valem.publicado).toBe("0");
+    });
+
+    // quem trouxe o valor foi a leitura, e não ela
+    test("dado o campo em que só a outra mexeu na espera, então ele segue mostrando o de agora", () => {
+      const esperando = mandarCampos(poe(abrirCampos(edicao), { titulo: "97 meu" }));
+      const um = relerCampos(esperando, { ...edicao, data: "2099-05-09" });
+      const dois = relerCampos(um, { ...edicao, data: "2099-05-10" });
+      expect(dois.valem).toEqual({ ...edicao, titulo: "97 meu", data: "2099-05-10" });
+    });
+
+    // o que ela mandou foi salvo, a outra trocou, e foi sobre o da outra que ela digitou
+    test("dada a outra que troca o que ela salvou e depois devolve, então salvar pergunta", () => {
+      const com = (data: string) => ({ ...edicao, data });
+      let campos = mandarCampos(poe(abrirCampos(edicao), { data: "2099-05-09" }));
+      campos = relerCampos(campos, com("2099-05-09"));
+      campos = relerCampos(campos, com("2099-05-10"));
+      campos = relerCampos(poe(campos, { data: "2099-05-11" }), com("2099-05-09"));
+      const { choques } = juntarCampos(campos.valem, campos.eram, com("2099-05-09"));
+      expect(choques).toEqual(["data"]);
+    });
+  });
+
   // o banco dá a um álbum novo o número do último excluído, e a linha passa a ser dele
   describe("quando o nome muda com algo digitado na linha", () => {
     const papagaio = { nome: "Papagaio", ordem: "5", cor: "" };

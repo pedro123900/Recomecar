@@ -365,6 +365,19 @@ describe("textosDoChoque: a janela do momento novo no horário de outro (decisã
     expect(fotos.seNovo).toBe("As fotos tiradas entre 18:50 e 19:30 vão para Pebolim.");
   });
 
+  // Cabo de guerra vai até 16:05, e o novo, até 16:20. O pedaço que sobra não entra nesta conta: o
+  // cartão da esquerda ficaria sem ninguém
+  test("se outro leva tudo o que o novo divide com a fila, a janela fala só desse horário", () => {
+    const truco = doLado(61, "Truco", SABADO, "15:45", "16:05", 1);
+    const { fotos } = pergunta([truco], ["15:45", "16:20"]);
+    expect(fotos).toMatchObject({
+      pergunta: "Quem recebe as fotos tiradas entre 15:45 e 16:05?",
+      fila: [{ nome: "Truco", horas: "15:45 a 16:05" }],
+      novo: { nome: "Pebolim", horas: "15:45 a 16:20" },
+      seNovo: "As fotos tiradas entre 15:45 e 16:05 vão para Truco.",
+    });
+  });
+
   test("um depois do outro, com Pebolim do lado: quem anda junto, depois das frases de hoje", () => {
     expect(pergunta([pebolim()], ["18:00", "18:45"], "Truco").umDepoisDoOutro).toEqual([
       "Trilha curta passa a terminar 18:00 e fica com 10 min.",

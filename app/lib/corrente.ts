@@ -1235,17 +1235,28 @@ const nomesOuGeral = (momentos: RetratoMomento[]): string =>
 export const fraseDoTrecho = (trecho: Trecho<RetratoMomento>, fila: RetratoMomento[]): string =>
   `As fotos tiradas entre ${horaDe(trecho.de)} e ${horaDe(trecho.ate)} vão para ${nomesOuGeral(quemRecebe(trecho, fila))}.`;
 
-// Para quem vão as fotos do horário que alguém do lado divide com a fila, uma frase por pedaço.
-function frasesDasFotos(momento: RetratoMomento, doDia: RetratoMomento[]): string {
-  const fila = filaDe(doDia);
-  return trechosDasFotos(horarioDividido(momento, fila), doDia)
-    .map((t) => fraseDoTrecho(t, fila))
-    .join(" ");
+// O horário partido entre o que é de quem está do lado, se ele receber, e o que outro leva mesmo assim.
+// `semEle` é o pedaço dele com ele sem receber.
+function partirAsFotos<M extends RetratoMomento>(
+  momento: M,
+  doDia: M[],
+  horario: { de: string; ate: string },
+) {
+  const se = (recebe_fotos: 0 | 1) =>
+    doDia.map((m) => (m.id === momento.id ? { ...m, recebe_fotos } : m));
+  const recebendo = trechosDasFotos(horario, se(1));
+  const dele = recebendo.filter((t) => t.doLado?.id === momento.id);
+  return {
+    dele,
+    deOutro: recebendo.filter((t) => t.doLado?.id !== momento.id),
+    semEle: dele.flatMap((t) => trechosDasFotos(t, se(0))),
+  };
 }
 
-// O que a escolha de quem está do lado decide. `outros` é quem recebe se não for ele, na ordem do
-// horário. O pedaço que outro leva mesmo que ele receba vira frase, e a escolha não o alcança. Se for
-// o horário inteiro, não há o que escolher.
+// O que a escolha de quem está do lado decide no horário que ele divide com a fila. `outros` é quem
+// recebe se não for ele, na ordem do horário. O pedaço que outro leva mesmo que ele receba vira
+// frase, e a escolha não o alcança. É a conta da janela de adicionar, que pergunta só por esse
+// horário.
 export interface EscolhaDasFotos<M> {
   decide: boolean;
   outros: M[];
@@ -1257,14 +1268,9 @@ export function escolhaDasFotos<M extends RetratoMomento>(
   doDia: M[],
 ): EscolhaDasFotos<M> {
   const fila = filaDe(doDia) as M[];
-  const se = (recebe_fotos: 0 | 1) =>
-    doDia.map((m) => (m.id === momento.id ? { ...m, recebe_fotos } : m));
-  const recebendo = trechosDasFotos(horarioDividido(momento, fila), se(1));
-  const dele = recebendo.filter((t) => t.doLado?.id === momento.id);
-  const deOutro = recebendo.filter((t) => t.doLado?.id !== momento.id);
+  const { dele, deOutro, semEle } = partirAsFotos(momento, doDia, horarioDividido(momento, fila));
   const decide = dele.length > 0;
-  const semEle = decide ? dele.flatMap((t) => trechosDasFotos(t, se(0))) : deOutro;
-  const outros = semEle.flatMap((t) => quemRecebe(t, fila));
+  const outros = (decide ? semEle : deOutro).flatMap((t) => quemRecebe(t, fila));
   return {
     decide,
     outros: outros.filter((m, i) => outros.findIndex((x) => x.id === m.id) === i),
@@ -1274,6 +1280,56 @@ export function escolhaDasFotos<M extends RetratoMomento>(
 
 export const nomesDosOutros = ({ outros }: EscolhaDasFotos<RetratoMomento>): string =>
   nomesOuGeral(outros);
+
+// O horário de que a tela e o aviso falam, num momento que já existe: o que ele divide com a fila. Se
+// outro leva esse horário todo, a escolha ainda pode decidir o que sobra antes e depois (Pedro,
+// 02/01/2027), e aí é o do momento inteiro.
+function horarioDaEscolha(
+  momento: RetratoMomento,
+  doDia: RetratoMomento[],
+): { de: string; ate: string } {
+  const dividido = horarioDividido(momento, filaDe(doDia));
+  const decide = partirAsFotos(momento, doDia, dividido).dele.length > 0;
+  return decide ? dividido : { de: momento.inicio, ate: momento.fim };
+}
+
+// O que a escolha decide num momento que já existe. Nenhum horário: não há o que escolher.
+export interface EscolhaDoMomento {
+  horarios: { de: string; ate: string }[];
+  outros: string;
+  frases: string[];
+}
+
+export function escolhaDoMomento(
+  momento: RetratoMomento,
+  doDia: RetratoMomento[],
+): EscolhaDoMomento {
+  const noDividido = escolhaDasFotos(momento, doDia);
+  const horario = horarioDaEscolha(momento, doDia);
+  if (noDividido.decide) {
+    return {
+      horarios: [horario],
+      outros: nomesDosOutros(noDividido),
+      frases: noDividido.frases,
+    };
+  }
+  const fila = filaDe(doDia);
+  const { dele, deOutro, semEle } = partirAsFotos(momento, doDia, horario);
+  return {
+    horarios: dele,
+    // o pedaço sem ninguém é de Geral, também quando outro recebe o resto
+    outros: listarNomes([...new Set(semEle.map((t) => nomesOuGeral(quemRecebe(t, fila))))]),
+    frases: deOutro.map((t) => fraseDoTrecho(t, fila)),
+  };
+}
+
+// Para quem vão as fotos do horário que a escolha alcança, uma frase por pedaço.
+function frasesDasFotos(momento: RetratoMomento, doDia: RetratoMomento[]): string {
+  const fila = filaDe(doDia);
+  return trechosDasFotos(horarioDaEscolha(momento, doDia), doDia)
+    .map((t) => fraseDoTrecho(t, fila))
+    .join(" ");
+}
 
 // Como ficou o momento editado. Se a hora é a mesma e a escolha das fotos não, conta a escolha.
 function comoFicou(
