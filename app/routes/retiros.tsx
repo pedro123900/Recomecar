@@ -26,9 +26,10 @@ export async function loader({ context }: Route.LoaderArgs) {
 }
 
 // Em que card a fileira do celular estava em cada visita, pela chave dela no histórico. O roteador
-// só guarda a rolagem da página: sem isto, o Voltar cairia sempre no primeiro card. Guarda o card,
-// e não os pontos, porque o celular pode virar entre a ida e a volta.
-const ondeParou = new Map<string, number>();
+// só guarda a rolagem da página: sem isto, o Voltar cairia sempre no primeiro card. Guarda a edição,
+// e não os pontos nem a posição dela: entre a ida e a volta, o celular pode virar, e uma edição nova
+// pode entrar na frente. Se ela saiu do ar, a fileira começa na mais nova.
+const ondeParou = new Map<string, string>();
 
 function useFileira() {
   const fileira = useRef<HTMLUListElement>(null);
@@ -38,13 +39,13 @@ function useFileira() {
     if (!lista) return;
     const foraDoMeio = (card: Element) => meio(card) - meio(lista);
     // na primeira vez nada se mexe: num celular lento, a pessoa pode já ter passado o dedo
-    const card = lista.children[ondeParou.get(key) ?? -1];
+    const card = lista.children.namedItem(ondeParou.get(key) ?? "");
     if (card) lista.scrollLeft += foraDoMeio(card);
     return () => {
       // com todos à vista, a pessoa não parou em card nenhum
       if (lista.scrollWidth > lista.clientWidth) {
         const distancias = [...lista.children].map((c) => Math.abs(foraDoMeio(c)));
-        ondeParou.set(key, distancias.indexOf(Math.min(...distancias)));
+        ondeParou.set(key, lista.children[distancias.indexOf(Math.min(...distancias))].id);
       }
       // tocar em "Retiros" no menu, já na página, é outra visita, e a página não é montada de novo
       lista.scrollLeft = 0;
@@ -69,7 +70,7 @@ export default function Retiros({ loaderData }: Route.ComponentProps) {
       ) : (
         <ul ref={fileira} className="cards">
           {cards.map((card) => (
-            <li key={card.slug}>
+            <li key={card.slug} id={card.slug}>
               {/* arte nova, ou tirada do cadastro, é outro card: a cor do nome recomeça */}
               <CardDeEdicao key={card.urlDaArte} card={card} />
             </li>

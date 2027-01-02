@@ -1053,10 +1053,11 @@ body {
     border-radius: inherit;
   }
 
+  /* perto de 0 e de 100, para onde o nome ainda cabe inteiro, com o sublinhado do mouse */
   .card-nome {
     position: absolute;
     inset-inline: 0;
-    top: var(--altura);
+    top: clamp(0.5em, var(--altura), 100% - 0.6em);
     font-size: calc(var(--card) * 0.132);
     font-weight: 800;
     line-height: 1;
