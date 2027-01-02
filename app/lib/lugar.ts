@@ -108,10 +108,10 @@ export function resolverLugar(
 }
 
 // O caminho de volta: do registro que está no banco para o lugar que a tela
-// diz. O gravar responde por aqui, com a linha que acabou de inserir, e o
-// descartar também, quando acha o registro de um envio cuja resposta se
-// perdeu. `escolhido` é o lugar selado no bilhete: se ele tinha momento e o
-// registro não tem, o momento saiu do cronograma no meio do envio.
+// diz. Passam por aqui o gravar pedido de novo e o descartar, quando acham o
+// registro de um envio cuja resposta se perdeu. `escolhido` é o lugar selado
+// no bilhete: se ele tinha momento e o registro não tem, o momento saiu do
+// cronograma no meio do envio.
 export function lugarDoRegistro(
   linha: {
     momento_id: number | null;

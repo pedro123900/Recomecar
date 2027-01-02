@@ -1,9 +1,9 @@
-// O admin joga fora a lista pronta do site (migration 0010) quando mexe em álbum ou no cronograma:
-// as rotas de verdade contra um SQLite em memória montado pelas migrations. Sem isso, o nome de um
-// momento que ficou sem foto pública continuaria nas abas do site por até 5 minutos.
+// O admin joga fora a lista pronta do site (migration 0010) quando mexe em álbum, no cronograma ou apaga
+// foto: as rotas de verdade contra um SQLite em memória montado pelas migrations. Sem isso, o nome de
+// um momento que ficou sem foto pública continuaria nas abas do site por até 5 minutos.
 
 import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { bancoDoRetiro, comoD1 } from "~/lib/banco-de-teste";
 import { assinaturaDaExclusao, assinaturaDaOrdem, type MomentoGravado } from "~/lib/corrente";
 import { fotosDoFiltro } from "~/lib/lista-do-acervo";
@@ -18,6 +18,7 @@ import * as cronograma from "./cronograma";
 import * as preparacao from "./preparacao";
 import * as relogio from "./relogio-acao";
 import * as retiros from "./retiros";
+import * as upload from "./upload-acao";
 
 const HORTA = 1;
 const PETECA = 2;
@@ -33,6 +34,8 @@ beforeEach(() => {
   for (let i = 1; i <= 3; i++) foto(i, HORTA);
   foto(4, PETECA);
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 const foto = (id: number, momentoId: number) => {
   const quando = `${momentoId === HORTA ? SABADO : DOMINGO} 10:10:00`;
@@ -55,14 +58,17 @@ async function noSite() {
 const noCronograma = () =>
   db.prepare("SELECT * FROM momentos ORDER BY inicio, id").all() as unknown as MomentoGravado[];
 
+const R2 = { R2_ACCESS_KEY_ID: "id", R2_SECRET_ACCESS_KEY: "s", CF_ACCOUNT_ID: "conta", R2_BUCKET: "bucket" };
+const chamar = (rota: { action: (args: never) => unknown }, body: BodyInit) =>
+  rota.action({
+    request: new Request("https://site.teste/admin", { method: "POST", body }),
+    params: { edicao: "97-teste", album: "1" },
+    context: { get: () => ({ env: { DB: comoD1(db), ...R2 }, ctx: {} }) },
+  } as never);
 const enviar = (rota: { action: (args: never) => unknown }, campos: [string, string][]) => {
   const body = new FormData();
   for (const [campo, valor] of campos) body.append(campo, valor);
-  return rota.action({
-    request: new Request("https://site.teste/admin", { method: "POST", body }),
-    params: { edicao: "97-teste", album: "1" },
-    context: { get: () => ({ env: { DB: comoD1(db) }, ctx: {} }) },
-  } as never);
+  return chamar(rota, body);
 };
 const naCuradoria = (intent: string, ids: number[]) =>
   enviar(acao, [["intent", intent], ...ids.map((id): [string, string] => ["foto", String(id)])]);
@@ -125,8 +131,7 @@ describe("o que o cronograma muda aparece no site na hora", () => {
     expect((await noSite()).momentos).toEqual(["Peteca 1"]);
   });
 
-  // apagar foto não joga a lista fora: o que o cronograma muda depois tem que jogar
-  test("dado um retiro cujas fotos foram todas apagadas, quando o cronograma muda, então a lista também é jogada fora", async () => {
+  test("dado um retiro que ficou sem foto nenhuma, quando o cronograma muda, então a lista também é jogada fora", async () => {
     await noSite();
     db.exec("DELETE FROM fotos");
     expect((await noSite()).momentos).toEqual(["Horta 3", "Peteca 1"]);
@@ -202,6 +207,15 @@ describe("cada tela do admin que mexe no tempo do retiro", () => {
     ])) as Response;
     expect(await resposta.json()).toMatchObject({ ok: true });
     expect((await noSite()).momentos).toEqual(["Peteca 1"]);
+  });
+
+  test("a do upload: dada a única foto de um momento apagada, então o nome dele sai das abas, e a conta acompanha", async () => {
+    vi.stubGlobal("fetch", async () => new Response("<DeleteResult/>"));
+    expect((await noSite()).momentos).toEqual(["Horta 3", "Peteca 1"]);
+    const chaves = { 1: "_teste/97-teste/originais/1.jpg", 4: "_teste/97-teste/originais/4.jpg" };
+    const resposta = await chamar(upload, JSON.stringify({ intent: "apagar", ids: [1, 4], chaves }));
+    expect(await (resposta as Response).json()).toMatchObject({ apagadas: 2, sobraram: [] });
+    expect((await noSite()).momentos).toEqual(["Horta 2"]);
   });
 
   test("a das edições: dado o domingo que muda de data, então o dia do site muda com ele; e a edição excluída leva a lista", async () => {
