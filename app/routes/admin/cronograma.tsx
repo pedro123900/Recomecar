@@ -60,6 +60,8 @@ import {
 } from "~/lib/dia-do-cronograma";
 import { levarOFoco } from "~/lib/foco";
 import { diasDoRetiro, nomePublicoDoDia } from "~/lib/galeria";
+import { leituraDoRetiro, type RetiroLido } from "~/lib/leitura-do-retiro.server";
+import { fraseDoErro, type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { agruparFotosAMao } from "~/lib/lugar";
 import {
   edicaoNoDia,
@@ -159,7 +161,7 @@ export function shouldRevalidate({ currentUrl, nextUrl }: ShouldRevalidateFuncti
 }
 
 // Horários novos dos momentos que a corrente moveu e dos que andam junto do lado, para o
-// mesmo db.batch da operação principal: ou grava tudo, ou não grava nada.
+// mesmo lote da operação principal: ou grava tudo, ou não grava nada.
 function atualizarHorarios(
   db: D1Database,
   retiroId: number,
@@ -199,8 +201,9 @@ function inserirMomento(
 }
 
 // As contas são todas de corrente.ts e de plano-do-dia.ts: aqui só se lê, chama o plano,
-// grava num db.batch e roda o re-tag. Toda resposta traz o cronograma de agora, porque a leitura
-// que vem depois pode falhar, e a lista não pode ficar com a hora velha.
+// grava num lote e roda o re-tag. Se outra pessoa muda o cronograma entre a leitura e a gravação, a
+// ação recomeça (lerEGravar). Toda resposta traz o cronograma de agora, porque a leitura que vem
+// depois pode falhar, e a lista não pode ficar com a hora velha.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const db = context.get(contextoCloudflare).env.DB;
   const retiro = await carregarRetiro(db, params.edicao);
@@ -236,8 +239,8 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     ...(await cronogramaDeAgora()),
   });
 
-  const responder = async () => {
-    const momentos = await carregarMomentos(db, retiro.id);
+  const responder = async ({ datas, momentos }: RetiroLido, gravar: Gravar) => {
+    const dias = datas === null ? [] : listarDiasLogicos(datas);
 
     if (intent === "desfazer") {
       const lido = lerDesfazer(texto("desfazer"));
@@ -248,14 +251,9 @@ export async function action({ request, context, params }: Route.ActionArgs) {
         lido !== null && lido.tipo === "insercao"
           ? ((await carregarFotosAMao(db, retiro.id))[lido.id] ?? null)
           : null;
-      const plano = planejarDesfazer(
-        momentos,
-        listarDiasLogicos(retiro),
-        lido,
-        aMaoDoCriado,
-      );
+      const plano = planejarDesfazer(momentos, dias, lido, aMaoDoCriado);
       if (!plano.ok) return recusada(plano.erro);
-      await db.batch([
+      await gravar([
         ...(plano.excluir === null
           ? []
           : [
@@ -306,7 +304,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       if (decidirExclusao(plano, texto("previa"), aMao) === "recusar") {
         return recusada(ERRO_CONFIRMACAO_VELHA);
       }
-      await db.batch([
+      await gravar([
         db
           .prepare("DELETE FROM momentos WHERE id = ? AND retiro_id = ?")
           .bind(id, retiro.id),
@@ -340,7 +338,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       if (!plano.ok) return recusada(plano.erro);
       // no mesmo lugar não há o que gravar, e o D1 recusa um batch vazio
       if (plano.mudancas.length > 0) {
-        await db.batch(atualizarHorarios(db, retiro.id, plano));
+        await gravar(atualizarHorarios(db, retiro.id, plano));
         await aplicarRetag(db, retiro.id);
       }
       return gravada(
@@ -375,7 +373,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       const { inicio, fim } = plano;
       // quem está na fila recebe sempre, e não tem o que escolher
       const recebe = (era.ao_mesmo_tempo === 1 ? escolha : null) ?? era.recebe_fotos;
-      await db.batch([
+      await gravar([
         db
           .prepare(
             `UPDATE momentos SET nome = ?, inicio = ?, fim = ?, musica = ?, recebe_fotos = ?
@@ -393,12 +391,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
 
     const dia = texto("dia") ?? "";
-    const plano = insercaoNoDia(momentos, listarDiasLogicos(retiro), {
-      dia,
-      nome,
-      horaInicio,
-      horaFim,
-    });
+    const plano = insercaoNoDia(momentos, dias, { dia, nome, horaInicio, horaFim });
     if (!plano.ok) return recusada(plano.erro);
     const resposta = texto("resposta");
     const decisao = decidirInsercao(plano, resposta, texto("previa"));
@@ -430,7 +423,7 @@ export async function action({ request, context, params }: Route.ActionArgs) {
       ao_mesmo_tempo: doLado ? 1 : 0,
       recebe_fotos: doLado && escolha === 0 ? 0 : 1,
     };
-    const resultados = await db.batch([
+    const resultados = await gravar([
       inserirMomento(db, retiro.id, dia, novo),
       ...atualizarHorarios(db, retiro.id, muda),
     ]);
@@ -447,11 +440,11 @@ export async function action({ request, context, params }: Route.ActionArgs) {
   try {
     // o await fica aqui, e não em cada return: sem ele, a leitura que falha depois de
     // gravar passaria por fora do catch
-    return await responder();
+    return await lerEGravar(db, leituraDoRetiro(retiro.id), responder);
   } catch (e) {
     const recusa: Resposta = {
       tipo: "recusa",
-      erro: `Erro do banco: ${String(e)}`,
+      erro: fraseDoErro(e),
       momentos: null,
       aMao: null,
     };

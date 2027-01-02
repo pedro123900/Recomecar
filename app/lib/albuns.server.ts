@@ -13,6 +13,7 @@ import {
   type ItemGaleria,
   type LinhaFotoGaleria,
 } from "./galeria";
+import type { Leitura } from "./ler-e-gravar.server";
 import { sortearPar, type Par } from "./par-de-fotos";
 import { COLUNAS_GRADE } from "./retiro-publico.server";
 import type { Retiro } from "./tipos";
@@ -147,6 +148,19 @@ export async function carregarAlbumAdmin(
   if (!album) throw new Response("Álbum não encontrado", { status: 404 });
   return { retiro, album };
 }
+
+// O que o admin confere antes de gravar (lerEGravar): os álbuns da edição, porque o nome não se
+// repete, e a ordem das fotos de um álbum, porque mover uma regrava a posição de todas.
+export const leituraDosAlbuns = (retiroId: number): Leitura => ({
+  sql: `SELECT json_group_array(json_object('id', id, 'nome', nome))
+          FROM (SELECT id, nome FROM albuns WHERE retiro_id = ?1 ORDER BY id)`,
+  valores: [retiroId],
+});
+export const leituraDaOrdem = (albumId: number): Leitura => ({
+  sql: `SELECT json_group_array(foto_id)
+          FROM (SELECT foto_id FROM album_fotos WHERE album_id = ?1 ORDER BY ordem, foto_id)`,
+  valores: [albumId],
+});
 
 // O álbum "Instagramáveis" para o sorteio da página do retiro, na ordem da curadoria: só o que
 // ele precisa saber de cada item. Os vídeos não saem, mas contam na página da grade.

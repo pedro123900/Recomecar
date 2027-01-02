@@ -48,9 +48,7 @@ import {
   itemGaleria,
   paginar,
 } from "~/lib/galeria";
-import { COLUNAS_DA_JANELA } from "~/lib/motor";
-import type { AjusteDoBanco } from "~/lib/relogio";
-import { lerAjustes } from "~/lib/relogio.server";
+import { lerRetiro } from "~/lib/leitura-do-retiro.server";
 import { ORDEM_CRONOLOGICA } from "~/lib/retiro-publico.server";
 import { resultadoDoApagar } from "~/lib/tela-da-edicao";
 import type { Retiro } from "~/lib/tipos";
@@ -73,21 +71,10 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
   const retiro = await carregarRetiro(env.DB, params.edicao);
   const dias = diasDoRetiro(retiro);
 
-  // cronograma e eventos: os lugares do modo manual e a prévia do motor
-  const { results: momentos } = await env.DB.prepare(
-    `SELECT ${COLUNAS_DA_JANELA}, nome, dia FROM momentos
-      WHERE retiro_id = ? ORDER BY inicio, id`,
-  )
-    .bind(retiro.id)
-    .all<MomentoDoUpload>();
-  const { results: eventos } = await env.DB.prepare(
-    "SELECT id, nome, data, horario FROM eventos WHERE retiro_id = ?",
-  )
-    .bind(retiro.id)
-    .all<EventoDoUpload>();
-  // ajustes de relógio da edição: o cartão calcula o lugar pela hora corrigida,
-  // com os mesmos dados que o servidor usa no gravar
-  const ajustes: AjusteDoBanco[] = await lerAjustes(env.DB, retiro.id);
+  // cronograma, eventos e ajustes de relógio: os lugares do modo manual e a prévia
+  // do motor. O cartão calcula o lugar com a mesma leitura que o servidor usa no
+  // gravar
+  const { momentos, eventos, ajustes } = await lerRetiro(env.DB, retiro.id);
 
   // grade do apagar: o acervo inteiro da edição (consulta e prova em
   // acervo-admin.server.ts)

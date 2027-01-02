@@ -37,7 +37,7 @@ const CABO = 32;
 
 const bancoDeTeste = () => bancoDoRetiro(retiro());
 
-// quantas vezes ainda dá para ler os momentos; depois, a leitura falha
+// quantas vezes ainda dá para ler o cronograma que vai na resposta; depois, a leitura falha
 let leiturasQueFaltam = Infinity;
 const d1 = () =>
   comoD1(db, (sql) => {
@@ -530,7 +530,7 @@ describe("o banco falhou no meio", () => {
 
   test("se a leitura depois de gravar ou de recusar falha, a resposta ainda é uma recusa", async () => {
     for (const pedido of [ORIGAMI_ATE_1135, { ...ORIGAMI_ATE_1135, nome: " " }, CIRANDA]) {
-      leiturasQueFaltam = 1;
+      leiturasQueFaltam = 0;
       expect((await enviar(pedido)).resposta).toMatchObject({
         tipo: "recusa",
         erro: "Erro do banco: Error: sem banco",

@@ -54,30 +54,40 @@ export function acervoDeAgora(
 }
 
 // D1 de mentira sobre o node:sqlite, com o que as rotas usam. O batch grava tudo ou nada.
-// `antesDeLer` deixa o teste derrubar uma leitura.
-export function comoD1(db: DatabaseSync, antesDeLer?: (sql: string) => void): D1Database {
+// `antesDeIr` roda antes de cada ida ao banco: com ele, o teste derruba uma leitura ou põe outra
+// pessoa para agir bem no meio de uma ação.
+export function comoD1(
+  db: DatabaseSync,
+  antesDeIr: (sql: string) => void | Promise<void> = () => {},
+): D1Database {
+  const mudancas = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
   const prepare = (sql: string) => {
     let binds: never[] = [];
     const preparada = {
+      sql,
       bind(...valores: unknown[]) {
         // como o D1, que recusa a consulta com mais de 100 valores; o SQLite do Node aceita
         if (valores.length > 100) throw new Error("too many SQL variables");
         binds = valores as never[];
         return preparada;
       },
-      async first() {
-        return db.prepare(sql).get(...binds) ?? null;
+      // o all() também grava, e devolve as linhas do SELECT e do RETURNING
+      rodar() {
+        const antes = mudancas();
+        const results = db.prepare(sql).all(...binds);
+        const ultimo = db.prepare("SELECT last_insert_rowid() AS id").get();
+        // o changes conta como o do D1 local
+        return { results, meta: { last_row_id: Number(ultimo!.id), changes: mudancas() - antes } };
       },
       async all() {
-        antesDeLer?.(sql);
-        return { results: db.prepare(sql).all(...binds) };
-      },
-      rodar() {
-        const { lastInsertRowid } = db.prepare(sql).run(...binds);
-        return { meta: { last_row_id: Number(lastInsertRowid) } };
+        await antesDeIr(sql);
+        return preparada.rodar();
       },
       async run() {
-        return preparada.rodar();
+        return preparada.all();
+      },
+      async first() {
+        return (await preparada.all()).results[0] ?? null;
       },
     };
     return preparada;
@@ -87,14 +97,16 @@ export function comoD1(db: DatabaseSync, antesDeLer?: (sql: string) => void): D1
     async batch(lista: ReturnType<typeof prepare>[]) {
       // como o D1 local: lista vazia é erro
       if (lista.length === 0) throw new Error("No SQL statements detected.");
-      db.exec("BEGIN");
+      await antesDeIr(lista.map((p) => p.sql).join(";\n"));
+      // com SAVEPOINT, o lote também cabe dentro de uma transação do teste
+      db.exec("SAVEPOINT lote");
       try {
-        const feitas = lista.map((p) => p.rodar());
-        db.exec("COMMIT");
-        return feitas;
+        return lista.map((p) => p.rodar());
       } catch (erro) {
-        db.exec("ROLLBACK");
+        db.exec("ROLLBACK TO lote");
         throw erro;
+      } finally {
+        db.exec("RELEASE lote");
       }
     },
   } as unknown as D1Database;

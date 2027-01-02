@@ -76,9 +76,9 @@ async function fazerLista(db: D1Database, retiroId: number): Promise<string> {
   return feita!.conteudo;
 }
 
-// Vai no fim do lote que muda um álbum ou o cronograma, e a visita seguinte faz outra lista. Sem
-// isso, o nome do momento que ficou sem foto pública continuaria nas abas até a lista vencer. Foto
-// nova não passa por aqui, de propósito: num envio grande, cada foto que entra faria a visita
-// seguinte percorrer o retiro inteiro.
+// Vai no fim do lote que muda um álbum ou o cronograma, ou que apaga foto, e a visita seguinte faz
+// outra lista. Sem isso, o nome do momento que ficou sem foto pública continuaria nas abas até a
+// lista vencer. Foto nova não passa por aqui, de propósito: num envio grande, cada foto que entra
+// faria a visita seguinte percorrer o retiro inteiro.
 export const esquecerLista = (db: D1Database, retiroId: number) =>
   db.prepare("DELETE FROM listas_do_acervo WHERE retiro_id = ?").bind(retiroId);
