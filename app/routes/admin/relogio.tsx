@@ -9,6 +9,7 @@ import {
   useSearchParams,
 } from "react-router";
 import type { Route } from "./+types/relogio";
+import { FraseDoFormulario } from "~/componentes/frase-do-formulario";
 import { contextoCloudflare } from "~/lib/contexto";
 import {
   FOTOS_POR_PAGINA,
@@ -42,6 +43,7 @@ import {
 } from "~/lib/relogio.server";
 import type { Retiro } from "~/lib/tipos";
 import { dataHoraBr } from "~/lib/formato";
+import { VER_OS_RETIROS } from "~/lib/outra-pessoa";
 
 export function meta() {
   return [{ title: "Ajustar relógio | Grupo Recomeçar" }];
@@ -110,6 +112,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
     >();
   const fotos = results.map((l) => ({
     ...itemGaleria(l, retiro.titulo, env.MIDIA_URL_PUBLICA),
+    chave: l.arquivo_r2,
     capturadaEm: l.capturada_em,
     doArquivo: l.capturada_em_arquivo,
   }));
@@ -127,7 +130,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
       {
         camera: escolhida,
         acao,
-        fotoId: Number(url.searchParams.get("foto")) || null,
+        foto: url.searchParams.get("foto"),
         data: url.searchParams.get("data") ?? "",
         hora: url.searchParams.get("hora") ?? "",
       },
@@ -140,6 +143,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
             erro: null,
             linhas: [textoTirarSemFoto(nome, "antes")],
             assinatura: resultado.assinatura,
+            ateFoto: resultado.ateFoto,
             referencia: "",
             acao,
           }
@@ -153,6 +157,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
               resultado.nomes,
             ),
             assinatura: resultado.assinatura,
+            ateFoto: resultado.ateFoto,
             // Só serve ao modo câmera, e é a hora de agora que esta prévia
             // usou: a confirmação devolve a mesma, para a conta não andar com
             // o relógio enquanto a pessoa lê.
@@ -163,6 +168,7 @@ export async function loader({ context, params, request }: Route.LoaderArgs) {
           erro: textoRecusaAjuste(resultado.recusa),
           linhas: [],
           assinatura: "",
+          ateFoto: 0,
           referencia: "",
           acao,
         };
@@ -195,18 +201,19 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
     ok?: boolean;
     cameraFora?: boolean;
     horasGravadas?: boolean;
+    edicaoSumiu?: boolean;
     linhas?: string[];
     erro?: string;
   }>();
   const acao = `/admin/retiros/${retiro.slug}/relogio/acao`;
   const caminhoDaRota = `/admin/retiros/${retiro.slug}/relogio`;
-  const fotoEscolhida = Number(params.get("foto")) || null;
+  const fotoEscolhida = params.get("foto");
   // A página aberta anda junto da foto escolhida: sem ela, clicar numa foto da
   // página 2 voltaria para a 1, a foto não estaria na lista e o formulário não
   // abriria (achado do Gemini, 19/12/2026).
   const paginaNaUrl = params.get("pagina") ?? "";
   const sufixoDaPagina = paginaNaUrl === "" ? "" : `&pagina=${paginaNaUrl}`;
-  const daGrade = fotos.find((f) => f.id === fotoEscolhida) ?? null;
+  const daGrade = fotos.find((f) => f.chave === fotoEscolhida) ?? null;
   // contagem e intervalo da câmera INTEIRA, não os da página aberta
   const daLista =
     escolhida === null
@@ -256,7 +263,7 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
   const dispensado = useRef<unknown>(null);
   const mesmaNavegacaoDoEnvio = chaveDoEnvio.current === chaveDaNavegacao;
   const visivel = mostrarResultado({
-    temResultado: gravado && resposta?.linhas !== undefined,
+    temResultado: gravado,
     dispensado: dispensado.current === resposta,
     previaAberta: temPrevia,
     mesmaNavegacaoDoEnvio,
@@ -295,10 +302,16 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
   // não volta quando essa prévia é cancelada. Fora de prévia, a chave da
   // gravação é esquecida: nenhuma navegação seguinte conta como a da limpeza.
   useEffect(() => {
-    if (resposta?.ok === true && resultadoDispensado({ gravado, previaAberta: temPrevia, visivel }))
+    if (resultadoDispensado({ gravado, previaAberta: temPrevia, visivel }))
       dispensado.current = resposta;
     if (!temPrevia) chaveDaGravacao.current = null;
   }, [gravado, temPrevia, visivel, resposta]);
+  // Nada foi gravado: a frase fica com a prévia de onde o pedido saiu. Ela espera a leitura que vem
+  // depois da resposta, para chegar junto da prévia de agora.
+  const ajustando = fetcher.state !== "idle";
+  const recusou = !ajustando && !gravado && resposta?.erro !== undefined && mesmaNavegacaoDoEnvio;
+  // com o resultado no alto, a prévia sai
+  const naTela = visivel ? null : previa;
 
   return (
     <main>
@@ -311,14 +324,13 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
         <Link to="/admin/retiros">Voltar para os retiros</Link>
       </p>
 
-      {fetcher.data?.erro && <p role="alert">{fetcher.data.erro}</p>}
-      {visivel && fetcher.data?.linhas && (
-          <div role="status">
-            {fetcher.data.linhas.map((linha) => (
-              <p key={linha}>{linha}</p>
-            ))}
-          </div>
-        )}
+      {/* o resultado: a prévia sai da tela com o botão */}
+      <FraseDoFormulario
+        resposta={resposta}
+        erro={visivel ? (resposta?.erro ?? null) : null}
+        avisos={visivel ? resposta?.linhas : []}
+        botoesSairam
+      />
 
       {escolhida === null ? (
         <ListaDeCameras cameras={cameras} linhasFora={linhasFora} />
@@ -341,45 +353,59 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
             </p>
           )}
 
-          {previa && (
+          {naTela?.erro === null && (
             <section aria-label="O que muda">
-              {previa.erro ? (
-                <p role="alert">{previa.erro}</p>
-              ) : (
-                <>
-                  {previa.linhas.map((linha) => (
-                    <p key={linha}>{linha}</p>
-                  ))}
-                  <fetcher.Form
-                    method="post"
-                    action={acao}
-                    onSubmit={() => {
-                      chaveDoEnvio.current = chaveDaNavegacao;
-                    }}
-                  >
-                    <CamposDaCamera camera={escolhida} />
-                    <input
-                      type="hidden"
-                      name="intent"
-                      value={previa.acao === "tirar" ? "tirar" : "ajustar"}
-                    />
-                    <input type="hidden" name="acao" value={previa.acao} />
-                    <input type="hidden" name="foto" value={String(fotoEscolhida ?? "")} />
-                    <input type="hidden" name="data" value={params.get("data") ?? ""} />
-                    <input type="hidden" name="hora" value={params.get("hora") ?? ""} />
-                    <input type="hidden" name="previa" value={previa.assinatura} />
-                    <input type="hidden" name="referencia" value={previa.referencia} />
-                    <button type="submit">
-                      {previa.acao === "tirar" ? "Confirmar" : "Confirmar ajuste"}
-                    </button>
-                  </fetcher.Form>
-                  <Link to={`${enderecoDaCamera(escolhida)}${sufixoDaPagina}`}>
-                    Cancelar
-                  </Link>
-                </>
-              )}
+              {naTela.linhas.map((linha) => (
+                <p key={linha}>{linha}</p>
+              ))}
+              <fetcher.Form
+                method="post"
+                action={acao}
+                onSubmit={() => {
+                  chaveDoEnvio.current = chaveDaNavegacao;
+                }}
+              >
+                <CamposDaCamera camera={escolhida} />
+                <input
+                  type="hidden"
+                  name="intent"
+                  value={naTela.acao === "tirar" ? "tirar" : "ajustar"}
+                />
+                <input type="hidden" name="acao" value={naTela.acao} />
+                <input type="hidden" name="foto" value={fotoEscolhida ?? ""} />
+                <input type="hidden" name="data" value={params.get("data") ?? ""} />
+                <input type="hidden" name="hora" value={params.get("hora") ?? ""} />
+                <input type="hidden" name="previa" value={naTela.assinatura} />
+                <input type="hidden" name="ate_foto" value={naTela.ateFoto} />
+                <input type="hidden" name="referencia" value={naTela.referencia} />
+                {/* Nesta tela, um botão desligado parece ligado: quem mostra que o clique
+                    valeu é o nome. Continua com o foco: o site ainda pode recusar. */}
+                <button
+                  type="submit"
+                  aria-disabled={ajustando || undefined}
+                  onClick={(e) => ajustando && e.preventDefault()}
+                >
+                  {!ajustando
+                    ? naTela.acao === "tirar"
+                      ? "Confirmar"
+                      : "Confirmar ajuste"
+                    : naTela.acao === "tirar"
+                      ? "Tirando"
+                      : "Ajustando"}
+                </button>
+              </fetcher.Form>
+              <Link to={`${enderecoDaCamera(escolhida)}${sufixoDaPagina}`}>
+                Cancelar
+              </Link>
             </section>
           )}
+          {/* uma frase só: sem prévia, vale o que a leitura de agora diz */}
+          <FraseDoFormulario
+            resposta={recusou ? resposta : naTela}
+            erro={naTela && (naTela.erro ?? (recusou ? resposta.erro! : null))}
+            acao={naTela && recusou && resposta.edicaoSumiu ? VER_OS_RETIROS : null}
+            botoesSairam={recusou && naTela !== null && naTela.erro !== null}
+          />
 
           <FormularioPelaCamera camera={escolhida} rota={caminhoDaRota} />
 
@@ -396,8 +422,8 @@ export default function AdminRelogio({ loaderData }: Route.ComponentProps) {
             {fotos.map((foto) => (
               <li key={foto.id} style={{ width: "9rem", display: "inline-block" }}>
                 <Link
-                  to={`${enderecoDaCamera(escolhida)}${sufixoDaPagina}&foto=${foto.id}`}
-                  aria-current={foto.id === fotoEscolhida ? "true" : undefined}
+                  to={`${enderecoDaCamera(escolhida)}${sufixoDaPagina}&foto=${encodeURIComponent(foto.chave)}`}
+                  aria-current={foto === daGrade ? "true" : undefined}
                 >
                   <img
                     src={foto.urlExibicao}
@@ -496,13 +522,13 @@ function FormularioPelaFoto({
   camera: CameraPedida;
   // o caminho da rota, sem query, pelo mesmo motivo do outro formulário
   rota: string;
-  foto: { id: number; capturadaEm: string | null };
+  foto: { chave: string; capturadaEm: string | null };
   pagina: string;
 }) {
   return (
     <Form method="get" action={rota}>
       <CamposDaCamera camera={camera} />
-      <input type="hidden" name="foto" value={String(foto.id)} />
+      <input type="hidden" name="foto" value={foto.chave} />
       <input type="hidden" name="acao" value="foto" />
       {pagina !== "" && <input type="hidden" name="pagina" value={pagina} />}
       <fieldset>

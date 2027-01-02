@@ -594,7 +594,9 @@ function destinosDeEvento(
 // A confirmação só grava o plano que mostrou, como no construtor: a tela manda
 // de volta a assinatura da prévia que viu, e o servidor compara com a prévia de
 // agora. Se alguém apagou foto ou mexeu no cronograma em outra aba, os números
-// mudam, a assinatura muda e nada é gravado.
+// mudam, a assinatura muda e nada é gravado. A foto que chegou depois da prévia não
+// conta (Pedro, 01/01/2027): num envio da mesma câmera, os números mudariam a cada
+// foto, e a confirmação nunca passaria.
 //
 // Limite conhecido, o mesmo da confirmação do construtor: a assinatura prende os
 // números, não a identidade de cada linha. Um acervo que mude de forma a dar
@@ -1082,7 +1084,7 @@ export function textoRecusaAjuste(recusa: RecusaAjuste): string {
         ? `${NADA} A diferença deu zero: a foto já está na hora digitada. Para voltar todas as fotos à hora do arquivo, use Tirar ajuste.`
         : `${NADA} A diferença deu zero: a foto já está na hora digitada.`;
     case "foto-de-outra-edicao":
-      return `${NADA} A foto escolhida não é desta edição.`;
+      return `${NADA} A foto escolhida não está mais nesta edição. Escolha outra.`;
     case "foto-de-outra-camera":
       return `${NADA} A foto escolhida não é de ${recusa.camera}.`;
     case "sem-foto":
@@ -1098,7 +1100,7 @@ export function textoRecusaAjuste(recusa: RecusaAjuste): string {
       return `${NADA} Com ${textoDiferenca(recusa.minutos)}, a foto de ${dataHoraBr(recusa.lidaEm)} cairia em ${dataHoraBr(recusa.cairiaEm)}, ${limite}, que é o limite da data de captura.`;
     }
     case "previa-velha":
-      return `${NADA} O acervo não está mais como a prévia mostrou. A prévia abaixo é a de agora.`;
+      return `${NADA} O acervo não está mais como a prévia mostrou. A prévia acima é a de agora.`;
     case "banco":
       return `${NADA} O banco recusou o pedido. Tente de novo; se o erro voltar, avise quem cuida do painel da Cloudflare.`;
   }

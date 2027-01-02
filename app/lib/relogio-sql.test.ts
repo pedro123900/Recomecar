@@ -475,7 +475,7 @@ describe("montarPrevia", () => {
     return {
       camera: CAMERA,
       acao: "camera" as const,
-      fotoId: null,
+      foto: null,
       data: "2099-12-19",
       hora: "18:06",
       ...extra,
@@ -534,10 +534,11 @@ describe("montarPrevia", () => {
       modelo: "ModeloY",
       tipo: "video",
     });
+    const { arquivo_r2 } = db.prepare("SELECT arquivo_r2 FROM fotos WHERE id = ?").get(video)!;
     const r = await montarPrevia(
       comoD1(db),
       1,
-      pedido({ acao: "foto", fotoId: video, referenciaCerta: null }),
+      pedido({ acao: "foto", foto: arquivo_r2, referenciaCerta: null }),
       AGORA,
     );
     expect(r).toEqual({
@@ -658,7 +659,7 @@ describe("montarPrevia: nomes dos destinos", () => {
       {
         camera: CAMERA,
         acao: "camera",
-        fotoId: null,
+        foto: null,
         data: "2099-12-19",
         hora: "18:06",
         referenciaCerta: "2099-12-19 20:06:18",
@@ -689,7 +690,7 @@ describe("montarPrevia: nomes dos destinos", () => {
       {
         camera: CAMERA,
         acao: "camera",
-        fotoId: null,
+        foto: null,
         data: "2099-12-20",
         hora: "20:06",
         referenciaCerta: "2099-12-19 20:06:18",

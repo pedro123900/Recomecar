@@ -119,7 +119,9 @@ export interface PedidoDePrevia {
   // 'foto': a hora certa de uma foto; 'camera': a hora que a câmera mostra
   // agora; 'tirar': voltar todas as fotos à hora do arquivo
   acao: "foto" | "camera" | "tirar";
-  fotoId: number | null;
+  // a chave do arquivo da foto escolhida, e não o número: o banco dá à foto nova o
+  // número da última apagada
+  foto: string | null;
   data: string;
   hora: string;
   // Só do modo 'camera': a hora de agora que a PRÉVIA usou, devolvida pela
@@ -129,12 +131,15 @@ export interface PedidoDePrevia {
   // A pessoa já escolhe o outro lado da conta no campo da tela, então aceitar
   // este não lhe dá poder nenhum que ela não tivesse.
   referenciaCerta?: string | null;
+  // O número da última foto que a prévia contou, devolvido pela confirmação. As que
+  // chegaram depois não mudam a marca, e o ajuste vale também para elas.
+  ateFoto?: number | null;
 }
 
 export type ResultadoPrevia =
   | { ok: false; recusa: RecusaAjuste }
   // tirar o ajuste de uma câmera que ficou sem foto: não há prévia a mostrar
-  | { ok: true; semFoto: true; ajusteAtual: AjusteDoBanco; assinatura: string }
+  | { ok: true; semFoto: true; ajusteAtual: AjusteDoBanco; assinatura: string; ateFoto: number }
   | {
       ok: true;
       semFoto: false;
@@ -142,6 +147,7 @@ export type ResultadoPrevia =
       // os nomes dos destinos que a prévia aponta, para o texto
       nomes: NomesDosDestinos;
       assinatura: string;
+      ateFoto: number;
       referenciaLida: string;
       referenciaCerta: string;
     };
@@ -199,9 +205,9 @@ export async function montarPrevia(
         .prepare(
           `SELECT retiro_id, tipo, capturada_em_arquivo, aparelho_marca,
                   aparelho_modelo, aparelho_serial
-             FROM fotos WHERE id = ?`,
+             FROM fotos WHERE arquivo_r2 = ?`,
         )
-        .bind(pedido.fotoId)
+        .bind(pedido.foto)
         .first<{
           retiro_id: number;
           tipo: string;
@@ -232,13 +238,10 @@ export async function montarPrevia(
   }
 
   const fotos = await lerFotosDaCamera(db, retiroId, pedido.camera);
+  const ateFoto = pedido.ateFoto ?? fotos.reduce((maior, f) => Math.max(maior, f.id), 0);
   if (fotos.length === 0 && pedido.acao === "tirar" && atual !== null) {
-    return {
-      ok: true,
-      semFoto: true,
-      ajusteAtual: atual,
-      assinatura: assinaturaSemFoto(atual),
-    };
+    const assinatura = assinaturaSemFoto(atual);
+    return { ok: true, semFoto: true, ajusteAtual: atual, assinatura, ateFoto };
   }
   // O nome de cada momento e de cada evento vem junto das janelas, porque a prévia
   // diz para onde as fotos vão: é a mesma leitura que alimenta o motor, sem
@@ -268,12 +271,21 @@ export async function montarPrevia(
       },
     };
   }
+  // A marca sai só das fotos que a prévia contou.
+  const contadas = fotos.filter((f) => f.id <= ateFoto);
+  const daMarca = previaDoAjuste(contadas, novoAjuste, ajusteAtual, momentos, eventos);
+  const assinatura = daMarca.ok
+    ? assinaturaDoAjuste(daMarca)
+    : pedido.acao === "tirar" && contadas.length === 0
+      ? assinaturaSemFoto(atual!)
+      : "";
   return {
     ok: true,
     semFoto: false,
     previa,
     nomes,
-    assinatura: assinaturaDoAjuste(previa),
+    assinatura,
+    ateFoto,
     referenciaLida,
     referenciaCerta,
   };

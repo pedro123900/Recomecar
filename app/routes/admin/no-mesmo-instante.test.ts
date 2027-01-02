@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { bancoDoRetiro, comoD1 } from "~/lib/banco-de-teste";
 import { selarBilhete } from "~/lib/bilhete";
 import { assinaturaDaExclusao, assinaturaDaOrdem, type MomentoGravado } from "~/lib/corrente";
+import { camposDaEdicao } from "~/lib/edicoes";
+import { lerEdicoes } from "~/lib/edicoes.server";
 import type { LugarManual } from "~/lib/lugar";
 import { exclusaoNoDia } from "~/lib/plano-do-dia";
 import { textoLugaresPendentes, textoRecusaAjuste, textoTirarSemFoto } from "~/lib/relogio";
@@ -100,13 +102,15 @@ const arrastar = (id: number, depois: number) =>
     depois_de: String(depois),
     previa: assinaturaDaOrdem(naTela, id),
   });
-async function noRelogio(acao: "foto" | "tirar", modelo: string, foto: number | null = null, hora = "") {
-  const camera = { marca: "Sony", modelo };
-  const pedido = { camera: { ...camera, serial: null }, acao, fotoId: foto, data: SABADO, hora };
+async function noRelogio(acao: "foto" | "tirar", modelo: string, foto: string | null = null, hora = "") {
+  const aparelho = { marca: "Sony", modelo };
+  const pedido = { camera: { ...aparelho, serial: null }, acao, foto, data: SABADO, hora };
   const previa = await montarPrevia(comoD1(banco), 1, pedido, new Date());
   if (!previa.ok) throw new Error(previa.recusa.motivo);
+  const { assinatura, ateFoto } = previa;
   return enviar(relogio, {
-    ...camera, intent: acao, acao, foto: String(foto), data: SABADO, hora, previa: previa.assinatura,
+    ...aparelho, intent: acao, acao, foto: foto ?? "", data: SABADO, hora, previa: assinatura,
+    ate_foto: String(ateFoto),
   });
 }
 const gravarFoto =
@@ -121,18 +125,29 @@ const evento = (campos: Record<string, string>) => enviar(preparacao, { horario:
 const album = (campos: Record<string, string>) => enviar(albuns, { cor: "", grupo: "", ...campos });
 const noAlbum = (intent: string, fotos: number[], direcao = "") =>
   enviar(curadoria, [
-    ["intent", intent],
-    ["direcao", direcao],
-    ...fotos.map((id): [string, string] => ["foto", String(id)]),
+    ...Object.entries({ intent, direcao, era_nome: "Instagramáveis", era_exclusivo: "0" }),
+    ...fotos.map((id): [string, string] => ["foto", JSON.stringify([id, `f${id}`])]),
   ]);
-const SEM_PRE = {
-  intent: "editar", id: "1", serie: "Recomeçar", numero: "97", slug: "97-teste", titulo: "97 de teste",
-  data_dia1: "2099-05-08", data_dia2: SABADO, data_dia3: "2099-05-10",
-};
+// um formulário aberto: o que a pessoa pôs, e o que a tela mostrava
+const formulario = (id: number, era: Record<string, string>, digitou: Record<string, string>) => ({
+  intent: "editar",
+  id: String(id),
+  ...era,
+  ...digitou,
+  ...Object.fromEntries(Object.entries(era).map(([campo, valor]) => [`era_${campo}`, valor])),
+});
+const A_97 = camposDaEdicao((await lerEdicoes(comoD1(banco)))[0]);
+const naEdicao = (digitou: Record<string, string>) =>
+  enviar(retiros, formulario(1, A_97, digitou));
+const a99 = (titulo: string) =>
+  enviar(retiros, {
+    intent: "criar", serie: "Recomeçar", numero: "99", titulo,
+    data_dia1: "2099-11-01", data_dia2: "2099-11-02", data_dia3: "2099-11-03",
+  });
 
 // O banco sem os números, que mudam com a ordem das duas.
 const TABELAS = [
-  "SELECT data_pre, data_dia1, data_dia2, data_dia3 FROM retiros",
+  "SELECT titulo, publicado, data_pre, data_dia1, data_dia2, data_dia3 FROM retiros ORDER BY 1",
   "SELECT nome, dia, inicio, fim, musica, ao_mesmo_tempo, recebe_fotos FROM momentos ORDER BY 3, 1",
   "SELECT nome, data, horario FROM eventos ORDER BY data, nome",
   "SELECT aparelho_modelo, minutos FROM ajustes_relogio ORDER BY 1",
@@ -201,23 +216,24 @@ const RETIRO = {
   "exclui Gincana": excluirMomento(GINCANA),
   "arrasta Origami": arrastar(ORIGAMI, GINCANA),
   "desfaz a mudança de Bingo": enviar(cronograma, { intent: "desfazer", desfazer }),
-  "tira o pré das datas": enviar(retiros, SEM_PRE),
+  "tira o pré das datas": naEdicao({ data_pre: "" }),
   "cria um evento sem hora": evento({ intent: "adicionar", nome: "Evento Gama", data: "2099-04-04" }),
   "cria outro com hora, no mesmo dia": evento({
     intent: "adicionar", nome: "Evento Delta", data: "2099-04-04", horario: "10:00",
   }),
-  "ajusta a Sony A": await noRelogio("foto", "A", 2, "11:27"),
-  "ajusta a Sony A de outro jeito": await noRelogio("foto", "A", 2, "10:47"),
+  "ajusta a Sony A": await noRelogio("foto", "A", "f2", "11:27"),
+  "ajusta a Sony A de outro jeito": await noRelogio("foto", "A", "f2", "10:47"),
   "tira o ajuste da Sony C, que não tem foto": await noRelogio("tirar", "C"),
   "envia foto de Origami": gravarFoto("nova1.jpg", "11:10", "B"),
   "envia foto da Sony A": gravarFoto("nova2.jpg", "11:09", "A"),
   "envia foto da Sony C": gravarFoto("nova4.jpg", "11:40", "C"),
   "envia foto à mão em Origami": gravarFoto("nova3.jpg", null, "B", { momentoId: ORIGAMI, dia: "dia-2" }),
 };
+const PIPAS = { nome: "Pipas", grupo: "", cor: "", ordem: "1", exclusivo: "0" };
 const ALBUNS = {
   "cria Tobogã": album({ intent: "adicionar", nome: "Tobogã", ordem: "2" }),
   "cria toboga": album({ intent: "adicionar", nome: "toboga", ordem: "3" }),
-  "troca o nome de Pipas": album({ intent: "editar", id: "2", nome: "TOBOGA", ordem: "1" }),
+  "troca o nome de Pipas": enviar(albuns, formulario(2, PIPAS, { nome: "TOBOGA" })),
 };
 const NO_ALBUM = {
   "põe duas": noAlbum("vincular", [4, 7]),
@@ -227,7 +243,18 @@ const NO_ALBUM = {
   "desce a primeira": noAlbum("mover", [1], "descer"),
 };
 
+const EDICOES = {
+  "corrige o título": naEdicao({ titulo: "97 corrigido" }),
+  "publica": naEdicao({ publicado: "1" }),
+  "tira o pré": naEdicao({ data_pre: "" }),
+  "cria a 99": a99("99 da Ana"),
+  "cria a 99 com outro título": a99("99 da Bia"),
+};
+
 describe("o banco fica como o de uma depois da outra", () => {
+  test.each(Object.keys(EDICOES))("quando alguém %s e a outra mexe nas edições", async (nome) => {
+    expect(await cruzar(nome, EDICOES)).toEqual([]);
+  });
   test.each(Object.keys(RETIRO))("quando alguém %s e a outra mexe no retiro", async (nome) => {
     expect(await cruzar(nome, RETIRO)).toEqual([]);
   });
@@ -287,7 +314,7 @@ describe("o que cada uma encontra", () => {
   });
 
   test("dadas as datas que a outra mudou no meio do envio, então a resposta diz o dia pelas datas de agora", async () => {
-    const mudarDatas = enviar(retiros, { ...SEM_PRE, data_dia2: "2099-05-10", data_dia3: "2099-05-11" });
+    const mudarDatas = naEdicao({ data_pre: "", data_dia2: "2099-05-10", data_dia3: "2099-05-11" });
     const leu = await RETIRO["envia foto de Origami"](noMeio(mudarDatas));
     expect(leu).toMatchObject({ destino: { tipo: "momento", nome: "Origami", dia: null } });
   });
@@ -295,10 +322,10 @@ describe("o que cada uma encontra", () => {
   test("dado o evento ou o álbum que a outra criou no meio, então a recusa é a do site, e não a do banco", async () => {
     await expect(
       RETIRO["cria um evento sem hora"](noMeio(RETIRO["cria um evento sem hora"])),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       erro: "Com mais de um evento na mesma data, todos precisam de horário.",
     });
-    await expect(ALBUNS["cria Tobogã"](noMeio(ALBUNS["cria toboga"]))).resolves.toEqual({
+    await expect(ALBUNS["cria Tobogã"](noMeio(ALBUNS["cria toboga"]))).resolves.toMatchObject({
       erro: expect.stringMatching(/^Um álbum com este nome já existe nesta edição/),
     });
   });

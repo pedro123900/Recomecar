@@ -7,6 +7,7 @@
 // hora de parede, comparação lexicográfica).
 
 import {
+  doLadoEm,
   filaDe,
   horarioDividido,
   type Junto,
@@ -14,6 +15,7 @@ import {
   quemVaiJunto,
   quemViraFila,
 } from "./ao-mesmo-tempo";
+import type { Valores } from "./campos";
 import {
   type Aviso,
   adicionarDias,
@@ -21,6 +23,7 @@ import {
   minutosEntre,
   somarMilissegundos,
 } from "./cronograma";
+import { atribuirMomento } from "./motor";
 
 export function formatarDuracao(minutos: number): string {
   const horas = Math.floor(minutos / 60);
@@ -241,6 +244,17 @@ export function naoSalvou(motivo: string): string {
 export const ERRO_MOMENTO_SUMIU = naoSalvou(
   "Esse momento não está mais no cronograma. A lista mostra o cronograma de agora.",
 );
+
+// O que a edição manda, com o nome do campo no formulário.
+export type CampoDoMomento = "nome" | "hora_inicio" | "hora_fim" | "musica" | "recebe_fotos";
+
+export const camposDoMomento = (m: RetratoMomento): Valores<CampoDoMomento> => ({
+  nome: m.nome,
+  hora_inicio: horaDe(m.inicio),
+  hora_fim: horaDe(m.fim),
+  musica: m.musica ?? "",
+  recebe_fotos: String(m.recebe_fotos),
+});
 
 export const ERRO_DIA_SUMIU = naoSalvou(
   "Esse dia não está mais nas datas do retiro. As abas mostram os dias de agora.",
@@ -594,7 +608,7 @@ function fimDoDiaPassaDoSeguinte(
 // porque a fila não muda quando alguém entra do lado. Vem nos planos do dia inteiro
 // (plano-do-dia.ts).
 export interface Conferidos {
-  conferidos?: { id: number; nome: string; inicio: string; fim: string }[];
+  conferidos?: { id: number; nome: string; inicio: string; fim: string; recebe_fotos?: number }[];
   // Quem anda junto, porque a janela diz. Quem começa antes de todos está preso ao primeiro
   // da fila: se outro momento entra no começo do dia, deixa de andar, e a conta da fila é
   // a mesma.
@@ -611,7 +625,8 @@ const marcaDos = ({ conferidos = [], junto = [], viramFila = [] }: Conferidos): 
 ];
 
 // Marca do que o modal mostrou: os horários que seriam gravados e tudo o que
-// o modal diz (nomes, horas e o aviso entre os dias, que estão na prévia). A
+// o modal diz (nomes, horas e o aviso entre os dias, que estão na prévia, e quem
+// já está do lado e recebe as fotos, que é a resposta da segunda tela). A
 // confirmação devolve essa marca, e o servidor só grava se o plano de agora
 // for o mesmo.
 export function assinaturaDaInsercao(
@@ -623,6 +638,7 @@ export function assinaturaDaInsercao(
     plano.mudancas.map((x) => [x.id, x.inicio, x.fim]),
     plano.previa,
     ...marcaDos(plano),
+    (plano.conferidos ?? []).filter((x) => x.recebe_fotos === 1).map((x) => x.id),
   ]);
 }
 
@@ -1181,21 +1197,83 @@ function ficou(x: { nome: string; inicio: string; fim: string }): string {
   return `${x.nome} ficou ${dasHoras(horaDe(x.inicio))} ${asHoras(horaDe(x.fim))}.`;
 }
 
-// Quem recebe as fotos quando não é quem está do lado: os da fila com quem o horário cruza ou,
-// sem ninguém, "Geral".
-export const daFilaOuGeral = (com: { nome: string }[]): string =>
-  com.length === 0 ? "Geral" : listarNomes(com.map((x) => x.nome));
-
-// Para quem vão as fotos do horário que alguém do lado divide com a `fila`: se esse momento não
-// recebe, para os dela; se não cruza com ninguém, para "Geral".
-export function fraseDasFotos(
-  momento: { nome: string; inicio: string; fim: string; recebe_fotos: 0 | 1 },
-  fila: { nome: string; inicio: string; fim: string }[],
-): string {
-  const { com, de, ate } = horarioDividido(momento, fila);
-  const quem = momento.recebe_fotos === 1 ? momento.nome : daFilaOuGeral(com);
-  return `As fotos tiradas entre ${horaDe(de)} e ${horaDe(ate)} vão para ${quem}.`;
+// Um pedaço do horário, e quem recebe as fotos dele: alguém do lado ou, no nulo, a fila.
+export interface Trecho<M> {
+  de: string;
+  ate: string;
+  doLado: M | null;
 }
+
+// O horário partido onde muda quem recebe. Quem decide é o motor, com a hora em que cada pedaço
+// começa: com dois do lado que se cruzam, o desempate dele não se repete aqui.
+export function trechosDasFotos<M extends RetratoMomento>(
+  { de, ate }: { de: string; ate: string },
+  doDia: M[],
+): Trecho<M>[] {
+  const lado = doLadoEm(doDia);
+  const pontas = lado.flatMap((m) => [m.inicio, m.fim]).filter((h) => h > de && h < ate);
+  const inicios = [...new Set([de, ...pontas.sort()])];
+  const trechos: Trecho<M>[] = [];
+  inicios.forEach((inicio, i) => {
+    const fim = inicios[i + 1] ?? ate;
+    const quem = atribuirMomento(inicio, doDia);
+    const doLado = lado.find((m) => m.id === quem) ?? null;
+    const antes = trechos.at(-1);
+    if (antes && antes.doLado === doLado) antes.ate = fim;
+    else trechos.push({ de: inicio, ate: fim, doLado });
+  });
+  return trechos;
+}
+
+// Quem está do lado ou, se o pedaço é da fila, os dela com quem ele cruza.
+const quemRecebe = <M extends RetratoMomento>({ de, ate, doLado }: Trecho<M>, fila: M[]): M[] =>
+  doLado === null ? horarioDividido({ inicio: de, fim: ate }, fila).com : [doLado];
+
+const nomesOuGeral = (momentos: RetratoMomento[]): string =>
+  momentos.length === 0 ? "Geral" : listarNomes(momentos.map((m) => m.nome));
+
+export const fraseDoTrecho = (trecho: Trecho<RetratoMomento>, fila: RetratoMomento[]): string =>
+  `As fotos tiradas entre ${horaDe(trecho.de)} e ${horaDe(trecho.ate)} vão para ${nomesOuGeral(quemRecebe(trecho, fila))}.`;
+
+// Para quem vão as fotos do horário que alguém do lado divide com a fila, uma frase por pedaço.
+function frasesDasFotos(momento: RetratoMomento, doDia: RetratoMomento[]): string {
+  const fila = filaDe(doDia);
+  return trechosDasFotos(horarioDividido(momento, fila), doDia)
+    .map((t) => fraseDoTrecho(t, fila))
+    .join(" ");
+}
+
+// O que a escolha de quem está do lado decide. `outros` é quem recebe se não for ele, na ordem do
+// horário. O pedaço que outro leva mesmo que ele receba vira frase, e a escolha não o alcança. Se for
+// o horário inteiro, não há o que escolher.
+export interface EscolhaDasFotos<M> {
+  decide: boolean;
+  outros: M[];
+  frases: string[];
+}
+
+export function escolhaDasFotos<M extends RetratoMomento>(
+  momento: M,
+  doDia: M[],
+): EscolhaDasFotos<M> {
+  const fila = filaDe(doDia) as M[];
+  const se = (recebe_fotos: 0 | 1) =>
+    doDia.map((m) => (m.id === momento.id ? { ...m, recebe_fotos } : m));
+  const recebendo = trechosDasFotos(horarioDividido(momento, fila), se(1));
+  const dele = recebendo.filter((t) => t.doLado?.id === momento.id);
+  const deOutro = recebendo.filter((t) => t.doLado?.id !== momento.id);
+  const decide = dele.length > 0;
+  const semEle = decide ? dele.flatMap((t) => trechosDasFotos(t, se(0))) : deOutro;
+  const outros = semEle.flatMap((t) => quemRecebe(t, fila));
+  return {
+    decide,
+    outros: outros.filter((m, i) => outros.findIndex((x) => x.id === m.id) === i),
+    frases: deOutro.map((t) => fraseDoTrecho(t, fila)),
+  };
+}
+
+export const nomesDosOutros = ({ outros }: EscolhaDasFotos<RetratoMomento>): string =>
+  nomesOuGeral(outros);
 
 // Como ficou o momento editado. Se a hora é a mesma e a escolha das fotos não, conta a escolha.
 function comoFicou(
@@ -1208,7 +1286,7 @@ function comoFicou(
     era.recebe_fotos !== agora.recebe_fotos &&
     era.inicio === agora.inicio &&
     era.fim === agora.fim;
-  return soAsFotos ? fraseDasFotos(agora, filaDe([...retratos].sort(porInicio))) : ficou(agora);
+  return soAsFotos ? frasesDasFotos(agora, [...retratos].sort(porInicio)) : ficou(agora);
 }
 
 // Quem está do lado e anda com a fila, antes de salvar, depois e no desfazer. Com um ou dois,

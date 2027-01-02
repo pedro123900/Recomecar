@@ -19,7 +19,12 @@ import { Paginas } from "~/componentes/paginas";
 import { Problema } from "~/componentes/problema";
 import { SeloDeVideo } from "~/componentes/selo-de-video";
 import { enderecoDaAba, enderecoDaPagina, type Atraso } from "~/lib/abas-do-upload";
-import { textoConfirmacaoApagar, tituloApagar } from "~/lib/apagar";
+import {
+  emAlbumNaPergunta,
+  textoConfirmacaoApagar,
+  tituloApagar,
+  VOLTOU_A_PERGUNTA,
+} from "~/lib/apagar";
 import {
   esperarAsFotos,
   esperarOSite,
@@ -30,6 +35,7 @@ import {
 import type { Causa } from "~/lib/fila-do-envio";
 import type { DiaDoRetiro, ItemGaleria } from "~/lib/galeria";
 import { juntar } from "~/lib/na-tela";
+import { VER_OS_RETIROS } from "~/lib/outra-pessoa";
 import { criarPreviasPerdidas } from "~/lib/previas-perdidas";
 import { marcarNoLote } from "~/lib/tela-do-lote";
 import {
@@ -174,7 +180,14 @@ export function GradeApagar({
   // as chaves do que está marcado (tela-da-edicao.ts, Pedida)
   const [selecao, setSelecao] = useState<Set<string>>(new Set());
   const [confirmando, setConfirmando] = useState(false);
+  // A pergunta voltou, porque entrou em álbum uma foto que ela não contou. Ela fala das que a pessoa
+  // pediu, também se a seleção mudou enquanto o site respondia.
+  const [voltou, setVoltou] = useState<{ pedidas: ItemDoAcervo[]; emAlbum: string[] } | null>(null);
   const [apagando, setApagando] = useState(false);
+  const fechar = () => {
+    setConfirmando(false);
+    setVoltou(null);
+  };
   // trava síncrona: dois cliques seguidos no "Apagar" do diálogo mandam um
   // pedido só (o estado só muda na renderização seguinte)
   const emPedido = useRef(false);
@@ -191,7 +204,7 @@ export function GradeApagar({
   });
   useLayoutEffect(() => {
     desmarcar();
-    setConfirmando(false);
+    fechar();
   }, [itens]);
 
   // Com uma lista mais nova que a do pedido, o site diz quais das fotos ainda existem. Olhar
@@ -203,7 +216,9 @@ export function GradeApagar({
     return perguntarAteResponder(
       enderecoDaAcao,
       { intent: "restam", chaves: emDuvida.map((p) => p.chave) },
-      ({ restam }) => {
+      (resposta) => {
+        // edição com foto não se exclui: se ela saiu, as fotos já tinham saído
+        const restam = resposta.edicaoSumiu ? [] : resposta.restam;
         if (!Array.isArray(restam)) return;
         setSelecao((atual) => continuaMarcado(atual, emDuvida, restam));
         aoAcontecer({ tipo: "conferiu", restam });
@@ -263,7 +278,9 @@ export function GradeApagar({
   const selecionados = itens.filter((i) => selecao.has(i.chave));
   const videos = selecionados.filter((i) => i.tipo === "video").length;
   const fotos = selecionados.length - videos;
-  const emAlbuns = selecionados.filter((i) => i.emAlbum).length;
+  const naJanela = voltou?.pedidas ?? selecionados;
+  const videosNaJanela = naJanela.filter((i) => i.tipo === "video").length;
+  const emAlbuns = emAlbumNaPergunta(naJanela, voltou?.emAlbum ?? null);
   const rotuloDoDia = (data: string) =>
     dias.find((d) => d.data === data)?.rotulo ?? data;
   const temFiltro = filtros.dia !== "" || filtros.momento !== "";
@@ -291,7 +308,7 @@ export function GradeApagar({
   async function apagar() {
     if (emPedido.current) return;
     emPedido.current = true;
-    setConfirmando(false);
+    fechar();
     setApagando(true);
     listaDoPedido.current = itens;
     // nulo quando o site não respondeu, ou quando a resposta não é a dele
@@ -299,12 +316,20 @@ export function GradeApagar({
       enderecoDaAcao,
       {
         intent: "apagar",
-        ids: selecionados.map((f) => f.id),
-        chaves: Object.fromEntries(selecionados.map((f) => [f.id, f.chave])),
+        ids: naJanela.map((f) => f.id),
+        chaves: Object.fromEntries(naJanela.map((f) => [f.id, f.chave])),
+        emAlbum: emAlbuns,
       },
     ).catch((erro) => (erro instanceof LoginVencido ? { login: true } : null));
     aoSaber(resposta?.login === true);
-    aoAcontecer({ tipo: "apagou", resposta, pedidas: selecionados });
+    if (resposta?.emAlbum) {
+      emPedido.current = false;
+      setApagando(false);
+      setVoltou({ pedidas: naJanela, emAlbum: resposta.emAlbum });
+      setConfirmando(true);
+      return;
+    }
+    aoAcontecer({ tipo: "apagou", resposta, pedidas: naJanela });
     emPedido.current = false;
     setApagando(false);
     // nada mudou: nem o que está marcado, nem a lista
@@ -357,7 +382,13 @@ export function GradeApagar({
         titulo={oProblema.texto}
         arquivos={oProblema.sobraram}
         // esta mesma lista, com o filtro e a página
-        entrar={oProblema.login ? enderecoDaAba(params, "edicao") : null}
+        acao={
+          oProblema.acao === "login"
+            ? { para: enderecoDaAba(params, "edicao"), rotulo: "Abrir o login" }
+            : oProblema.acao === "retiros"
+              ? VER_OS_RETIROS
+              : null
+        }
       />
     </div>
   );
@@ -488,12 +519,17 @@ export function GradeApagar({
 
       <Dialogo
         aberto={confirmando}
-        aoFechar={() => setConfirmando(false)}
-        titulo={selecionados.length > 0 ? tituloApagar(fotos, videos) : ""}
+        aoFechar={fechar}
+        titulo={
+          naJanela.length > 0
+            ? tituloApagar(naJanela.length - videosNaJanela, videosNaJanela)
+            : ""
+        }
       >
-        <p>{textoConfirmacaoApagar(emAlbuns)}</p>
+        <div role="alert">{voltou && <Problema titulo={VOLTOU_A_PERGUNTA} />}</div>
+        <p>{textoConfirmacaoApagar(emAlbuns.length)}</p>
         <div className="janela-botoes">
-          <button type="button" onClick={() => setConfirmando(false)} className="botao">
+          <button type="button" onClick={fechar} className="botao">
             Cancelar
           </button>
           <button

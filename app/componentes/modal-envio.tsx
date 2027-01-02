@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Dialogo } from "~/componentes/dialogo";
 import { IconeCaretRight, IconeWarningCircle } from "~/componentes/icones";
-import { LinkDoLogin } from "~/componentes/link-do-login";
+import { LinkEmOutraAba } from "~/componentes/link-em-outra-aba";
 import { Mascote } from "~/componentes/mascote";
 import { levarOFoco } from "~/lib/foco";
 import { cortarNome, juntar } from "~/lib/na-tela";
@@ -77,7 +77,8 @@ function BotoesDoMeio({
         Parar o envio
       </button>
       {entrar !== null && (
-        <LinkDoLogin
+        <LinkEmOutraAba
+          rotulo="Abrir o login"
           para={entrar}
           className="botao botao-cheio"
           aoSairComOFoco={aoSairComOFoco}

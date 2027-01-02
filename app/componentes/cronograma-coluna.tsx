@@ -7,6 +7,7 @@ import {
   resumoDoDia,
 } from "~/lib/dia-do-cronograma";
 import { juntar } from "~/lib/na-tela";
+import { VER_OS_RETIROS } from "~/lib/outra-pessoa";
 import {
   type Botao,
   type Cena,
@@ -25,6 +26,8 @@ import {
   IconePlus,
   IconeWarningCircle,
 } from "./icones";
+import { LinkEmOutraAba } from "./link-em-outra-aba";
+import { levarAoTituloDaPagina } from "./problema";
 import { Resposta } from "./resposta";
 
 type AoAcontecer = (evento: Evento) => void;
@@ -300,18 +303,6 @@ function FotosDoHorario({
   aoEscolher: (valor: string) => void;
 }) {
   const id = useId();
-  if (fotos.tipo === "frases") {
-    return (
-      <div className="fotos-do-horario">
-        {fotos.frases.map((frase, i) => (
-          <p key={i} className="fala">
-            <IconeArrowBendDownRight tamanho={16} />
-            <span>{frase}</span>
-          </p>
-        ))}
-      </div>
-    );
-  }
   const resposta = (valor: string, nome: string) => (
     <Resposta
       grupo={id}
@@ -322,15 +313,20 @@ function FotosDoHorario({
     </Resposta>
   );
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby={id}
-      aria-disabled={travado || undefined}
-      className="fotos-do-horario"
-    >
-      <p id={id}>{fotos.pergunta}</p>
-      {resposta("0", fotos.fila)}
-      {resposta("1", fotos.lado)}
+    <div className="fotos-do-horario">
+      {fotos.tipo === "escolha" && (
+        <div role="radiogroup" aria-labelledby={id} aria-disabled={travado || undefined}>
+          <p id={id}>{fotos.pergunta}</p>
+          {resposta("0", fotos.fila)}
+          {resposta("1", fotos.lado)}
+        </div>
+      )}
+      {fotos.frases.map((frase, i) => (
+        <p key={i} className="fala">
+          <IconeArrowBendDownRight tamanho={16} />
+          <span>{frase}</span>
+        </p>
+      ))}
     </div>
   );
 }
@@ -359,7 +355,19 @@ function PeDaColuna({
         ) : (
           <IconeArrowBendDownRight tamanho={16} />
         )}
-        <span>{juntar(recado.texto)}</span>
+        <span>
+          {juntar(recado.texto)}
+          {recado.edicaoSumiu && (
+            <>
+              {" "}
+              <LinkEmOutraAba
+                {...VER_OS_RETIROS}
+                className="leve"
+                aoSairComOFoco={levarAoTituloDaPagina}
+              />
+            </>
+          )}
+        </span>
       </p>
     );
   return (

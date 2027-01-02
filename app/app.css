@@ -2467,6 +2467,22 @@ body {
     inset: -12px -8px;
   }
 
+  /* embaixo dos botões do formulário. O respiro da direita é o do toque da ação no fim */
+  .frase-do-formulario > * {
+    max-width: 640px;
+    margin: 4px 0 8px;
+    padding-right: 8px;
+  }
+
+  /* o que não muda é texto, com a razão embaixo */
+  .campo-travado {
+    color: var(--letra-secundaria);
+  }
+
+  .razao-da-trava {
+    max-width: 640px;
+  }
+
   .organizar {
     position: relative;
     display: flex;
@@ -3039,10 +3055,14 @@ body {
     margin-top: 14px;
   }
 
-  .fotos-do-horario > p {
+  .fotos-do-horario p {
     color: var(--letra-secundaria);
     font-size: 15px;
     line-height: 20px;
+  }
+
+  .fotos-do-horario > .fala + .fala {
+    margin-top: 6px;
   }
 
   /* ---------- o que a tela responde, em cima dos botões ---------- */
@@ -3089,11 +3109,11 @@ body {
     margin-top: 0;
   }
 
-  .falas .leve {
+  .falas > .leve {
     margin: -12px 0 -12px auto;
   }
 
-  .falas:has(.leve) > div:not(:empty) {
+  .falas:has(> .leve) > div:not(:empty) {
     padding: 2px 0;
   }
 
@@ -3824,6 +3844,11 @@ body {
 
   :where(.janela) p + p {
     margin-top: 6px;
+  }
+
+  .janela .problema p {
+    margin-top: 0;
+    line-height: inherit;
   }
 
   .janela .respostas {

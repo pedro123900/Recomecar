@@ -254,7 +254,7 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
     expect(problemaDaEdicao(SOBROU, null, false)).toEqual({
       texto: SOBROU.texto,
       sobraram: SOBROU.sobraram,
-      login: false,
+      acao: null,
     });
   });
 
@@ -285,7 +285,7 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
       expect(problemaDaEdicao(resultado, atraso, false), frase).toEqual({
         texto: frase,
         sobraram: [],
-        login: true,
+        acao: "login",
       });
     }
     const noApagar = resultadoDoApagar(null, {
@@ -293,9 +293,9 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
       resposta: { login: true },
       pedidas: [...PEDIDAS],
     });
-    expect(problemaDaEdicao(noApagar, null, false)?.login).toBe(true);
+    expect(problemaDaEdicao(noApagar, null, false)?.acao).toBe("login");
     // o problema do apagar que não é do login não leva o caminho dele
-    expect(problemaDaEdicao(SOBROU, atraso("envio", false, true), false)?.login).toBe(false);
+    expect(problemaDaEdicao(SOBROU, atraso("envio", false, true), false)?.acao).toBeNull();
   });
 
   test("dada a lista de antes, então a linha diz o que falta nela", () => {
@@ -313,6 +313,27 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
     expect(texto(null, atraso(null, true))).toBe(
       "O site não respondeu, e a lista continua como estava. Confira a internet e tente de novo.",
     );
+  });
+
+  test("dada a edição que sumiu do endereço, então a linha não promete que a lista se atualiza", () => {
+    expect(problemaDaEdicao(null, { ...atraso("envio"), sumiu: true }, false)).toEqual({
+      texto:
+        "A lista não se atualiza mais: outra pessoa excluiu esta edição ou trocou o endereço dela.",
+      sobraram: [],
+      acao: "retiros",
+    });
+  });
+
+  test("dada a edição que sumiu no Apagar, ou na dúvida dele, então a saída é a lista de retiros", () => {
+    const resposta = { erro: "Nada foi apagado: outra pessoa excluiu esta edição.", edicaoSumiu: true } as const;
+    const noApagar = resultadoDoApagar(null, { tipo: "apagou", resposta, pedidas: [...PEDIDAS] });
+    expect(problemaDaEdicao(noApagar, null, false)).toEqual({
+      texto: resposta.erro, sobraram: [], acao: "retiros",
+    });
+    // a lista não vai se atualizar mais, e a dúvida não pode prometer isso
+    expect(problemaDaEdicao(DUVIDA, { ...atraso("apagar"), sumiu: true }, false)).toMatchObject({
+      texto: expect.stringMatching(/^A lista não se atualiza mais/), acao: "retiros",
+    });
   });
 
   test("dada outra tentativa no meio, então a frase da que falhou sai até a resposta", () => {
@@ -333,7 +354,7 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
       texto:
         "Seu login venceu, e não dá para saber se as fotos foram apagadas. Entre de novo em outra aba, e a lista se atualiza sozinha.",
       sobraram: [],
-      login: true,
+      acao: "login",
     });
   });
 
@@ -342,7 +363,7 @@ describe("problemaDaEdicao: uma linha só, e a que mais importa", () => {
     const semLogin = atraso("envio");
     expect(problemaDaEdicao(null, comLogin, false, false)?.texto).toMatch(/o site não respondeu/);
     expect(problemaDaEdicao(null, semLogin, false, true)?.texto).toMatch(/seu login venceu/);
-    expect(problemaDaEdicao(null, comLogin, false, undefined)?.login).toBe(true);
+    expect(problemaDaEdicao(null, comLogin, false, undefined)?.acao).toBe("login");
   });
 
   test("dados vários ao mesmo tempo, então vale o do apagar, depois a troca, depois a lista de antes", () => {

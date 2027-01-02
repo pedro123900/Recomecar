@@ -774,10 +774,55 @@ describe("fotosNosCampos: quem recebe as fotos do horário dividido", () => {
       pergunta: "Fotos tiradas entre 18:50 e 19:30",
       fila: "Karaokê e Fantoches",
       lado: "Pebolim",
+      frases: [],
     });
   });
 
-  test("dois do lado que se cruzam: a outra escolha é só a fila", () => {
+  // Karaokê das 18:35 às 19:15. Truco cabe dentro de Pebolim, e no horário dele as fotos são dele
+  const TRUCO = (recebe: 0 | 1 = 1) => doLado(61, "Truco", SABADO, "18:55", "19:05", recebe);
+
+  test("dois do lado que se cruzam, os dois recebendo: uma frase por pedaço", () => {
+    expect(nos(36, {}, pebolim(1), TRUCO())).toEqual({
+      tipo: "frases",
+      frases: [
+        "As fotos tiradas entre 18:50 e 18:55 vão para Pebolim.",
+        "As fotos tiradas entre 18:55 e 19:05 vão para Truco.",
+        "As fotos tiradas entre 19:05 e 19:15 vão para Pebolim.",
+      ],
+    });
+    // um só recebe: uma frase, como sempre
+    expect(nos(36, {}, pebolim(1), TRUCO(0))).toMatchObject({
+      frases: ["As fotos tiradas entre 18:50 e 19:15 vão para Pebolim."],
+    });
+  });
+
+  test("dois do lado que se cruzam: a outra escolha diz quem recebe de verdade", () => {
+    expect(nos(61, {}, pebolim(1), TRUCO())).toMatchObject({ fila: "Pebolim", frases: [] });
+    expect(nos(61, {}, pebolim(0), TRUCO())).toMatchObject({ fila: "Karaokê", frases: [] });
+  });
+
+  test("o pedaço que vai para outro com qualquer escolha vira frase, e não conta na outra escolha", () => {
+    expect(nos(60, {}, pebolim(1), TRUCO())).toMatchObject({
+      tipo: "escolha",
+      fila: "Karaokê e Fantoches",
+      frases: ["As fotos tiradas entre 18:55 e 19:05 vão para Truco."],
+    });
+    // igual com Pebolim sem receber: a frase é sobre o que a escolha não muda
+    expect(nos(60, {}, pebolim(0), TRUCO())).toMatchObject({
+      frases: ["As fotos tiradas entre 18:55 e 19:05 vão para Truco."],
+    });
+  });
+
+  test("se outro leva o horário inteiro, não há o que escolher", () => {
+    // os dois no mesmo horário: o motor fica com o de número menor
+    const truco = doLado(61, "Truco", SABADO, "18:50", "19:30", 1);
+    expect(nos(61, {}, pebolim(1), truco)).toEqual({
+      tipo: "frases",
+      frases: ["As fotos tiradas entre 18:50 e 19:30 vão para Pebolim."],
+    });
+  });
+
+  test("dois do lado que se cruzam, e o outro não recebe: a outra escolha é só a fila", () => {
     const truco = doLado(61, "Truco", SABADO, "19:20", "20:00");
     expect(nos(60, {}, pebolim(), truco)).toMatchObject({ fila: "Karaokê e Fantoches" });
     expect(nos(61, {}, pebolim(), truco)).toMatchObject({ fila: "Fantoches e Peteca" });
@@ -789,6 +834,7 @@ describe("fotosNosCampos: quem recebe as fotos do horário dividido", () => {
       pergunta: "Fotos tiradas entre 18:30 e 19:10",
       fila: "Trilha curta e Karaokê",
       lado: "Truco",
+      frases: [],
     });
     // hora faltando: vale a que estava
     expect(nos(60, { nome: " ", fim: "" }, pebolim())).toMatchObject({
@@ -803,6 +849,7 @@ describe("fotosNosCampos: quem recebe as fotos do horário dividido", () => {
       pergunta: "Fotos tiradas entre 16:05 e 16:30",
       fila: "Geral",
       lado: "Pebolim",
+      frases: [],
     });
   });
 

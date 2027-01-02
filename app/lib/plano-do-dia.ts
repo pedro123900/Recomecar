@@ -16,12 +16,14 @@ import {
   dasHoras,
   ERRO_MOMENTO_SUMIU,
   erroDeJanela,
+  escolhaDasFotos,
   frasesDeQuemVaiJunto,
   horaDe,
   listarNomes,
   type MomentoGravado,
   type MudancaHorario,
   naoSalvou,
+  nomesDosOutros,
   type Ordem,
   ordenarDoDia,
   type PlanoEdicao,
@@ -203,28 +205,51 @@ export interface TextosDoChoque {
   };
 }
 
+// O número de quem ainda não foi gravado: maior que todos, como o que o banco vai dar. O motor o usa
+// para desempatar.
+const AINDA_SEM_ID = Number.MAX_SAFE_INTEGER;
+
 export function textosDoChoque(
   previa: PreviaChoque,
   junto: Junto[],
+  momentos: MomentoGravado[],
+  dia: string,
 ): TextosDoChoque {
   const { novo, cruzados } = previa;
   const { titulo, linhas } = textoModalChoque(previa);
   const { de, ate } = horarioDividido(novo, cruzados);
   const asFotos = `as fotos tiradas entre ${horaDe(de)} e ${horaDe(ate)}`;
   const nomes = listarNomes(cruzados.map((m) => m.nome));
-  const so = cruzados.length === 1;
   const lado = (m: Horario) => ({ nome: m.nome, horas: deAte(m) });
+  // quem recebe de verdade se não for o novo: pode ser outro que já está do lado
+  const comEle: MomentoGravado = {
+    ...novo,
+    id: AINDA_SEM_ID,
+    dia,
+    musica: null,
+    ao_mesmo_tempo: 1,
+    recebe_fotos: 1,
+  };
+  const escolha = escolhaDasFotos(comEle, ordenarDoDia([...momentos, comEle], dia));
+  const { decide, outros, frases } = escolha;
+  const so = outros.length === 1;
+  const osDois = cruzados.length === 1 && so && outros[0].ao_mesmo_tempo === 0;
+  const comAsFrases = (frase: string) => [frase, ...frases].join(" ");
   return {
     titulo,
-    aoMesmoTempo: `${fraseDeQuemContinua(cruzados)} Na próxima tela você escolhe ${so ? "qual dos dois" : "quem"} recebe ${asFotos}.`,
+    aoMesmoTempo: `${fraseDeQuemContinua(cruzados)} Na próxima tela você escolhe ${osDois ? "qual dos dois" : "quem"} recebe ${asFotos}.`,
     umDepoisDoOutro: [...linhas, ...frasesDeQuemVaiJunto(junto, "vai")],
     fotos: {
       titulo: `${novo.nome} ao mesmo tempo que ${nomes}`,
       pergunta: `Quem recebe ${asFotos}?`,
-      fila: cruzados.map(lado),
+      fila: outros.map(lado),
       novo: lado(novo),
-      seFila: `${novo.nome} só recebe foto pelo Organizar manualmente.`,
-      seNovo: `Nesse horário, ${nomes} só ${so ? "recebe" : "recebem"} foto pelo Organizar manualmente.`,
+      seFila: comAsFrases(`${novo.nome} só recebe foto pelo Organizar manualmente.`),
+      seNovo: decide
+        ? comAsFrases(
+            `Nesse horário, ${nomesDosOutros(escolha)} só ${so ? "recebe" : "recebem"} foto pelo Organizar manualmente.`,
+          )
+        : frases.join(" "),
     },
   };
 }

@@ -38,6 +38,7 @@ import {
   type Resposta,
   setasLigadas,
   temLugarNaOrdem,
+  type Tela,
 } from "./tela-do-cronograma";
 
 const cena = (outra: Partial<Cena> = {}): Cena => ({
@@ -334,23 +335,27 @@ const CIRANDA = [
 ];
 
 describe("salvar", () => {
-  test("o pedido da edição leva só o campo em que a pessoa mexeu", () => {
+  test("o pedido da edição leva só o campo em que a pessoa mexeu, com o que a tela mostrava nele", () => {
     const mexendo = (...digitados: Evento[]) =>
       depoisDe([clicou(HORTA), ...digitados, SALVOU]).pedido;
     expect(mexendo(digitou("nome", "Horta grande"))).toEqual({
       intent: "editar",
       id: "29",
+      era_nome: "Horta",
       nome: "Horta grande",
     });
     expect(mexendo(digitou("fim", "14:20"), digitou("musica", "Outra"))).toEqual({
       intent: "editar",
       id: "29",
+      era_hora_fim: "14:10",
       hora_fim: "14:20",
+      era_musica: "",
       musica: "Outra",
     });
     expect(mexendo(digitou("inicio", "13:45"))).toEqual({
       intent: "editar",
       id: "29",
+      era_hora_inicio: "13:40",
       hora_inicio: "13:45",
     });
   });
@@ -517,6 +522,7 @@ describe("o site não respondeu", () => {
     expect(depoisDe([...eventos, SALVOU]).pedido).toEqual({
       intent: "editar",
       id: "26",
+      era_hora_fim: "11:25",
       hora_fim: "11:35",
     });
     const novo = [...CIRANDA, SALVOU, NAO_RESPONDEU];
@@ -536,7 +542,7 @@ describe("o momento novo cai no horário de outro", () => {
     const novo = { dia: SABADO, nome: "Ciranda", horaInicio: "15:50", horaFim: "16:20" };
     const plano = insercaoNoDia(retiro(), DIAS.map((d) => d.data), novo);
     if (!plano.ok) throw new Error(plano.erro);
-    return textosDoChoque(plano.previa!, plano.junto);
+    return textosDoChoque(plano.previa!, plano.junto, retiro(), SABADO);
   };
   const CHOQUE = respondeu({
     tipo: "choque",
@@ -878,12 +884,40 @@ describe("o cronograma mudou sem ser pelos campos", () => {
       recebe: "1",
     });
     const passo = acontecer(tela, SALVOU, cena({ momentos: origamiAte1135() }));
-    expect(passo.pedido).toEqual({ intent: "editar", id: "29", nome: "Horta grande" });
+    expect(passo.pedido).toEqual({
+      intent: "editar",
+      id: "29",
+      era_nome: "Horta",
+      nome: "Horta grande",
+    });
   });
 
   test("o campo mexido fica como foi digitado, e os outros mostram o de agora", () => {
     const { tela } = leuDepois([clicou(HORTA), digitou("fim", "14:45")]);
     expect(tela.aberto?.campos).toMatchObject({ inicio: "13:50", fim: "14:45" });
+  });
+
+  // o fim de Horta era 14:10, a pessoa pôs 14:45, e o dia andou 10 min
+  const MEXIDA = [clicou(HORTA), digitou("fim", "14:45")];
+  const eraNoPedido = (tela: Tela) =>
+    acontecer(tela, SALVOU, cena({ momentos: origamiAte1135() })).pedido?.era_hora_fim;
+
+  test("dada a lista lida de novo sem a tela dizer o que mudou, então o pedido leva o que ela mostrava antes, e o site pergunta", () => {
+    expect(eraNoPedido(leuDepois(MEXIDA).tela)).toBe("14:10");
+    const perdeu = leuDepois([...MEXIDA, SALVOU, respondeu({ tipo: "sem-resposta" })]);
+    expect(eraNoPedido(perdeu.tela)).toBe("14:10");
+  });
+
+  test("dado o site que disse o que mudou, então o digitado fica, e salvar de novo confirma", () => {
+    const erro = "Nada foi salvo. Enquanto isso, o fim de Horta passou para 14:20.";
+    const momentos = origamiAte1135();
+    const recusa = { tipo: "recusa", erro, momentos, aMao: {} } as const;
+    const perguntou = [...MEXIDA, SALVOU, respondeu({ ...recusa, disseOQueMudou: true })];
+    expect(pe(perguntou)).toEqual([erro, "Cancelar", "Salvar"]);
+    expect(depoisDe(perguntou).tela.aberto?.campos).toMatchObject({ inicio: "13:50", fim: "14:45" });
+    expect(eraNoPedido(depoisDe(perguntou).tela)).toBe("14:20");
+    // a recusa por outro motivo não disse nada do fim
+    expect(eraNoPedido(depoisDe([...MEXIDA, SALVOU, respondeu(recusa)]).tela)).toBe("14:10");
   });
 
   test("dado o momento que não existe mais, então a coluna volta ao resumo, e a frase fica", () => {
@@ -1580,6 +1614,7 @@ describe("quem acontece ao lado da fila", () => {
     expect(depoisDe([...eventos, SALVOU], comPebolim()).pedido).toEqual({
       intent: "editar",
       id: "60",
+      era_recebe_fotos: "0",
       recebe_fotos: "1",
     });
     const devolvida = [...eventos, digitou("recebe", "0")];

@@ -86,6 +86,8 @@ export interface Atraso {
   troca: boolean;
   // não foi a internet: o login do admin venceu
   login: boolean;
+  // nem uma nem outro: a edição não está mais neste endereço, e a lista não se atualiza mais
+  sumiu?: true;
   vez: number;
 }
 
@@ -137,9 +139,15 @@ export function criarLeituraDoAcervo<L extends object = object>(
       const antes = lidas.get(edicao);
       const volta = voltandoPara;
       voltandoPara = null;
-      const deAntes = (lida: L, troca: boolean, login: boolean) => ({
+      const deAntes = (lida: L, troca: boolean, login: boolean, sumiu?: true) => ({
         ...lida,
-        atraso: { falta: faltam.get(edicao) ?? null, troca, login, vez: ++falhas },
+        atraso: {
+          falta: faltam.get(edicao) ?? null,
+          troca,
+          login,
+          ...(sumiu && { sumiu }),
+          vez: ++falhas,
+        },
       });
       if (antes !== undefined && volta?.endereco === endereco) {
         return deAntes(antes.lida, true, volta.login);
@@ -153,9 +161,14 @@ export function criarLeituraDoAcervo<L extends object = object>(
         }
         return { ...lida, atraso: null };
       } catch (erro) {
-        if (largada?.aborted || antes === undefined || !semALista(erro)) throw erro;
         // sem leitura pedida no meio, foi a pessoa que filtrou de novo com os mesmos campos
         const pelaPessoa = noMeio === 0;
+        if (largada?.aborted || antes === undefined) throw erro;
+        if (!semALista(erro)) {
+          // Quem leu foi o fim do envio: a página de erro levaria a janela com o que entrou.
+          if (!pelaPessoa) return deAntes(antes.lida, false, false, true);
+          throw erro;
+        }
         const login = await venceuOLogin(`${url.pathname}/acao`);
         // a pessoa pode ter pedido outra enquanto isso
         if (largada?.aborted) throw erro;

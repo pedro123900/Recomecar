@@ -1,5 +1,6 @@
 import type { Route } from "./+types/upload-acao";
 import {
+  contouTodas,
   lerChavesVistas,
   lerIdsParaApagar,
   textoApagado,
@@ -12,13 +13,14 @@ import {
 import { abrirBilhete, selarBilhete } from "~/lib/bilhete";
 import { chaveOriginal } from "~/lib/chaves-r2";
 import { contextoCloudflare } from "~/lib/contexto";
+import { acharEdicaoDoEnvio } from "~/lib/edicoes.server";
 import { diasDoRetiro } from "~/lib/galeria";
 import {
   leituraDoRetiro,
   lerRetiro,
   type RetiroLido,
 } from "~/lib/leitura-do-retiro.server";
-import { type Gravar, lerEGravar } from "~/lib/ler-e-gravar.server";
+import { type Gravar, type Leitura, lerEGravar } from "~/lib/ler-e-gravar.server";
 import { esquecerLista } from "~/lib/lista-do-acervo.server";
 import {
   conferirEscolha,
@@ -26,7 +28,6 @@ import {
   lugarDoRegistro,
   resolverLugar,
 } from "~/lib/lugar";
-import type { Retiro } from "~/lib/tipos";
 import { extensaoDoTipo, mensagemTipoNaoSuportado } from "~/lib/tipo-arquivo";
 import { ajusteDaFoto, tituloDaCamera } from "~/lib/relogio";
 import { lerAjustes } from "~/lib/relogio.server";
@@ -41,15 +42,6 @@ import {
   textoRecusaLimiteNoRegistro,
 } from "~/lib/upload";
 
-async function carregarRetiro(db: D1Database, slug: string): Promise<Retiro> {
-  const retiro = await db
-    .prepare("SELECT * FROM retiros WHERE slug = ?")
-    .bind(slug)
-    .first<Retiro>();
-  if (!retiro) throw new Response("Retiro não encontrado", { status: 404 });
-  return retiro;
-}
-
 // As fotos da pergunta de quem apagou e ficou sem resposta. O teto por pedido é do apagar, por
 // causa do R2, e a dúvida da tela pode juntar mais de um. Sem foto nenhuma ela é recusada: a
 // resposta vazia quer dizer que todas saíram.
@@ -57,6 +49,17 @@ const lerChavesDaPergunta = (bruto: unknown): string[] | null =>
   Array.isArray(bruto) && bruto.length > 0 && bruto.every((c) => typeof c === "string" && c !== "")
     ? bruto
     : null;
+
+// Quais das fotos pedidas estão em álbum. Os pares de número e chave vão num valor só: o D1 aceita
+// 100 por consulta.
+const fotosEmAlbum = (retiroId: number, pares: string): Leitura => ({
+  sql: `SELECT json_group_array(arquivo_r2) FROM (
+      SELECT arquivo_r2 FROM fotos f JOIN json_each(?2) par
+          ON f.id = par.value ->> 0 AND f.arquivo_r2 = par.value ->> 1
+       WHERE f.retiro_id = ?1 AND EXISTS (SELECT 1 FROM album_fotos WHERE foto_id = f.id)
+       ORDER BY f.id)`,
+  valores: [retiroId, pares],
+});
 
 // A tela pergunta aqui se o site está no ar e se o login vale: é o que decide a pausa do
 // envio e a hora de continuar (conexao.client.ts). A consulta não lê linha nenhuma, e falha
@@ -76,8 +79,14 @@ export async function loader({ context }: Route.LoaderArgs) {
 // funções puras de app/lib; aqui só se lê, chama e grava.
 export async function action({ request, context, params }: Route.ActionArgs) {
   const { env } = context.get(contextoCloudflare);
-  const retiro = await carregarRetiro(env.DB, params.edicao);
   const corpo = (await request.json()) as Record<string, unknown>;
+  const retiro = await acharEdicaoDoEnvio(env.DB, params.edicao, new URL(request.url));
+  // cada arquivo diz isso e falha na hora, em vez de esperar pelo site
+  if (retiro === null) {
+    const nada = corpo.intent === "apagar" ? "Nada foi apagado" : "Não enviado";
+    const erro = `${nada}: outra pessoa excluiu esta edição.`;
+    return Response.json({ erro, edicaoSumiu: true }, { status: 404 });
+  }
   const segredo = env.R2_SECRET_ACCESS_KEY;
 
   // Assina as três URLs de UM arquivo, logo antes do envio dele. A escolha de
@@ -289,6 +298,17 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     }
   }
 
+  // A conta que a janela de excluir a edição mostra, na lista de retiros.
+  if (corpo.intent === "contar") {
+    const conta = await env.DB.prepare(
+      `SELECT COUNT(*) - COALESCE(SUM(tipo = 'video'), 0) AS fotos,
+              COALESCE(SUM(tipo = 'video'), 0) AS videos FROM fotos WHERE retiro_id = ?`,
+    )
+      .bind(retiro.id)
+      .first();
+    return Response.json(conta);
+  }
+
   // A pergunta de quem apagou e ficou sem resposta: quais das fotos pedidas ainda existem. É
   // pela chave, que não se repete: o número da que saiu pode já ser de outra.
   if (corpo.intent === "restam") {
@@ -317,24 +337,35 @@ export async function action({ request, context, params }: Route.ActionArgs) {
     // linha sai se o id ainda for da mesma foto (lerChavesVistas, em apagar.ts).
     const vistas = lerChavesVistas(corpo.chaves, pedido.ids);
     if (!vistas.ok) return Response.json({ erro: vistas.erro }, { status: 400 });
-    // os pares vão num parâmetro só (json_each): o D1 aceita 100 por consulta
     const pares = JSON.stringify(vistas.pares);
     let fotos: { id: number; arquivo_r2: string; tipo: "foto" | "video" }[];
     try {
-      // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
-      // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto. A lista
-      // pronta sai junto: os números e as abas do site acompanham na hora.
-      [{ results: fotos }] = await env.DB.batch<(typeof fotos)[number]>([
-        env.DB.prepare(
-          `DELETE FROM fotos
-            WHERE retiro_id = ?
-              AND (id, arquivo_r2) IN (
-                SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
-                  FROM json_each(?))
-            RETURNING id, arquivo_r2, tipo`,
-        ).bind(retiro.id, pares),
-        esquecerLista(env.DB, retiro.id),
-      ]);
+      const saiu = await lerEGravar(
+        env.DB,
+        fotosEmAlbum(retiro.id, pares),
+        async (emAlbum: string[], gravar) => {
+          // Outra pessoa pôs foto em álbum depois que a tela abriu, e a pergunta não contou: a
+          // janela volta com o número de agora (Pedro, 01/01/2027).
+          if (!contouTodas(emAlbum, corpo.emAlbum)) return { emAlbum };
+          // Um comando só: as chaves voltam das mesmas linhas que saíram, e dois
+          // pedidos ao mesmo tempo nunca apagam nem contam a mesma foto. A lista
+          // pronta sai junto: os números e as abas do site acompanham na hora.
+          const [{ results }] = await gravar([
+            env.DB.prepare(
+              `DELETE FROM fotos
+                WHERE retiro_id = ?
+                  AND (id, arquivo_r2) IN (
+                    SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+                      FROM json_each(?))
+                RETURNING id, arquivo_r2, tipo`,
+            ).bind(retiro.id, pares),
+            esquecerLista(env.DB, retiro.id),
+          ]);
+          return { fotos: results as typeof fotos };
+        },
+      );
+      if ("emAlbum" in saiu) return Response.json(saiu);
+      ({ fotos } = saiu);
     } catch {
       return Response.json(
         {

@@ -200,6 +200,24 @@ export function tituloApagar(fotos: number, videos: number): string {
   return `Apagar ${contarMidia(fotos, videos)}?`;
 }
 
+// As chaves das que a pergunta conta como em álbum: as que a lista mostrou ou, quando ela volta, as
+// que o site acabou de dizer.
+export const emAlbumNaPergunta = (
+  marcadas: { chave: string; emAlbum: boolean }[],
+  agora: string[] | null,
+): string[] =>
+  marcadas.filter((m) => (agora === null ? m.emAlbum : agora.includes(m.chave))).map((m) => m.chave);
+
+// Falso: entrou em álbum uma foto que a pergunta não contou. A tela manda as chaves, e não quantas
+// eram: com uma que saiu e outra que entrou, a conta fica igual. Sem a lista, a pergunta não contou
+// nenhuma.
+export const contouTodas = (emAlbum: string[], contou: unknown): boolean =>
+  emAlbum.every((chave) => Array.isArray(contou) && contou.includes(chave));
+
+// A pergunta voltou: ela não tinha contado uma foto em álbum.
+export const VOLTOU_A_PERGUNTA =
+  "Nada foi apagado. Outra pessoa pôs foto em álbum. A janela mostra como está agora.";
+
 export function textoConfirmacaoApagar(emAlbuns: number): string {
   const albuns =
     emAlbuns === 0

@@ -6,19 +6,21 @@ import { doLadoEm, filaDe, horarioDividido, presoA } from "./ao-mesmo-tempo";
 import {
   asHoras,
   avisosEntreDias,
-  daFilaOuGeral,
   dasHoras,
   ehHora,
+  escolhaDasFotos,
   formatarDuracao,
-  fraseDasFotos,
+  fraseDoTrecho,
   horaDe,
   type MomentoGravado,
   type Ordem,
+  nomesDosOutros,
   ordenarDoDia,
   previaDaEdicao,
   previaDoNovo,
   textoAvisoDoDia,
   textoAvisoEntreDias,
+  trechosDasFotos,
 } from "./corrente";
 import { calcularAvisos, minutosEntre, somarMinutos } from "./cronograma";
 import { dataSemSemanaPtBr, type DiaDoRetiro, nomePublicoDoDia } from "./galeria";
@@ -345,10 +347,10 @@ export function fraseDoEfeito(cena: CenaDoDia): string | null {
 }
 
 // As fotos do horário que dois momentos dividem, com as horas que vão ficar. Quem está do lado
-// escolhe entre a fila e o próprio momento. Em quem está na fila, uma frase para cada um que
-// fica com as fotos de um pedaço do horário.
+// escolhe entre ele e quem receberia sem ele, com uma frase para cada pedaço do horário que a
+// escolha não decide. Em quem está na fila, só as frases do que vai para alguém do lado.
 export type FotosNosCampos =
-  | { tipo: "escolha"; pergunta: string; fila: string; lado: string }
+  | { tipo: "escolha"; pergunta: string; fila: string; lado: string; frases: string[] }
   | { tipo: "frases"; frases: string[] };
 
 export function fotosNosCampos(cena: CenaDoDia): FotosNosCampos | null {
@@ -356,13 +358,16 @@ export function fotosNosCampos(cena: CenaDoDia): FotosNosCampos | null {
   const momento = doDia.find((m) => m.id === cena.aberto?.quem);
   if (momento === undefined) return null;
   if (momento.ao_mesmo_tempo === 1) {
-    const { com, de, ate } = horarioDividido(momento, filaDe(doDia));
+    const { de, ate } = horarioDividido(momento, filaDe(doDia));
     const pergunta = `Fotos tiradas entre ${horaDe(de)} e ${horaDe(ate)}`;
-    return { tipo: "escolha", pergunta, fila: daFilaOuGeral(com), lado: momento.nome };
+    const escolha = escolhaDasFotos(momento, doDia);
+    const { decide, frases } = escolha;
+    if (!decide) return { tipo: "frases", frases };
+    return { tipo: "escolha", pergunta, fila: nomesDosOutros(escolha), lado: momento.nome, frases };
   }
-  const frases = doLadoEm(doDia)
-    .filter((m) => m.recebe_fotos === 1 && horarioDividido(m, [momento]).com.length > 0)
-    .map((m) => fraseDasFotos(m, [momento]));
+  const frases = trechosDasFotos({ de: momento.inicio, ate: momento.fim }, doDia)
+    .filter((t) => t.doLado !== null)
+    .map((t) => fraseDoTrecho(t, []));
   return frases.length > 0 ? { tipo: "frases", frases } : null;
 }
 
